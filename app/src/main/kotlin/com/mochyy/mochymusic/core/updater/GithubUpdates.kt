@@ -12,7 +12,7 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 
-const val GithubOwner = "realidkroo"
+const val GithubOwner = "TrongTan2010"
 const val GithubRepo = "Mochy-Music"
 
 const val GithubProfileUrl = "https://github.com/$GithubOwner"
@@ -85,7 +85,7 @@ fun parseFullVersion(text: String): FullVersion {
 private const val CacheTtlMillis = 15L * 60L * 1000L
 
 // older releases in this repo are the app under its old ids (musicfy, then com.mochyy.mochymusic), so updating or "downgrading" to one would add a second app instead
-private val FirstReleaseWithThisId = FullVersion(major = 10, minor = 0, patch = 0)
+private val FirstReleaseWithThisId = FullVersion(major = 1, minor = 0, patch = 0)
 
 /** A release with the version it was parsed to, so it can be compared without parsing again. */
 private class ParsedRelease(val version: FullVersion, val release: GithubRelease)

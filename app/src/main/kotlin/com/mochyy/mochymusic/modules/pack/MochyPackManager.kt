@@ -128,9 +128,9 @@ internal object MochyPackManager {
         preinstalled: Boolean,
         open: () -> InputStream?,
     ): PackCheckOutcome {
-        // a folder of its own for the preinstalled one, and one per check by hand, so several packs picked at once each keep their file until added
+        // a folder of its own per preinstalled pack, and one per check by hand, so several packs each keep their file until added
         val stageDir = if (preinstalled) {
-            File(context.cacheDir, "pack_preinstall").apply {
+            File(context.cacheDir, "pack_preinstall/${ModuleSanitizer.safeSegment(fileName)}").apply {
                 deleteRecursively()
                 mkdirs()
             }

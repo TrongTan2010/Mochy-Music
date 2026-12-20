@@ -74,7 +74,7 @@ object SocialRoutes {
     const val Edit = "social_profile_edit"
     const val People = "social_people/{handle}/{list}"
     const val PrivacyUrl = "https://mochy.fun/privacy.html"
-    const val OfficialReleasesUrl = "https://github.com/realidkroo/Mochy-Music/releases"
+    const val OfficialReleasesUrl = "https://github.com/TrongTan2010/Mochy-Music/releases"
 
     fun profile(handle: String) = "social_profile/${Uri.encode(handle)}"
 

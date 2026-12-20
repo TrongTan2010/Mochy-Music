@@ -320,12 +320,20 @@ class ModuleRegistry @Inject constructor(
             .onFailure { Timber.w(it, "Couldn't build the first app graph") }
     }
 
-    // mochy essentials comes inside the app, so it goes in on the first start without anyone picking it
+    // bundled packs come inside the app, so they go in on the first start without anyone picking them
     private fun preinstall() {
         runCatching {
-            val prepared = PreinstalledPacks.due(context, prefs) ?: return
-            if (installPack(prepared) != null) PreinstalledPacks.markChecked(context, prefs) else prepared.stagedFile.delete()
-        }.onFailure { Timber.w(it, "Couldn't put the preinstalled pack in") }
+            val due = PreinstalledPacks.due(context, prefs)
+            if (due.isEmpty()) return
+            var allInstalled = true
+            for (prepared in due) {
+                if (installPack(prepared) == null) {
+                    prepared.stagedFile.delete()
+                    allInstalled = false
+                }
+            }
+            if (allInstalled) PreinstalledPacks.markChecked(context, prefs)
+        }.onFailure { Timber.w(it, "Couldn't put the preinstalled packs in") }
     }
 
     /** waits until the pack that comes with mochy is in, so a first start or an update doesn't ask for a pack it already has */

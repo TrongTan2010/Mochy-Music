@@ -1,0 +1,23 @@
+{
+  "packId": "com.mochyy.pack.soundcloud",
+  "name": "SoundCloud",
+  "version": "1.0.0",
+  "versionCode": 1,
+  "description": "Stream, search, browse trending charts, smart radio, and resolve SoundCloud links with no login required.",
+  "author": "TrongTan2010",
+  "sourceUrl": "https://github.com/TrongTan2010/Mochy-Music",
+  "moduleApiVersion": 4,
+  "providers": [
+    {
+      "id": "soundcloud",
+      "name": "SoundCloud",
+      "displayName": "SoundCloud",
+      "description": "Zero-login SoundCloud audio streaming, search, trending charts, related radio, and link resolver.",
+      "entryClass": "com.mochyy.mochymusic.module.soundcloud.SoundCloudModule",
+      "capabilities": ["audio", "search", "home", "radio", "playlist", "integration"],
+      "defaultPriority": 65,
+      "requiresAccount": false,
+      "enabledByDefault": true
+    }
+  ]
+}

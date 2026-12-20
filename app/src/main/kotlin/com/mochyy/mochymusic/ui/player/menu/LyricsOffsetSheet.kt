@@ -58,8 +58,8 @@ import com.mochyy.mochymusic.ui.component.RemoteFocus
 import com.mochyy.mochymusic.ui.component.sheetHandleRoom
 import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
 
-/** The slider and the typed value both stop here: 10 seconds either way, shown in ms. */
-private const val MaxOffsetMs = 10_000
+/** The slider and the typed value both stop here: 120 seconds either way, shown in ms. */
+private const val MaxOffsetMs = 120_000
 
 /** The slider snaps to this many ms, so a drag lands on clean numbers instead of 4137. */
 private const val SliderStepMs = 10
@@ -129,7 +129,7 @@ fun LyricsOffsetSheet(onDismiss: () -> Unit) {
             OffsetValueBox(
                 text = draft,
                 onTextChange = { raw ->
-                    val cleaned = raw.filterIndexed { i, c -> c.isDigit() || (i == 0 && c == '-') }.take(6)
+                    val cleaned = raw.filterIndexed { i, c -> c.isDigit() || (i == 0 && c == '-') }.take(7)
                     draft = cleaned
                     // "" and "-" are halfway through typing a number, so they change nothing yet.
                     cleaned.toIntOrNull()?.let { parsed ->
@@ -140,7 +140,20 @@ fun LyricsOffsetSheet(onDismiss: () -> Unit) {
                 onFocusChange = { focused -> if (!focused) draft = offset.toString() },
             )
 
-            Spacer(modifier = Modifier.height(36.dp))
+            Spacer(modifier = Modifier.height(20.dp))
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                QuickOffsetChip("-5s", Modifier.weight(1f)) { setOffset(offset - 5_000) }
+                QuickOffsetChip("-500ms", Modifier.weight(1f)) { setOffset(offset - 500) }
+                QuickOffsetChip("0", Modifier.weight(1f)) { setOffset(0) }
+                QuickOffsetChip("+500ms", Modifier.weight(1f)) { setOffset(offset + 500) }
+                QuickOffsetChip("+5s", Modifier.weight(1f)) { setOffset(offset + 5_000) }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
 
             Row(
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -269,6 +282,30 @@ private fun OffsetValueBox(
             fontSize = 24.sp,
             fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(bottom = 6.dp),
+        )
+    }
+}
+
+@Composable
+private fun QuickOffsetChip(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .clip(RoundedCornerShape(50))
+            .background(MenuRowSurface)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = RemoteFocus,
+                onClick = onClick,
+            )
+            .padding(vertical = 8.dp),
+    ) {
+        Text(
+            text = label,
+            color = Color.White,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
         )
     }
 }

@@ -238,6 +238,7 @@ class AudioLabStore @Inject constructor(
 
     init {
         migrateLegacyEqualizer()
+        seedDefaultFxVibes()
         pushEq()
         pushFx()
     }
@@ -534,6 +535,88 @@ class AudioLabStore @Inject constructor(
         }.onFailure { Timber.tag("AudioLab").w(it, "Legacy equalizer migration failed") }
         prefs.edit { putBoolean("migrated_legacy_eq", true) }
         scheduleSave()
+    }
+
+    /** seeds BitChord's quick FX vibes once on first run; users can rename, edit, or delete them freely afterwards */
+    private fun seedDefaultFxVibes() {
+        if (prefs.getBoolean("fx_vibes_seeded_v1", false)) return
+        val existingIds = _fxPresets.value.map { it.id }.toSet()
+        val missing = defaultFxVibes().filterNot { it.id in existingIds }
+        if (missing.isNotEmpty()) {
+            _fxPresets.update { it + missing }
+        }
+        prefs.edit {
+            putString(
+                "fx_presets",
+                json.encodeToString(kotlinx.serialization.builtins.ListSerializer(FxPreset.serializer()), _fxPresets.value),
+            )
+            putBoolean("fx_vibes_seeded_v1", true)
+        }
+    }
+
+    private fun defaultFxVibes(): List<FxPreset> {
+        val hallPreset = ReverbPresets.All.first { it.id == "hall" }
+        val studioPreset = ReverbPresets.All.first { it.id == "studio" }
+        val dreamPreset = ReverbPresets.All.first { it.id == "dream" }
+        return listOf(
+            FxPreset(
+                id = "vibe_club_bass",
+                name = "Club Bass",
+                loudness = LoudnessSettings(enabled = true, boostDb = 5.5f, compression = 0.35f),
+                reverb = ReverbSettings(
+                    enabled = true,
+                    mix = 0.28f,
+                    roomSize = 0.42f,
+                    damping = 0.55f,
+                    wet = 0.35f,
+                    preDelayMs = 8f,
+                    lowCutHz = 220f,
+                    presetId = "room",
+                ),
+                spatial = SpatialSettings(enabled = true, mode = SpatialMode.Crossfeed, cutoffHz = 650f, feedDb = 4.0f, amount = 0.8f),
+            ),
+            FxPreset(
+                id = "vibe_concert_hall",
+                name = "Concert Hall",
+                reverb = ReverbSettings(enabled = true).withPreset(hallPreset),
+                spatial = SpatialSettings(enabled = true, mode = SpatialMode.Crossfeed, cutoffHz = 700f, feedDb = 4.5f, speakerAngle = 35f, amount = 1f),
+            ),
+            FxPreset(
+                id = "vibe_warm_vinyl",
+                name = "Warm Vinyl",
+                reverb = ReverbSettings(
+                    enabled = true,
+                    mix = 0.32f,
+                    roomSize = 0.35f,
+                    damping = 0.72f,
+                    wet = 0.40f,
+                    preDelayMs = 6f,
+                    lowCutHz = 260f,
+                    presetId = "studio",
+                ),
+                loudness = LoudnessSettings(enabled = true, boostDb = 2.5f, compression = 0.25f),
+                spatial = SpatialSettings(enabled = true, mode = SpatialMode.Crossfeed, cutoffHz = 600f, feedDb = 5.0f, amount = 0.7f),
+            ),
+            FxPreset(
+                id = "vibe_vocal_studio",
+                name = "Vocal Studio",
+                reverb = ReverbSettings(enabled = true).withPreset(studioPreset).copy(mix = 0.26f, wet = 0.32f),
+                loudness = LoudnessSettings(enabled = true, boostDb = 3.0f, compression = 0.22f),
+            ),
+            FxPreset(
+                id = "vibe_night_mode",
+                name = "Night Mode",
+                loudness = LoudnessSettings(enabled = true, boostDb = 4.0f, compression = 0.55f),
+                volume = VolumeSettings(enabled = true, exponent = 1.6f, limit = 0.85f),
+                spatial = SpatialSettings(enabled = true, mode = SpatialMode.Crossfeed, cutoffHz = 700f, feedDb = 4.5f, amount = 0.75f),
+            ),
+            FxPreset(
+                id = "vibe_dream_8d",
+                name = "Dream 8D",
+                eightD = EightDSettings(enabled = true, rotationSpeedHz = 0.14f, depth = 0.85f, reverbLevel = 0.48f),
+                reverb = ReverbSettings(enabled = true).withPreset(dreamPreset).copy(mix = 0.45f, wet = 0.55f),
+            ),
+        )
     }
 }
 

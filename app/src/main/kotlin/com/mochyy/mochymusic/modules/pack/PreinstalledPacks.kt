@@ -9,37 +9,44 @@ import timber.log.Timber
 
 internal object PreinstalledPacks {
 
-    // only mochy essentials for now
-    private const val AssetPath = "packs/mochy-essentials.mochypck"
+    private val AssetPaths = listOf(
+        "packs/mochy-essentials.mochypck",
+        "packs/mochy-spotify.mochypck",
+        "packs/mochy-soundcloud.mochypck",
+    )
 
-    // the apk install this was last looked at for, so a normal start doesn't copy and hash 6 mb again
+    // the apk install this was last looked at for, so a normal start doesn't copy and hash bundled packs again
     private const val CheckedKey = "preinstalled_checked_for"
 
-    /** the bundled pack when it should go in now: missing, or an older preinstalled copy; never over a copy someone added themselves */
-    fun due(context: Context, prefs: SharedPreferences): PreparedPack? {
+    /** the bundled packs that should go in now: missing, or an older preinstalled copy; never over a copy someone added themselves */
+    fun due(context: Context, prefs: SharedPreferences): List<PreparedPack> {
         val stamp = installStamp(context)
-        if (stamp == 0L || prefs.getLong(CheckedKey, 0L) == stamp) return null
+        if (stamp == 0L || prefs.getLong(CheckedKey, 0L) == stamp) return emptyList()
         val saved = MochyPackManager.savedPacks(prefs)
-        val prepared = when (val outcome = MochyPackManager.checkPreinstalled(context, AssetPath, saved.map { it.packId }.toSet())) {
-            is PackCheckOutcome.Ready -> outcome.prepared
-            is PackCheckOutcome.Invalid -> {
-                // the file in the apk won't change until the next update, so there's no point trying again on every start
-                Timber.w("The preinstalled pack didn't pass its checks: %s", outcome.reason)
-                markChecked(context, prefs)
-                return null
+        val savedIds = saved.map { it.packId }.toSet()
+        val result = mutableListOf<PreparedPack>()
+        for (assetPath in AssetPaths) {
+            if (runCatching { context.assets.open(assetPath).close() }.isFailure) continue
+            val prepared = when (val outcome = MochyPackManager.checkPreinstalled(context, assetPath, savedIds)) {
+                is PackCheckOutcome.Ready -> outcome.prepared
+                is PackCheckOutcome.Invalid -> {
+                    Timber.w("The preinstalled pack %s didn't pass its checks: %s", assetPath, outcome.reason)
+                    continue
+                }
+            }
+            val current = saved.firstOrNull { it.packId == prepared.index.packId }
+            val newerOfficial = current != null && current.official && compareVersions(prepared.index.version, current.version) > 0
+            val wanted = current == null ||
+                (current.preinstalled && !current.packSha256.equals(prepared.packSha256, ignoreCase = true)) ||
+                newerOfficial
+            if (wanted) {
+                result += prepared
+            } else {
+                prepared.stagedFile.delete()
             }
         }
-        val current = saved.firstOrNull { it.packId == prepared.index.packId }
-        val newerOfficial = current != null && current.official && compareVersions(prepared.index.version, current.version) > 0
-        val wanted = current == null ||
-            (current.preinstalled && !current.packSha256.equals(prepared.packSha256, ignoreCase = true)) ||
-            newerOfficial
-        if (!wanted) {
-            prepared.stagedFile.delete()
-            markChecked(context, prefs)
-            return null
-        }
-        return prepared
+        if (result.isEmpty()) markChecked(context, prefs)
+        return result
     }
 
     private fun compareVersions(a: String, b: String): Int {

@@ -55,7 +55,7 @@ import kotlinx.coroutines.flow.first
 /** bump it when the terms change, and everyone is asked again before their next visit */
 internal const val StoreTermsVersion = 1
 
-private const val ReleasesUrl = "https://github.com/realidkroo/Mochy-Music/releases"
+private const val ReleasesUrl = "https://github.com/TrongTan2010/Mochy-Music/releases"
 private val WelcomeSurface = Color(0xFF1E1E1E)
 private val TermsShape by squarable { RoundedCornerShape(28.dp) }
 private val ArtHeight = 210.dp

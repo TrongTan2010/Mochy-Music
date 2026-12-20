@@ -1,4 +1,19 @@
 {
   "about": "The modules people can find under Settings, Modules, Add a module. Each one is a link Mochy can add; modules/README.md says what that link has to answer.",
-  "modules": []
+  "modules": [
+    {
+      "name": "Spotify (Import, Search, Canvas & Lyrics)",
+      "description": "Import Spotify playlists, liked songs and albums, search Spotify, use Canvas, and fetch Spotify synced lyrics.",
+      "url": "https://github.com/TrongTan2010/Mochy-Music/releases/download/v1.0.0/mochy-spotify.mochypck",
+      "adds": ["integration", "lyrics"],
+      "author": "TrongTan2010"
+    },
+    {
+      "name": "SoundCloud (Stream, Search & Radio)",
+      "description": "Zero-login SoundCloud MP3/HLS audio streaming, search, trending charts, related radio, and link resolver.",
+      "url": "https://github.com/TrongTan2010/Mochy-Music/releases/download/v1.0.0/mochy-soundcloud.mochypck",
+      "adds": ["audio", "integration"],
+      "author": "TrongTan2010"
+    }
+  ]
 }

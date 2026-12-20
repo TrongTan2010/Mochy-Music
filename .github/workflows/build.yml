@@ -52,6 +52,17 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
 
+      - name: Test Pack Modules
+        run: |
+          ./gradlew :modules:spotify:test :modules:soundcloud:test --no-configuration-cache --console=plain --warning-mode summary
+
+      - name: Compile Spotify & SoundCloud .mochypck Packs
+        run: |
+          ./gradlew :modules:spotify-pack:compileMochyPackRelease :modules:soundcloud-pack:compileMochyPackRelease --no-configuration-cache --console=plain --warning-mode summary
+          mkdir -p app/src/main/assets/packs
+          cp apk-generated/packs/mochy-spotify.mochypck app/src/main/assets/packs/
+          cp apk-generated/packs/mochy-soundcloud.mochypck app/src/main/assets/packs/
+
       - name: Build Debug APK
         env:
           LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
@@ -64,13 +75,15 @@ jobs:
           DROPBOX_APP_KEY: ${{ secrets.DROPBOX_APP_KEY }}
           ONEDRIVE_CLIENT_ID: ${{ secrets.ONEDRIVE_CLIENT_ID }}
         run: |
-          ./gradlew assembleArm64FossRelease --no-configuration-cache --console=plain --warning-mode summary
+          ./gradlew :app:assembleArm64FossRelease --no-configuration-cache --console=plain --warning-mode summary
 
-      - name: Upload Release APK
+      - name: Upload Release APK & Packs
         uses: actions/upload-artifact@v6
         with:
           name: app-arm64-foss-release
-          path: app/build/outputs/apk/arm64Foss/release/*.apk
+          path: |
+            app/build/outputs/apk/arm64Foss/release/*.apk
+            apk-generated/packs/*.mochypck
           # a debug apk is only for trying the build, after a week it's just eating actions storage
           retention-days: 7
 
@@ -80,11 +93,21 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          mkdir -p release-apks
+          mkdir -p release-assets
           ARM64_APK=$(ls app/build/outputs/apk/arm64Foss/release/*.apk | head -n 1)
-          cp "$ARM64_APK" release-apks/MochyMusic-v10.4.0-coloros-glass_arm64-v8a.apk
-          TAG="v10.4.0-coloros-glass"
+          cp "$ARM64_APK" release-assets/MochyMusic-v1.0.0_arm64-v8a.apk
+          cp apk-generated/packs/mochy-spotify.mochypck release-assets/mochy-spotify.mochypck
+          cp apk-generated/packs/mochy-soundcloud.mochypck release-assets/mochy-soundcloud.mochypck
+          TAG="v1.0.0"
+          TITLE="Mochy Music v1.0.0"
+          NOTES="Mochy Music v1.0.0 (${GITHUB_SHA::8}) — tách riêng cập nhật từ repo gốc (TrongTan2010/Mochy-Music).
+
+          • Giao diện: ColorOS 17 Living Flow mini player + iOS 27 Liquid Glass + Apple Music lyrics glow & 3D recession.
+          • Tính năng từ BitChord: mở rộng Lyrics Timing Offset ±120s kèm nút chỉnh nhanh (-5s / -500ms / 0 / +500ms / +5s), thêm sẵn 6 Quick FX Vibes (Club Bass, Concert Hall, Warm Vinyl, Vocal Studio, Night Mode, Dream 8D).
+          • Gói .mochypck cài sẵn & tải lẻ:
+            - mochy-spotify.mochypck (v3.1.0): Import playlist/album/Liked Songs, Search, Canvas và Spotify Color Lyrics (đồng bộ LRC).
+            - mochy-soundcloud.mochypck (v1.0.0): Nghe nhạc SoundCloud không cần đăng nhập (MP3/HLS), Search, Trending Charts, Related Radio và resolve link."
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \
-            --title "Mochy Music v10.4.0 — ColorOS 17 + iOS 27 Glass" \
-            --notes "Optimized ARM64 release build from \`main\` (${GITHUB_SHA::8}): ColorOS 17 Living Flow mini player, iOS 27 Liquid Glass surfaces, Apple Music lyrics glow & 3D recession, and buffering freeze fix."
-          gh release upload "$TAG" release-apks/*.apk --clobber
+            --title "$TITLE" \
+            --notes "$NOTES"
+          gh release upload "$TAG" release-assets/* --clobber

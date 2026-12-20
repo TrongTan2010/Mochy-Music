@@ -21,8 +21,8 @@ extensions.configure<ApplicationExtension> {
         applicationId = "com.mochyy.mochymusic.pack.spotify"
         minSdk = 26
         targetSdk = 37
-        versionCode = 3
-        versionName = "3.0.0"
+        versionCode = 4
+        versionName = "3.1.0"
     }
 
     signingConfigs {
@@ -112,4 +112,4 @@ fun registerPackTask(variant: String, suffix: String, signedFlag: Boolean) {
 }
 
 registerPackTask("debug", "-debug", signedFlag = true)
-registerPackTask("release", "", signedFlag = hasReleaseSigning)
+registerPackTask("release", "", signedFlag = true)

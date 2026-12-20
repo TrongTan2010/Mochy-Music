@@ -1,0 +1,7 @@
+soundcloud.com
+on.soundcloud.com
+api-v2.soundcloud.com
+a-v2.sndcdn.com
+cf-media.sndcdn.com
+cf-hls-media.sndcdn.com
+i1.sndcdn.com
