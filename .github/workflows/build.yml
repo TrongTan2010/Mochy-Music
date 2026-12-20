@@ -66,6 +66,7 @@ jobs:
       - name: Run Targeted App Unit Tests
         run: |
           ./gradlew :app:testArm64FossDebugUnitTest \
+            --tests "com.mochyy.mochymusic.ui.component.ColorOs17ChromePhysicsTest" \
             --tests "com.mochyy.mochymusic.backup.GoogleDriveOAuthTest" \
             --tests "com.mochyy.mochymusic.eq.StudioFxAudioProcessorTest" \
             --tests "com.mochyy.mochymusic.playback.BestPartDetectorTest" \
@@ -109,18 +110,18 @@ jobs:
           set -euo pipefail
           mkdir -p release-assets
           ARM64_APK=$(ls app/build/outputs/apk/arm64Foss/release/*.apk | head -n 1)
-          cp "$ARM64_APK" release-assets/MochyMusic-v1.2.0_arm64-v8a.apk
+          cp "$ARM64_APK" release-assets/MochyMusic-v1.3.0_arm64-v8a.apk
           cp apk-generated/packs/mochy-spotify.mochypck release-assets/mochy-spotify.mochypck
           cp apk-generated/packs/mochy-soundcloud.mochypck release-assets/mochy-soundcloud.mochypck
-          TAG="v1.2.0"
-          TITLE="Mochy Music v1.2.0"
-          NOTES="Mochy Music v1.2.0 (${GITHUB_SHA::8}) — Sao lưu Google Drive OAuth 2.0 PKCE.
+          TAG="v1.3.0"
+          TITLE="Mochy Music v1.3.0"
+          NOTES="Mochy Music v1.3.0 (${GITHUB_SHA::8}) — Thiết kế lại Bottom Navigation Bar & Mini Player theo phong cách ColorOS 17 Liquid Glass.
 
-          • Sao lưu Google Drive không cần Google Play Services: Dùng OAuth 2.0 Desktop app với PKCE (S256) + loopback nội bộ 127.0.0.1, hoạt động trên cả bản FOSS/Release và không phụ thuộc SHA-1.
-          • Tự động sao lưu theo lịch & làm mới token: Tương thích CloudBackupWorker, tự gia hạn access token trước khi hết hạn và thử lại 1 lần khi gặp HTTP 401.
-          • Cấu hình ngay trong ứng dụng: Nhập OAuth Client ID và Client Secret (mã hóa bằng SecretVault trong no_backup) hoặc gắn sẵn qua GitHub Secrets GOOGLE_DRIVE_CLIENT_ID & GOOGLE_DRIVE_CLIENT_SECRET.
-          • Dự phòng dán URL chuyển hướng: Nếu trình duyệt/ROM không tự quay lại ứng dụng, có thể dán trực tiếp URL http://127.0.0.1:.../oauth2redirect trong sheet cấu hình để hoàn tất đăng nhập.
-          • Việt hóa đầy đủ giao diện Sao lưu & Google Drive OAuth (values-vi/backup_strings.xml)."
+          • Liquid Glass đồng nhất: Kính mờ xuyên thấu (blur 14dp, bão hòa 180%, nền tối 50%), viền sáng mảnh 1dp (12%) và bóng đổ nổi khối mềm mại.
+          • Xếp chồng 2 viên thuốc nổi (Floating Pill Stack): Cách lề trái/phải 12dp, cách nhau 8dp; gỡ bỏ 2 nút tròn tách rời cũ.
+          • Mini Player (60dp, bo tròn 30dp): Ảnh bìa 42×42dp bo góc, tên bài đậm trắng + tên ca sĩ xám nhạt cắt ellipsis, 3 icon line tối giản bên trong (Yêu thích, Play/Pause, Next) và thanh tiến trình 2dp sát mép dưới.
+          • Bottom Navigation Bar (64dp, bo tròn pill): 4 tab đều nhau (Trang chủ, Tìm kiếm, Thư viện, Cá nhân) kèm icon line đơn sắc + nhãn gọn; indicator kính mờ trượt mượt.
+          • Kéo nảy đàn hồi & vật lý lò xo (Spring Physics): Kéo/vuốt Mini Player lên mở Full Player, kéo xuống co giãn rubber-band để thu gọn/đóng hoặc bật nảy lò xo về chỗ cũ, vuốt trái/phải đổi bài kèm giãn đàn hồi; kéo trượt ngón tay trên thanh Bottom Nav khiến indicator đuổi theo, giãn nhẹ và sáng dần tab đang lướt qua; phản hồi nhấn nảy 0.95."
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \
             --title "$TITLE" \
             --notes "$NOTES"

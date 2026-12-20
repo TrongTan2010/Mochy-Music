@@ -548,4 +548,8 @@
     <string name="home_source_signin_button">Sign in</string>
     <string name="home_source_empty">Nothing loaded from %1$s yet.</string>
     <string name="home_source_retry">Retry</string>
+    <string name="nav_tab_home">Home</string>
+    <string name="nav_tab_search">Search</string>
+    <string name="nav_tab_library">Library</string>
+    <string name="nav_tab_personal">Profile</string>
 </resources>

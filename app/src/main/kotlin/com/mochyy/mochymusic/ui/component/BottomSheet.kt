@@ -88,6 +88,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
+import kotlin.math.exp
 import kotlin.math.pow
 
 private val PlayerSheetAnimationSpec = com.mochyy.mochymusic.ui.utils.MochyMotion.PlayerSheetDp
@@ -113,16 +114,44 @@ private const val SettleOmega = 15.5f
 private const val MaxSettleOmega = 42f
 
 // how far the mini player has to be pulled down over the drag before it's dismissed, which stops playback and clears the queue
-private val MiniPlayerDismissCommit = 48.dp
+private val MiniPlayerDismissCommit = 56.dp
+private val MiniPlayerHardDismissCommit = 96.dp
+private val MiniRubberLimitX = 24.dp
+private val MiniRubberLimitY = 52.dp
 
-private val PlayerSheetHorizontalAnimationSpec = spring<Float>(
-    dampingRatio = 0.90f,
-    stiffness = 320f
+private val MiniRubberSpring = spring<Float>(
+    dampingRatio = Spring.DampingRatioMediumBouncy,
+    stiffness = Spring.StiffnessLow,
 )
 
+private val PlayerSheetHorizontalAnimationSpec = spring<Float>(
+    dampingRatio = Spring.DampingRatioMediumBouncy,
+    stiffness = Spring.StiffnessLow,
+)
+
+internal fun rubberBandDisplacement(raw: Float, limit: Float): Float {
+    if (limit <= 0f || raw == 0f) return 0f
+    val sign = if (raw >= 0f) 1f else -1f
+    val d = abs(raw)
+    return sign * limit * (1f - exp((-d / limit).toDouble()).toFloat())
+}
+
+internal fun elasticStretchScales(
+    rubberX: Float,
+    rubberY: Float,
+    limitX: Float,
+    limitY: Float,
+): Pair<Float, Float> {
+    val rx = if (limitX > 0f) (abs(rubberX) / limitX).coerceIn(0f, 1f) else 0f
+    val ry = if (limitY > 0f) (abs(rubberY) / limitY).coerceIn(0f, 1f) else 0f
+    val sx = 1f + rx * 0.045f - ry * 0.03f
+    val sy = 1f + ry * 0.055f - rx * 0.025f
+    return sx to sy
+}
+
 /** How far the mini player tilts and shrinks under a press. */
-private const val PillMaxTilt = 6f
-private const val PillPressedScale = 0.962f
+private const val PillMaxTilt = 4.5f
+private const val PillPressedScale = 0.95f
 
 /** A press only tilts the sheet this close to collapsed: the mini player itself. */
 private const val PillPressMaxProgress = 0.02f
@@ -130,13 +159,13 @@ private const val PillPressMaxProgress = 0.02f
 /** The progress the mini player's hairline outline and shadow are gone by. */
 private const val PillEdgeFadeEnd = 0.08f
 
-/** The collapsed sheet, the mini player: its corners; how tall it is and how far in from each side are the MiniPillFrame's. */
-private val PillCornerRadius = 28.dp
+/** The collapsed sheet, the mini player: full stadium pill matching its 60dp height. */
+private val PillCornerRadius = 30.dp
 private val PillShape by squarable { RoundedCornerShape(PillCornerRadius) }
 
 private val PillTiltSpring = spring<Float>(
-    dampingRatio = 0.72f,
-    stiffness = 460f,
+    dampingRatio = Spring.DampingRatioMediumBouncy,
+    stiffness = Spring.StiffnessMediumLow,
 )
 
 /** The mini player's press: how far in (0 to 1), and where it landed, -1 to 1 across the sheet. */
@@ -188,16 +217,25 @@ private class SheetClipShapeCache {
     }
 }
 
-/** Where the pill sheet sits, and its tilt under a press. The sheet and its shadow share this. */
+/** Where the pill sheet sits, its elastic drag stretch, and its tilt under a press. The sheet and its shadow share this. */
 private fun androidx.compose.ui.graphics.GraphicsLayerScope.placeSheet(state: BottomSheetState, pillPress: PillPress, pillHeight: Dp) {
-    translationY = (state.expandedBound - state.value).toPx()
-    translationX = state.horizontalOffset
+    val pillFade = (1f - state.progress.coerceIn(0f, 1f) / 0.12f).coerceIn(0f, 1f)
+    val rx = state.miniRubberX.value * pillFade
+    val ry = state.miniRubberY.value * pillFade
+    translationY = (state.expandedBound - state.value).toPx() + ry
+    translationX = state.horizontalOffset + rx
 
     val t = pillPress.amount.value
-    if (t > 0f) {
-        val s = 1f - (1f - PillPressedScale) * t
-        scaleX = s
-        scaleY = s
+    if (t > 0f || abs(rx) > 0.1f || abs(ry) > 0.1f) {
+        val pressScale = 1f - (1f - PillPressedScale) * t
+        val (stretchX, stretchY) = elasticStretchScales(
+            rubberX = rx,
+            rubberY = ry,
+            limitX = MiniRubberLimitX.toPx(),
+            limitY = MiniRubberLimitY.toPx(),
+        )
+        scaleX = pressScale * stretchX
+        scaleY = pressScale * stretchY
         rotationX = -pillPress.normalizedY * PillMaxTilt * t
         rotationY = pillPress.normalizedX * PillMaxTilt * t
         cameraDistance = size.width * 3f
@@ -518,6 +556,9 @@ fun BottomSheet(
                                 if (heldFromMini) !opens(velocityY, travelled) else closes(velocityY, travelled)
                             val flickTravelPx = SheetCloseFlickTravel.toPx()
                             val dismissPx = MiniPlayerDismissCommit.toPx()
+                            val hardDismissPx = MiniPlayerHardDismissCommit.toPx()
+                            val rubberLimitXPx = MiniRubberLimitX.toPx()
+                            val rubberLimitYPx = MiniRubberLimitY.toPx()
                             // whether this drag began on the open player or one all but settled open, since the open spring's tail runs on for a second after it looks up
                             var startedOpen = false
                             // The sheet was sent on its way by this drag: once is enough.
@@ -526,6 +567,8 @@ fun BottomSheet(
                             var sideSwipe: CollapsedSwipe? = null
                             // the open player is under the finger, following it down (and back up) until it lets go
                             var holding = false
+                            // rubber-band downward pull on the collapsed mini player before commit or spring bounce-back
+                            var pullingDownMini = false
 
                             detectSheetDrag(
                                 // the sideways video mode reads to us turned a quarter: its scrolls look like swipes, so it gets them all
@@ -541,6 +584,7 @@ fun BottomSheet(
                                     dragSum = Offset.Zero
                                     acted = false
                                     holding = false
+                                    pullingDownMini = false
                                     // by how open it looks, a sheet showing open whose anchor says otherwise after a cut short animation still swipes closed
                                     startedOpen = state.isExpanded || state.progress > 0.9f || state.isExpandedOrExpanding
                                     val coordinates = sheetCoordinates[0]
@@ -572,21 +616,29 @@ fun BottomSheet(
                                     } else if (sideSwipe != null) {
                                         totalHorizontalDrag += dragAmount.x
                                         sideSwipe?.onDrag(totalHorizontalDrag, size.width.toFloat())
+                                        state.snapMiniRubber(rubberBandDisplacement(totalHorizontalDrag, rubberLimitXPx), 0f)
                                         change.consume()
-                                    } else if (kotlin.math.abs(dragAmount.x) > kotlin.math.abs(dragAmount.y) && state.isCollapsed) {
+                                    } else if (!pullingDownMini && kotlin.math.abs(dragAmount.x) > kotlin.math.abs(dragAmount.y) && state.isCollapsed) {
                                         totalHorizontalDrag += dragAmount.x
                                         val handler = currentSideSwipe
                                         if (handler != null) {
                                             sideSwipe = handler
                                             handler.onStart()
                                             handler.onDrag(totalHorizontalDrag, size.width.toFloat())
+                                            state.snapMiniRubber(rubberBandDisplacement(totalHorizontalDrag, rubberLimitXPx), 0f)
                                             change.consume()
                                             return@detectSheetDrag
                                         }
                                         val resistance = 1f - (kotlin.math.abs(state.horizontalOffset) / (size.width / 2f)).coerceIn(0f, 0.8f)
                                         state.horizontalOffset += dragAmount.x * resistance
+                                        state.snapMiniRubber(rubberBandDisplacement(totalHorizontalDrag, rubberLimitXPx), 0f)
                                     } else {
+                                        if (pullingDownMini && dragSum.y <= 0f) {
+                                            pullingDownMini = false
+                                            state.resetMiniRubber()
+                                        }
                                         if ((dragAmount.y < -2f || pulledUp) && !state.isExpandedOrExpanding && !state.isDismissed && state.progress < 0.5f) {
+                                            state.resetMiniRubber()
                                             if (currentSwipeUpFollows) {
                                                 // the player rides the finger up out of the mini player, as slow or as fast as it goes
                                                 acted = true
@@ -612,12 +664,18 @@ fun BottomSheet(
                                             change.consume()
                                         } else if (
                                             !acted && state.isCollapsed && onDismiss != null &&
-                                            dragSum.y > dismissPx && abs(dragSum.y) > abs(dragSum.x) * 2f
+                                            (pullingDownMini || (dragSum.y > 4f && abs(dragSum.y) > abs(dragSum.x) * 1.4f))
                                         ) {
-                                            // dismissing stops playback and clears the queue so it takes a deliberate pull down that's summed and clearly vertical, a single 2px move once threw the queue away on a slanted skip swipe
-                                            acted = true
-                                            state.dismiss()
-                                            onDismiss.invoke()
+                                            pullingDownMini = true
+                                            if (dragSum.y > hardDismissPx) {
+                                                acted = true
+                                                pullingDownMini = false
+                                                state.resetMiniRubber()
+                                                state.dismiss()
+                                                onDismiss.invoke()
+                                            } else {
+                                                state.snapMiniRubber(0f, rubberBandDisplacement(dragSum.y.coerceAtLeast(0f), rubberLimitYPx))
+                                            }
                                             change.consume()
                                         }
                                     }
@@ -627,13 +685,17 @@ fun BottomSheet(
                                     if (holding) {
                                         holding = false
                                         val velocityY = velocityTracker.calculateVelocity().y
-                                        state.release(velocityY, pxPerDp, collapse = closesOnRelease(velocityY, dragSum.y))
+                                        val shouldCollapse = closesOnRelease(velocityY, dragSum.y)
+                                        state.release(velocityY, pxPerDp, collapse = shouldCollapse)
+                                        if (heldFromMini && shouldCollapse) state.nudgeMiniBounceY(5.dp.toPx())
                                     }
+                                    pullingDownMini = false
                                     velocityTracker.resetTracking()
                                     swipe?.onEnd(0f)
                                     swipe = null
                                     sideSwipe?.onEnd(totalHorizontalDrag, 0f, size.width.toFloat(), cancelled = true)
                                     sideSwipe = null
+                                    state.bounceBackMiniRubber()
                                     coroutineScope.launch {
                                         state.animateHorizontalOffsetTo(0f)
                                     }
@@ -643,7 +705,9 @@ fun BottomSheet(
                                         holding = false
                                         val velocityY = velocityTracker.calculateVelocity().y
                                         velocityTracker.resetTracking()
-                                        state.release(velocityY, pxPerDp, collapse = closesOnRelease(velocityY, dragSum.y))
+                                        val shouldCollapse = closesOnRelease(velocityY, dragSum.y)
+                                        state.release(velocityY, pxPerDp, collapse = shouldCollapse)
+                                        if (heldFromMini && shouldCollapse) state.nudgeMiniBounceY(5.dp.toPx())
                                         return@detectSheetDrag
                                     }
                                     swipe?.let { handler ->
@@ -656,10 +720,24 @@ fun BottomSheet(
                                         handler.onEnd(totalHorizontalDrag, velocityTracker.calculateVelocity().x, size.width.toFloat(), cancelled = false)
                                         velocityTracker.resetTracking()
                                         sideSwipe = null
+                                        state.bounceBackMiniRubber()
                                         return@detectSheetDrag
                                     }
                                     val velocityY = velocityTracker.calculateVelocity().y
                                     velocityTracker.resetTracking()
+
+                                    if (pullingDownMini) {
+                                        pullingDownMini = false
+                                        if (!acted && onDismiss != null && (dragSum.y > dismissPx || velocityY > flickPx)) {
+                                            acted = true
+                                            state.resetMiniRubber()
+                                            state.dismiss()
+                                            onDismiss.invoke()
+                                        } else {
+                                            state.bounceBackMiniRubber()
+                                        }
+                                        return@detectSheetDrag
+                                    }
 
                                     // a quick flick down that ended before it got far enough
                                     if (
@@ -688,6 +766,7 @@ fun BottomSheet(
                                         }
                                     }
 
+                                    state.bounceBackMiniRubber()
                                     coroutineScope.launch { state.animateHorizontalOffsetTo(0f) }
                                 }
                             )
@@ -974,6 +1053,42 @@ class BottomSheetState(
 
     var horizontalOffset by androidx.compose.runtime.mutableFloatStateOf(0f)
         internal set
+
+    internal val miniRubberX = Animatable(0f)
+    internal val miniRubberY = Animatable(0f)
+    private var miniRubberJob: kotlinx.coroutines.Job? = null
+
+    fun snapMiniRubber(x: Float, y: Float) {
+        miniRubberJob?.cancel()
+        miniRubberJob = coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            miniRubberX.snapTo(x)
+            miniRubberY.snapTo(y)
+        }
+    }
+
+    fun bounceBackMiniRubber() {
+        miniRubberJob?.cancel()
+        miniRubberJob = coroutineScope.launch {
+            launch { miniRubberX.animateTo(0f, MiniRubberSpring) }
+            miniRubberY.animateTo(0f, MiniRubberSpring)
+        }
+    }
+
+    fun nudgeMiniBounceY(px: Float) {
+        miniRubberJob?.cancel()
+        miniRubberJob = coroutineScope.launch {
+            miniRubberY.snapTo(px)
+            miniRubberY.animateTo(0f, MiniRubberSpring)
+        }
+    }
+
+    fun resetMiniRubber() {
+        miniRubberJob?.cancel()
+        miniRubberJob = coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            miniRubberX.snapTo(0f)
+            miniRubberY.snapTo(0f)
+        }
+    }
 
     suspend fun animateHorizontalOffsetTo(targetValue: Float, initialVelocity: Float = 0f) {
         androidx.compose.animation.core.animate(

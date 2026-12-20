@@ -13,33 +13,38 @@ sealed class Screens(
     val iconIdInactive: Int,
     val iconIdActive: Int,
     val route: String,
+    @StringRes val navLabelId: Int = titleId,
 ) {
     object Home : Screens(
         titleId = R.string.home,
         iconIdInactive = R.raw.home,
         iconIdActive = R.raw.home_filled,
-        route = "home"
+        route = "home",
+        navLabelId = R.string.nav_tab_home,
     )
 
     object Search : Screens(
         titleId = R.string.search,
         iconIdInactive = R.raw.search,
         iconIdActive = R.raw.search,
-        route = "search_input"
+        route = "search_input",
+        navLabelId = R.string.nav_tab_search,
     )
 
     object Library : Screens(
         titleId = R.string.your_library,
         iconIdInactive = R.raw.lib,
         iconIdActive = R.raw.lib_fill,
-        route = "library"
+        route = "library",
+        navLabelId = R.string.nav_tab_library,
     )
 
     object Settings : Screens(
         titleId = R.string.settings,
-        iconIdInactive = R.drawable.nav_mochy_outline,
-        iconIdActive = R.drawable.nav_mochy_filled,
-        route = "settings"
+        iconIdInactive = R.drawable.person,
+        iconIdActive = R.drawable.person,
+        route = "settings",
+        navLabelId = R.string.nav_tab_personal,
     )
 
     companion object {

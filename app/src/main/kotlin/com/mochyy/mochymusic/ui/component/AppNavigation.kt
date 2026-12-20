@@ -6,9 +6,12 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -16,6 +19,10 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
@@ -168,8 +175,8 @@ class TabOwnership(private val navigationItems: List<Screens>) {
 internal val NavBarHeight = 64.dp
 internal val NavBarShape by squarable { RoundedCornerShape(50) }
 
-/** How bright an unlit tab's icon is. */
-private const val UnlitIconAlpha = 0.7f
+/** How bright an unlit tab's icon and label are. */
+private const val UnlitIconAlpha = 0.50f
 
 @Composable
 fun AppNavigationBar(
@@ -224,10 +231,10 @@ fun AppNavigationBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Horizontal))
-                .padding(horizontal = 24.dp, vertical = 8.dp)
+                .padding(horizontal = 12.dp, vertical = 8.dp)
                 .align(Alignment.TopCenter)
-                .height(NavBarHeight)
-                .press3D(maxTilt = 4f, pressedScale = 0.985f)
+                .height(if (slimNav) 60.dp else NavBarHeight)
+                .press3D(maxTilt = 3.5f, pressedScale = 0.95f)
                 .then(if (moduleGlass?.shadow == false) Modifier else Modifier.dropShadow(NavBarShape, ChromeShadow))
                 .clip(NavBarShape)
                 .drawWithContent {
@@ -254,13 +261,14 @@ fun AppNavigationBar(
                     },
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                navigationItems.forEach { screen ->
+                navigationItems.forEachIndexed { index, screen ->
                     // lit is the tab this page belongs to, what a tap on it does is the caller's call
                     NavTab(
                         screen = screen,
                         isSelected = screen.route == selectedTabRoute,
                         onItemClick = onItemClick,
                         onDoubleTap = onSearchDoubleTap.takeIf { screen == Screens.Search },
+                        hoverWeight = { pill.hoverOver(index) },
                     )
                 }
             }
@@ -288,13 +296,14 @@ internal fun tabTapped(
     }
 }
 
-// one tab of the bar, its icon swaps to the filled one and brightens as it lights up and squishes under a press, double tap is for search wher two taps open the field, and the library icon becomes a download badge while songs download
+// one tab of the bar, its icon and compact label brighten as it lights up or as the dragged pill passes over it
 @Composable
 internal fun RowScope.NavTab(
     screen: Screens,
     isSelected: Boolean,
     onItemClick: (Screens, Boolean) -> Unit,
     onDoubleTap: (() -> Unit)?,
+    hoverWeight: () -> Float = { 0f },
 ) {
     val viewConfiguration = LocalViewConfiguration.current
     val haptics = LocalMochyHaptics.current
@@ -309,13 +318,14 @@ internal fun RowScope.NavTab(
     // Both icons stay loaded, so lighting a tab never shows an empty frame while its filled icon loads.
     val unlitIcon = coil3.compose.rememberAsyncImagePainter(model = screen.iconIdInactive)
     val litIcon = coil3.compose.rememberAsyncImagePainter(model = screen.iconIdActive)
-    val iconSize = if (screen == Screens.Home || screen == Screens.Search) 22.dp else 24.dp
+    val iconSize = 20.dp
+    val effectiveLit = { maxOf(lit.value, hoverWeight()).coerceIn(0f, 1f) }
 
     Box(
         modifier = Modifier
             .weight(1f)
             .fillMaxHeight()
-            .pressBounce(interactionSource, pressedScale = 0.85f)
+            .pressBounce(interactionSource, pressedScale = 0.92f)
             .clickable(
                 interactionSource = interactionSource,
                 indication = RemoteFocus,
@@ -327,10 +337,31 @@ internal fun RowScope.NavTab(
             ),
         contentAlignment = Alignment.Center
     ) {
-        if (screen == Screens.Library) {
-            LibraryDownloadIcon { TabIcons(screen, unlitIcon, litIcon, iconSize) { lit.value } }
-        } else {
-            TabIcons(screen, unlitIcon, litIcon, iconSize) { lit.value }
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+            modifier = Modifier.padding(horizontal = 4.dp),
+        ) {
+            if (screen == Screens.Library) {
+                LibraryDownloadIcon { TabIcons(screen, unlitIcon, litIcon, iconSize, effectiveLit) }
+            } else {
+                TabIcons(screen, unlitIcon, litIcon, iconSize, effectiveLit)
+            }
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = stringResource(screen.navLabelId),
+                color = Color.White,
+                fontSize = 10.5.sp,
+                lineHeight = 12.sp,
+                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.graphicsLayer {
+                    alpha = UnlitIconAlpha + (1f - UnlitIconAlpha) * effectiveLit()
+                    compositingStrategy = CompositingStrategy.ModulateAlpha
+                },
+            )
         }
     }
 }
@@ -352,7 +383,8 @@ private fun TabIcons(
             modifier = Modifier
                 .size(iconSize)
                 .graphicsLayer {
-                    alpha = UnlitIconAlpha * (1f - lit())
+                    val active = lit()
+                    alpha = (UnlitIconAlpha + (1f - UnlitIconAlpha) * active) * (1f - active)
                     compositingStrategy = CompositingStrategy.ModulateAlpha
                 }
         )

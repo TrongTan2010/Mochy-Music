@@ -22,11 +22,16 @@ import kotlinx.coroutines.launch
 
 private const val DefaultMaxTilt = 7f
 
-private const val DefaultPressedScale = 0.97f
+private const val DefaultPressedScale = 0.95f
 
-private val TiltSpring = spring<Float>(
+private val PressDownSpring = spring<Float>(
     dampingRatio = Spring.DampingRatioNoBouncy,
-    stiffness = 420f,
+    stiffness = 750f,
+)
+
+private val PressReleaseSpring = spring<Float>(
+    dampingRatio = Spring.DampingRatioMediumBouncy,
+    stiffness = 320f,
 )
 
 fun Modifier.press3D(
@@ -61,13 +66,13 @@ fun Modifier.press3D(
                         )
                         size = bounds
                     }
-                    scope.launch { press.animateTo(1f, TiltSpring) }
+                    scope.launch { press.animateTo(1f, PressDownSpring) }
 
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
                         if (event.changes.none { it.pressed }) break
                     }
-                    scope.launch { press.animateTo(0f, TiltSpring) }
+                    scope.launch { press.animateTo(0f, PressReleaseSpring) }
                 }
             }
         }

@@ -3,6 +3,7 @@
 package com.mochyy.mochymusic.ui.component
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -34,10 +35,11 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.roundToInt
 
 // the pill sits this far in from the bar's top, bottom and both ends
-private val NavHighlightInset = 8.dp
+private val NavHighlightInset = 5.dp
 
 // room between a pill and where its neighbour's would be
 private val NavHighlightGap = 4.dp
@@ -45,13 +47,30 @@ private val NavHighlightGap = 4.dp
 // half the gap is the row's padding and half is inside each slot, so the pill sits as far from the ends as from the top and bottom
 internal val NavRowPadding = NavHighlightInset - NavHighlightGap / 2
 
-// the front edge springs to the new tab faster than the back one, so it stretches toward the tab and settles into it instead of sliding over as a block
-private val NavHighlightLead = spring<Float>(dampingRatio = 0.82f, stiffness = 700f)
-private val NavHighlightTrail = spring<Float>(dampingRatio = 0.82f, stiffness = 320f)
+// elastic ColorOS 17 sliding indicator: the front edge springs ahead so the pill stretches organically toward the target tab
+private val NavHighlightLead = spring<Float>(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = 420f)
+private val NavHighlightTrail = spring<Float>(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = 190f)
+private val NavDragFollowSpring = spring<Float>(dampingRatio = 0.75f, stiffness = 620f)
 
-// rising under a finger overshoots a touch, like a drop being picked up; settling back is softer
-private val PillRise = spring<Float>(dampingRatio = 0.55f, stiffness = 420f)
-private val PillSettle = spring<Float>(dampingRatio = 0.7f, stiffness = 300f)
+// rising under a finger overshoots gently; settling back uses the low-stiffness medium-bouncy spring
+private val PillRise = spring<Float>(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = 360f)
+private val PillSettle = spring<Float>(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow)
+
+internal fun rubberBandTabPosition(rawPos: Float, tabCount: Int, maxOvershoot: Float = 0.24f): Float {
+    if (tabCount <= 1) return 0f
+    val maxIdx = (tabCount - 1).toFloat()
+    return when {
+        rawPos < 0f -> {
+            val over = -rawPos
+            -maxOvershoot * (1f - exp((-over / maxOvershoot).toDouble()).toFloat())
+        }
+        rawPos > maxIdx -> {
+            val over = rawPos - maxIdx
+            maxIdx + maxOvershoot * (1f - exp((-over / maxOvershoot).toDouble()).toFloat())
+        }
+        else -> rawPos
+    }
+}
 
 // after a plain tap the tab's own click picks the page; if nothing changes by then, the pill goes back to the lit tab
 private const val TapSettleMs = 450L
@@ -93,6 +112,15 @@ internal class NavPillState(initial: Int) {
         val movingRight = target > (start.value + end.value) / 2f
         launch { start.animateTo(target, if (movingRight) NavHighlightTrail else NavHighlightLead) }
         end.animateTo(target, if (movingRight) NavHighlightLead else NavHighlightTrail)
+    }
+
+    // stretches the leading edge slightly ahead of the finger during drag for an elastic liquid feel
+    suspend fun dragFollow(pos: Float, deltaTabs: Float) = smoothFrames {
+        val stretch = (deltaTabs * 0.45f).coerceIn(-0.22f, 0.22f)
+        val targetStart = pos + minOf(0f, stretch)
+        val targetEnd = pos + maxOf(0f, stretch)
+        launch { start.animateTo(targetStart, NavDragFollowSpring) }
+        end.animateTo(targetEnd, NavDragFollowSpring)
     }
 }
 
@@ -146,8 +174,8 @@ internal fun Modifier.navHighlight(pill: NavPillState, tabCount: Int, drawn: () 
     drawRoundRect(
         brush = Brush.verticalGradient(
             colors = listOf(
-                Color.White.copy(alpha = (0.20f + 0.12f * lift) * shown),
-                Color.White.copy(alpha = (0.09f + 0.08f * lift) * shown),
+                Color.White.copy(alpha = (0.16f + 0.08f * lift) * shown),
+                Color.White.copy(alpha = (0.10f + 0.06f * lift) * shown),
             ),
             startY = pillTopLeft.y,
             endY = pillTopLeft.y + pillSize.height,
@@ -161,8 +189,8 @@ internal fun Modifier.navHighlight(pill: NavPillState, tabCount: Int, drawn: () 
     drawRoundRect(
         brush = Brush.verticalGradient(
             colors = listOf(
-                Color.White.copy(alpha = (0.40f + 0.18f * lift) * shown),
-                Color.White.copy(alpha = (0.08f + 0.08f * lift) * shown),
+                Color.White.copy(alpha = (0.22f + 0.14f * lift) * shown),
+                Color.White.copy(alpha = (0.06f + 0.06f * lift) * shown),
             ),
             startY = pillTopLeft.y,
             endY = pillTopLeft.y + pillSize.height,
@@ -188,17 +216,20 @@ private fun Modifier.navPillGesture(
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                 val slot = size.width.toFloat() / tabCount
-                fun tabAt(x: Float) = (x / slot - 0.5f).coerceIn(0f, tabCount - 1f)
+                fun rawTabAt(x: Float) = x / slot - 0.5f
                 launch { smoothFrames { pill.lift.animateTo(1f, PillRise) } }
-                launch { pill.moveTo(tabAt(down.position.x)) }
+                launch { pill.moveTo(rubberBandTabPosition(rawTabAt(down.position.x), tabCount)) }
                 var dragging = false
                 var travel = 0f
                 var x = down.position.x
-                var hoveredTab = tabAt(x).roundToInt()
+                var lastX = x
+                var hoveredTab = rawTabAt(x).roundToInt().coerceIn(0, tabCount - 1)
                 while (true) {
                     val event = awaitPointerEvent(PointerEventPass.Initial)
                     val change = event.changes.firstOrNull { it.id == down.id } ?: break
                     if (!change.pressed) break
+                    val dx = change.position.x - lastX
+                    lastX = change.position.x
                     travel += change.positionChange().x
                     x = change.position.x
                     if (!dragging && abs(travel) > viewConfiguration.touchSlop) {
@@ -208,17 +239,18 @@ private fun Modifier.navPillGesture(
                     if (dragging) {
                         // taking the moves here cancels the tab's own press, so a drag never also taps the tab it started on
                         change.consume()
-                        val pos = tabAt(x)
-                        val over = pos.roundToInt()
+                        val rawPos = rawTabAt(x)
+                        val pos = rubberBandTabPosition(rawPos, tabCount)
+                        val over = rawPos.roundToInt().coerceIn(0, tabCount - 1)
                         if (over != hoveredTab) {
                             hoveredTab = over
                             haptics.play(HapticCue.TICK)
                         }
-                        launch { pill.moveTo(pos) }
+                        launch { pill.dragFollow(pos, dx / slot) }
                     }
                 }
                 launch { smoothFrames { pill.lift.animateTo(0f, PillSettle) } }
-                val target = tabAt(x).roundToInt()
+                val target = rawTabAt(x).roundToInt().coerceIn(0, tabCount - 1)
                 launch { pill.moveTo(target.toFloat()) }
                 if (dragging) {
                     haptics.play(HapticCue.TAP)

@@ -45,7 +45,12 @@ private val ChromeOutlineColor = Color.White.copy(alpha = 0.05f)
 private val ChromeOutlineStroke = Stroke(ChromeOutlineWidthPx)
 
 /** Lifts the chrome off a light page without looking like a dark halo on a black one. */
-val ChromeShadow = Shadow(radius = 12.dp, color = Color.Black.copy(alpha = 0.28f), spread = 1.dp)
+val ChromeShadow = Shadow(
+    radius = 22.dp,
+    color = Color.Black.copy(alpha = 0.42f),
+    spread = 1.dp,
+    offset = androidx.compose.ui.unit.DpOffset(0.dp, 8.dp),
+)
 
 /** The lit tab's pill in the nav bar, and the round press behind the mini player's buttons. */
 val ChromeHighlightColor: Color get() = if (LookTheme.pureOutline || LookTheme.noGrey) Color.Transparent else Color.White.copy(alpha = 0.1f)
@@ -129,26 +134,26 @@ fun FrostedChromeGlass(
     val color = if (pureBlack) Color.Black else GlassChromeColor
     // the grain only matters on the finer, high quality glass
     val grain = LocalBlurQuality.current == com.mochyy.mochymusic.constants.BlurQuality.HIGH
-    val tintAlpha = if (surface == ChromeSurface.MiniPlayer) 0.52f else 0.58f
+    val tintAlpha = if (surface == ChromeSurface.MiniPlayer) 0.62f else 0.66f
     Box(
         modifier = modifier.drawWithContent {
             drawContent()
             drawRect(
                 brush = Brush.verticalGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = 0.14f),
-                        Color.White.copy(alpha = 0.03f),
+                        Color.White.copy(alpha = 0.11f),
+                        Color.White.copy(alpha = 0.02f),
                         Color.Transparent,
                     ),
                     startY = 0f,
-                    endY = size.height * 0.52f,
+                    endY = size.height * 0.50f,
                 ),
             )
             drawRect(
                 brush = Brush.verticalGradient(
                     colors = listOf(
                         Color.Transparent,
-                        Color.White.copy(alpha = 0.05f),
+                        Color.White.copy(alpha = 0.04f),
                     ),
                     startY = size.height * 0.78f,
                     endY = size.height,
@@ -269,8 +274,8 @@ half4 main(float2 p) {
     color.rgb = mix(color.rgb, float3(color.a), lit) + glow * color.a;
 
     if (pillMask > 0.001) {
-        float pillBody = (0.14 + 0.10 * pillLift) * pillMask;
-        float pillRim = clamp(pillEdge * (0.62 + 0.25 * pillLift) * mix(0.32, 1.0, pillFacing), 0.0, 1.0);
+        float pillBody = (0.14 + 0.08 * pillLift) * pillMask;
+        float pillRim = clamp(pillEdge * (0.28 + 0.18 * pillLift) * mix(0.45, 1.0, pillFacing), 0.0, 1.0);
         color.rgb = mix(color.rgb, float3(color.a), pillBody);
         color.rgb = mix(color.rgb, float3(color.a), pillRim);
     }
@@ -290,18 +295,18 @@ private val BuiltInLiquidGlass: com.mochyy.mochymusic.modules.skin.ActiveGlass b
     com.mochyy.mochymusic.modules.skin.ActiveGlass(
         moduleId = "builtin-liquid-glass",
         shader = compiled,
-        blurDp = 4.5f,
-        marginDp = 24f,
+        blurDp = 14f,
+        marginDp = 16f,
         uniforms = mapOf(
-            "tintAlpha" to 0.24f,
-            "bevel" to 20f,
-            "strength" to 17f,
-            "spread" to 0.065f,
-            "saturation" to 1.38f,
-            "rimAlpha" to 0.88f,
-            "sheen" to 0.14f,
+            "tintAlpha" to 0.50f,
+            "bevel" to 16f,
+            "strength" to 11f,
+            "spread" to 0.035f,
+            "saturation" to 1.80f,
+            "rimAlpha" to 0.14f,
+            "sheen" to 0.08f,
         ),
-        outline = false,
+        outline = true,
         shadow = true,
         drawsPill = true,
         isNative = native,
@@ -353,15 +358,15 @@ fun DrawScope.drawChromeOutline(
     }
     val a = alpha.coerceIn(0f, 1f)
     if (a <= 0.001f) return
-    val width = 1.15.dp.toPx()
+    val width = 1.dp.toPx()
     val half = width / 2f
     drawRoundRect(
         brush = Brush.linearGradient(
             colors = listOf(
-                Color.White.copy(alpha = 0.36f * a),
-                Color.White.copy(alpha = 0.11f * a),
-                Color.White.copy(alpha = 0.06f * a),
-                Color.White.copy(alpha = 0.22f * a),
+                Color.White.copy(alpha = 0.18f * a),
+                Color.White.copy(alpha = 0.12f * a),
+                Color.White.copy(alpha = 0.08f * a),
+                Color.White.copy(alpha = 0.14f * a),
             ),
             start = topLeft,
             end = Offset(topLeft.x + size.width, topLeft.y + size.height),

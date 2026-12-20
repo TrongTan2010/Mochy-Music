@@ -7,6 +7,8 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -79,6 +81,8 @@ import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
@@ -173,6 +177,7 @@ private class MorphEndpoints(
     val miniArtHeight: Dp,
     val miniArtX: Dp,
     val miniArtY: Dp,
+    val miniLikeX: Dp,
     val miniPlayX: Dp,
     val miniPlayY: Dp,
     val miniSkipX: Dp,
@@ -204,6 +209,7 @@ private class MorphEndpointsPx(
     val miniArtHeightPx: Float,
     val miniArtXPx: Float,
     val miniArtYPx: Float,
+    val miniLikeXPx: Float,
     val miniPlayXPx: Float,
     val miniPlayYPx: Float,
     val miniSkipXPx: Float,
@@ -574,29 +580,19 @@ fun MorphingCover(
     val miniScale = pillFrame.height / com.mochyy.mochymusic.constants.MiniPlayerHeight
 
     val endpoints = remember(maxWidth, maxHeight, statusBarTop, coverStyle, pillFrame) {
-        val compactColorOsPill = !pillFrame.merged && !pillFrame.withPrevious
         val miniHeight = pillFrame.height
-        val miniArtHeight = if (compactColorOsPill) 38.dp * miniScale else 48.dp * miniScale
-        // 8dp in from the pill's edge like its top and bottom, so the cover lines up with the nav bar's frist tab highlight
-        val miniArtX = if (compactColorOsPill) pillFrame.start + 9.dp else pillFrame.start + 8.dp
+        val miniArtHeight = if (!pillFrame.merged) 42.dp * miniScale else 44.dp * miniScale
+        val miniArtX = pillFrame.start + 9.dp
         val miniArtY = (miniHeight - miniArtHeight) / 2
 
-        val miniPlaySize = if (compactColorOsPill) 38.dp * miniScale else 36.dp * miniScale
-        val miniSkipSize = 36.dp * miniScale
-        val miniSkipX = maxWidth - pillFrame.end - 12.dp - miniSkipSize
-        val miniSkipY = (miniHeight - miniSkipSize) / 2
-        val miniPlayX = if (compactColorOsPill) {
-            maxWidth - pillFrame.end - 9.dp - miniPlaySize
-        } else {
-            miniSkipX - 10.dp - miniPlaySize
-        }
-        val miniPlayY = (miniHeight - miniPlaySize) / 2
-        val miniPrevX = miniPlayX - 8.dp - miniSkipSize
-        val firstButtonX = when {
-            compactColorOsPill -> miniPlayX
-            pillFrame.withPrevious -> miniPrevX
-            else -> miniPlayX
-        }
+        val miniButtonSize = 36.dp * miniScale
+        val miniSkipX = maxWidth - pillFrame.end - 10.dp - miniButtonSize
+        val miniPlayX = miniSkipX - 2.dp - miniButtonSize
+        val miniLikeX = miniPlayX - 2.dp - miniButtonSize
+        val miniPrevX = miniPlayX - 4.dp - miniButtonSize
+        val miniPlayY = (miniHeight - miniButtonSize) / 2
+        val miniSkipY = miniPlayY
+        val firstButtonX = if (pillFrame.withPrevious) miniPrevX else miniLikeX
 
         val artBox = coverArtBox(coverStyle, maxWidth, maxHeight, statusBarTop)
 
@@ -604,6 +600,7 @@ fun MorphingCover(
             miniArtHeight = miniArtHeight,
             miniArtX = miniArtX,
             miniArtY = miniArtY,
+            miniLikeX = miniLikeX,
             miniPlayX = miniPlayX,
             miniPlayY = miniPlayY,
             miniSkipX = miniSkipX,
@@ -638,6 +635,7 @@ fun MorphingCover(
                 miniArtHeightPx = endpoints.miniArtHeight.toPx(),
                 miniArtXPx = endpoints.miniArtX.toPx(),
                 miniArtYPx = endpoints.miniArtY.toPx(),
+                miniLikeXPx = endpoints.miniLikeX.toPx(),
                 miniPlayXPx = endpoints.miniPlayX.toPx(),
                 miniPlayYPx = endpoints.miniPlayY.toPx(),
                 miniSkipXPx = endpoints.miniSkipX.toPx(),
@@ -786,6 +784,8 @@ fun MorphingCover(
             endpointsPx = endpointsPx,
             pureBlack = pureBlack,
             glassBlur = glassBlur,
+            trackMediaId = trackInfo.mediaId,
+            isPlaying = isPlaying,
             isDismissedProvider = isDismissedProvider,
             miniAmbient = miniAmbient ?: ambient,
         )
@@ -1415,6 +1415,13 @@ fun MorphingCover(
 
             if (pillFrame.withPrevious) {
                 MiniPreviousButton(progressProvider = progressProvider, endpointsPx = endpointsPx, size = miniPlaySize)
+            } else {
+                MiniLikeButton(
+                    liked = trackInfo.liked,
+                    progressProvider = progressProvider,
+                    endpointsPx = endpointsPx,
+                    size = miniPlaySize,
+                )
             }
 
             Box(
@@ -1431,22 +1438,16 @@ fun MorphingCover(
                         alpha = (1f - (p / 0.5f)).coerceIn(0f, 1f)
                     }
             ) {
-                ColorOs17PlayProgressRing(
-                    progressProvider = progressProvider,
-                    trackMediaId = trackInfo.mediaId,
-                    isPlaying = isPlaying,
-                    miniAmbient = miniAmbient ?: ambient,
-                )
                 val miniHaptics = LocalMochyHaptics.current
                 MiniPlayerButton(
                     progressProvider = progressProvider,
-                    luminousBackdrop = true,
+                    luminousBackdrop = false,
                     onClick = {
                         miniHaptics.play(if (isPlaying && playbackState != Player.STATE_ENDED) HapticCue.PAUSE else HapticCue.PLAY)
                         playerConnection?.togglePlayPause()
                     },
                 ) {
-                    val tint = MaterialTheme.colorScheme.onSurface
+                    val tint = Color.White
                     // replay pops in for a finished song; play and pause swap with the flagship's squash
                     AnimatedContent(
                         targetState = playbackState == Player.STATE_ENDED,
@@ -1455,7 +1456,7 @@ fun MorphingCover(
                         label = "miniPlayerIcon",
                     ) { ended ->
                         if (ended) {
-                            Icon(painter = painterResource(R.drawable.replay), contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+                            Icon(painter = painterResource(R.drawable.replay), contentDescription = null, tint = tint, modifier = Modifier.size(19.dp))
                         } else {
                             AnimatedPlayGlyph(playing = isPlaying, color = tint, height = MiniPlayHeight)
                         }
@@ -1463,44 +1464,87 @@ fun MorphingCover(
                 }
             }
 
-            if (pillFrame.merged || pillFrame.withPrevious) {
-                Box(
-                    modifier = Modifier
-                        .requiredSize(miniPlaySize)
-                        .graphicsLayer {
-                            val p = progressProvider()
-                            translationX = lerpF(endpointsPx.miniSkipXPx, endpointsPx.fullPlayXPx + 80f, p)
-                            translationY = lerpF(endpointsPx.miniSkipYPx, endpointsPx.fullPlayYPx, p)
-                            val playScale = 1f + (p * 1.0f)
-                            scaleX = playScale
-                            scaleY = playScale
-                            transformOrigin = TransformOrigin(0.5f, 0.5f)
-                            alpha = (1f - (p / 0.5f)).coerceIn(0f, 1f)
-                        }
-                ) {
-                    val skipScope = rememberCoroutineScope()
-                    val skipHaptics = LocalMochyHaptics.current
-                    val skipCycle = remember { SkipCycleState() }
-                    MiniPlayerButton(
-                        progressProvider = progressProvider,
-                        onClick = {
-                            skipHaptics.play(HapticCue.SKIP)
-                            skipScope.launch { skipCycle.step() }
-                            playerConnection?.let { connection ->
-                                // through the same skip as every other button (its fade, the cast), with the row gliding first so the song change can't make it stutter
-                                val row = currentCarousel
-                                if (row == null) {
-                                    connection.seekToNext()
-                                } else {
-                                    row.skipToNext(connection.player, connection.service.transport.skipDelayMs()) { connection.seekToNext() }
-                                }
-                            }
-                        },
-                    ) {
-                        AnimatedSkipGlyph(cycle = skipCycle, backwards = false, color = MaterialTheme.colorScheme.onSurface, width = MiniSkipWidth)
+            Box(
+                modifier = Modifier
+                    .requiredSize(miniPlaySize)
+                    .graphicsLayer {
+                        val p = progressProvider()
+                        translationX = lerpF(endpointsPx.miniSkipXPx, endpointsPx.fullPlayXPx + 80f, p)
+                        translationY = lerpF(endpointsPx.miniSkipYPx, endpointsPx.fullPlayYPx, p)
+                        val playScale = 1f + (p * 1.0f)
+                        scaleX = playScale
+                        scaleY = playScale
+                        transformOrigin = TransformOrigin(0.5f, 0.5f)
+                        alpha = (1f - (p / 0.5f)).coerceIn(0f, 1f)
                     }
+            ) {
+                val skipScope = rememberCoroutineScope()
+                val skipHaptics = LocalMochyHaptics.current
+                val skipCycle = remember { SkipCycleState() }
+                MiniPlayerButton(
+                    progressProvider = progressProvider,
+                    onClick = {
+                        skipHaptics.play(HapticCue.SKIP)
+                        skipScope.launch { skipCycle.step() }
+                        playerConnection?.let { connection ->
+                            // through the same skip as every other button (its fade, the cast), with the row gliding first so the song change can't make it stutter
+                            val row = currentCarousel
+                            if (row == null) {
+                                connection.seekToNext()
+                            } else {
+                                row.skipToNext(connection.player, connection.service.transport.skipDelayMs()) { connection.seekToNext() }
+                            }
+                        }
+                    },
+                ) {
+                    AnimatedSkipGlyph(cycle = skipCycle, backwards = false, color = Color.White, width = MiniSkipWidth)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun MiniLikeButton(
+    liked: Boolean,
+    progressProvider: () -> Float,
+    endpointsPx: MorphEndpointsPx,
+    size: Dp,
+) {
+    val playerConnection = LocalPlayerConnection.current
+    val haptics = LocalMochyHaptics.current
+    val popScale by animateFloatAsState(
+        targetValue = if (liked) 1.08f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        label = "miniLikePop",
+    )
+    Box(
+        modifier = Modifier
+            .requiredSize(size)
+            .graphicsLayer {
+                val p = progressProvider()
+                translationX = lerpF(endpointsPx.miniLikeXPx, endpointsPx.fullPlayXPx - 80f, p)
+                translationY = lerpF(endpointsPx.miniPlayYPx, endpointsPx.fullPlayYPx, p)
+                val scale = (1f + p) * popScale
+                scaleX = scale
+                scaleY = scale
+                alpha = (1f - (p / 0.5f)).coerceIn(0f, 1f)
+            }
+    ) {
+        MiniPlayerButton(
+            progressProvider = progressProvider,
+            luminousBackdrop = false,
+            onClick = {
+                haptics.play(if (liked) HapticCue.UNLIKE else HapticCue.LIKE)
+                playerConnection?.toggleLike()
+            },
+        ) {
+            Icon(
+                painter = painterResource(if (liked) R.drawable.ic_untitled_heart else R.drawable.ic_untitled_heart_unfill),
+                contentDescription = null,
+                tint = if (liked) Color(0xFFFF4D6D) else Color.White.copy(alpha = 0.85f),
+                modifier = Modifier.size(19.dp),
+            )
         }
     }
 }
@@ -1548,7 +1592,7 @@ private val MiniButtonHighlight = RoundedHighlight(
 
 // the old icons' size in their 20dp box: the play triangle nearly as tall, the skip pair nearly as wide
 private val MiniPlayHeight = 17.dp
-private val MiniSkipWidth = 19.dp
+private val MiniSkipWidth = 18.dp
 
 /** Play turning into pause (and back) pops the new icon in from small as the old one shrinks away. */
 private val MiniIconSwap = (fadeIn(tween(160)) + scaleIn(tween(220, easing = FastOutSlowInEasing), initialScale = 0.6f)) togetherWith
@@ -1676,24 +1720,25 @@ private fun MiniSongLines(title: String, artist: String, album: String, modifier
     ) {
         Text(
             text = title,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface,
+            fontSize = 14.sp,
+            lineHeight = 17.sp,
+            fontWeight = FontWeight.Bold,
+            color = Color.White,
             maxLines = 1,
             softWrap = false,
+            overflow = TextOverflow.Ellipsis,
         )
-        val subtitle = remember(artist, album) {
-            listOf(artist, album)
-                .filter { it.isNotBlank() }
-                .joinToString(" - ")
-        }
+        val subtitle = remember(artist, album) { artist.ifBlank { album } }
         if (subtitle.isNotBlank()) {
             Text(
                 text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 12.sp,
+                lineHeight = 15.sp,
+                fontWeight = FontWeight.Normal,
+                color = Color.White.copy(alpha = 0.65f),
                 maxLines = 1,
                 softWrap = false,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -2159,6 +2204,8 @@ private fun SheetPillGlass(
     endpointsPx: MorphEndpointsPx,
     pureBlack: Boolean,
     glassBlur: Boolean,
+    trackMediaId: String,
+    isPlaying: Boolean,
     isDismissedProvider: () -> Boolean = { false },
     miniAmbient: AmbientColors? = null,
 ) {
@@ -2230,8 +2277,8 @@ private fun SheetPillGlass(
                     val seam = miniAmbient?.seam() ?: accent
                     drawRect(
                         brush = Brush.radialGradient(
-                            0f to accent.copy(alpha = 0.22f * pillAlpha),
-                            0.48f to seam.copy(alpha = 0.10f * pillAlpha),
+                            0f to accent.copy(alpha = 0.14f * pillAlpha),
+                            0.48f to seam.copy(alpha = 0.06f * pillAlpha),
                             1f to Color.Transparent,
                             center = Offset(32.dp.toPx(), size.height * 0.5f),
                             radius = (size.height * 1.55f).coerceAtLeast(1f),
@@ -2240,7 +2287,7 @@ private fun SheetPillGlass(
                     drawRect(
                         brush = Brush.radialGradient(
                             colors = listOf(
-                                accent.copy(alpha = 0.10f * pillAlpha),
+                                accent.copy(alpha = 0.06f * pillAlpha),
                                 Color.Transparent,
                             ),
                             center = Offset(size.width * 0.86f, size.height * 0.5f),
@@ -2249,24 +2296,41 @@ private fun SheetPillGlass(
                     )
                 },
         )
+        if (!merged) {
+            MiniPlayerBottomProgressBar(
+                progressProvider = progressProvider,
+                isDismissedProvider = isDismissedProvider,
+                trackMediaId = trackMediaId,
+                isPlaying = isPlaying,
+                miniAmbient = miniAmbient,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(endpointsPx.miniHeightPx.let { with(density) { it.toDp() } }),
+            )
+        }
     }
 }
 
-// ColorOS 17 whisper-subtle circular progress arc & pulse rim around Play/Pause
+// ColorOS 17 ultra-thin 2dp progress bar hugging the bottom edge of the floating Mini Player pill
 @Composable
-private fun ColorOs17PlayProgressRing(
+private fun MiniPlayerBottomProgressBar(
     progressProvider: () -> Float,
+    isDismissedProvider: () -> Boolean,
     trackMediaId: String,
     isPlaying: Boolean,
     miniAmbient: AmbientColors?,
+    modifier: Modifier = Modifier,
 ) {
-    val visible by remember(progressProvider) { derivedStateOf { progressProvider() < 0.5f } }
+    val visible by remember(progressProvider, isDismissedProvider) {
+        derivedStateOf { !isDismissedProvider() && progressProvider() < 0.12f }
+    }
     if (!visible) return
     val playerConnection = LocalPlayerConnection.current
     val clock = remember(playerConnection) { PlaybackClock(playerConnection) }
     val fractionState = remember { mutableFloatStateOf(0f) }
 
-    LaunchedEffect(clock, playerConnection, trackMediaId) {
+    LaunchedEffect(clock, playerConnection, trackMediaId, isPlaying) {
         if (playerConnection == null) {
             fractionState.floatValue = 0f
             return@LaunchedEffect
@@ -2281,50 +2345,38 @@ private fun ColorOs17PlayProgressRing(
         }
     }
 
-    val pulse = remember { Animatable(0f) }
-    LaunchedEffect(trackMediaId, isPlaying) {
-        pulse.snapTo(0f)
-        pulse.animateTo(1f, tween(520, easing = FastOutSlowInEasing))
-    }
-
     Spacer(
-        modifier = Modifier
-            .fillMaxSize()
-            .drawBehind {
-                val ringR = size.minDimension / 2f
-                val cx = size.width / 2f
-                val cy = size.height / 2f
-                val arcTopLeft = Offset(cx - ringR, cy - ringR)
-                val arcSize = Size(ringR * 2f, ringR * 2f)
-                val strokePx = 1.6.dp.toPx()
-
+        modifier = modifier.drawBehind {
+            val p = progressProvider().coerceIn(0f, 1f)
+            val pillAlpha = (1f - p / 0.10f).coerceIn(0f, 1f)
+            if (pillAlpha <= 0.005f) return@drawBehind
+            val strokePx = 2.dp.toPx()
+            val insetPx = 20.dp.toPx()
+            val y = size.height - strokePx
+            val trackW = (size.width - insetPx * 2f).coerceAtLeast(0f)
+            if (trackW <= 0f) return@drawBehind
+            val start = Offset(insetPx, y)
+            val end = Offset(insetPx + trackW, y)
+            drawLine(
+                color = Color.White.copy(alpha = 0.14f * pillAlpha),
+                start = start,
+                end = end,
+                strokeWidth = strokePx,
+                cap = androidx.compose.ui.graphics.StrokeCap.Round,
+            )
+            val frac = fractionState.floatValue.coerceIn(0f, 1f)
+            if (frac > 0.002f) {
                 val accent = miniAmbient?.tone(ToneAccent) ?: Color.White
-                val arcTint = androidx.compose.ui.graphics.lerp(Color.White, accent, 0.30f)
-
-                val frac = fractionState.floatValue.coerceIn(0f, 1f)
-                val sweep = 360f * frac
-                if (frac > 0.002f) {
-                    drawArc(
-                        color = arcTint.copy(alpha = 0.85f),
-                        startAngle = -90f,
-                        sweepAngle = sweep,
-                        useCenter = false,
-                        topLeft = arcTopLeft,
-                        size = arcSize,
-                        style = Stroke(width = strokePx, cap = androidx.compose.ui.graphics.StrokeCap.Round),
-                    )
-                }
-
-                val pv = pulse.value
-                if (pv in 0.001f..0.999f) {
-                    drawCircle(
-                        color = arcTint.copy(alpha = (1f - pv) * 0.45f),
-                        radius = ringR + pv * 5.dp.toPx(),
-                        center = Offset(cx, cy),
-                        style = Stroke(1.2.dp.toPx()),
-                    )
-                }
-            },
+                val fillTint = androidx.compose.ui.graphics.lerp(Color.White, accent, 0.25f)
+                drawLine(
+                    color = fillTint.copy(alpha = 0.92f * pillAlpha),
+                    start = start,
+                    end = Offset(insetPx + trackW * frac, y),
+                    strokeWidth = strokePx,
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                )
+            }
+        },
     )
 }
 

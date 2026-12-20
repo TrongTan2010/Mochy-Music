@@ -18,8 +18,8 @@ const val CONTENT_TYPE_ALBUM = 4
 const val CONTENT_TYPE_PLAYLIST = 5
 
 val NavigationBarHeight = 80.dp
-val SlimNavBarHeight = 64.dp
-val MiniPlayerHeight = 56.dp
+val SlimNavBarHeight = 76.dp
+val MiniPlayerHeight = 60.dp
 val MinMiniPlayerHeight = 16.dp
 val MiniPlayerBottomSpacing = 8.dp
 val QueuePeekHeight = 64.dp

@@ -199,7 +199,7 @@ fun Modifier.pressBounce(
                     if (pressed == 0) {
                         launch {
                             if (scale.value > pressedScale + 0.03f) scale.animateTo(pressedScale, tween(70))
-                            scale.animateTo(1f, spring(dampingRatio = 0.38f, stiffness = 520f))
+                            scale.animateTo(1f, spring(dampingRatio = androidx.compose.animation.core.Spring.DampingRatioMediumBouncy, stiffness = 420f))
                         }
                     }
                 }

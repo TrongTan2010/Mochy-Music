@@ -64,8 +64,14 @@ class MiniPillFrame(
     val height: Dp = NavBarHeight,
 )
 
-// the phone's mini player: the full width less 24dp each side, in its own glass
-val PhoneMiniPill = MiniPillFrame(start = 84.dp, end = 84.dp, merged = false, withPrevious = false, height = com.mochyy.mochymusic.constants.MiniPlayerHeight)
+// the phone's mini player: full width less 12dp each side, in its own floating liquid glass pill
+val PhoneMiniPill = MiniPillFrame(
+    start = 12.dp,
+    end = 12.dp,
+    merged = false,
+    withPrevious = false,
+    height = com.mochyy.mochymusic.constants.MiniPlayerHeight,
+)
 
 val LocalMiniPillFrame = staticCompositionLocalOf { PhoneMiniPill }
 
@@ -225,12 +231,13 @@ fun WideBarTabs(
                 },
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            navigationItems.forEach { screen ->
+            navigationItems.forEachIndexed { index, screen ->
                 NavTab(
                     screen = screen,
                     isSelected = screen.route == selectedTabRoute,
                     onItemClick = onItemClick,
                     onDoubleTap = onSearchDoubleTap.takeIf { screen == Screens.Search },
+                    hoverWeight = { pill.hoverOver(index) },
                 )
             }
         }
