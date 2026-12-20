@@ -3,8 +3,15 @@
 package com.mochyy.mochymusic.ui.component
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,6 +24,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
@@ -36,9 +44,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.dropShadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -85,6 +98,203 @@ private fun smoothstep01(value: Float): Float {
 
 private fun lerpFloat(start: Float, stop: Float, fraction: Float): Float =
     start + (stop - start) * fraction
+
+internal data class ColorOs17SideArcStyle(
+    val leftAlpha: Float,
+    val rightAlpha: Float,
+    val leftOffsetRatio: Float,
+    val rightOffsetRatio: Float,
+)
+
+internal fun computeColorOs17SideArcStyle(dragX: Float, limitX: Float): ColorOs17SideArcStyle {
+    val base = 0.46f
+    val bright = 0.86f
+    val dim = 0.22f
+    if (limitX <= 0f || dragX == 0f) {
+        return ColorOs17SideArcStyle(
+            leftAlpha = base,
+            rightAlpha = base,
+            leftOffsetRatio = 0f,
+            rightOffsetRatio = 0f,
+        )
+    }
+    val t = (abs(dragX) / limitX).coerceIn(0f, 1f)
+    return if (dragX > 0f) {
+        ColorOs17SideArcStyle(
+            leftAlpha = lerpFloat(base, dim, t),
+            rightAlpha = lerpFloat(base, bright, t),
+            leftOffsetRatio = 0f,
+            rightOffsetRatio = t,
+        )
+    } else {
+        ColorOs17SideArcStyle(
+            leftAlpha = lerpFloat(base, bright, t),
+            rightAlpha = lerpFloat(base, dim, t),
+            leftOffsetRatio = t,
+            rightOffsetRatio = 0f,
+        )
+    }
+}
+
+internal fun DrawScope.drawColorOs17SideArcs(
+    pillLeft: Float,
+    pillTop: Float,
+    pillWidth: Float,
+    pillHeight: Float,
+    alphaMultiplier: Float,
+    dragX: Float,
+    dragLimitX: Float,
+) {
+    if (pillWidth <= 0f || pillHeight <= 0f || alphaMultiplier <= 0.005f) return
+    val pillRadius = pillHeight / 2f
+    val arcGapPx = 5.5.dp.toPx()
+    val arcRadius = pillRadius + arcGapPx
+    val strokePx = 2.2.dp.toPx()
+    val underStrokePx = strokePx + 1.5.dp.toPx()
+    val outwardShiftPx = 3.dp.toPx()
+    val style = computeColorOs17SideArcStyle(dragX, dragLimitX)
+    val cy = pillTop + pillRadius
+    val arcSize = Size(arcRadius * 2f, arcRadius * 2f)
+
+    val leftAlpha = (style.leftAlpha * alphaMultiplier).coerceIn(0f, 1f)
+    if (leftAlpha > 0.005f) {
+        val cxL = pillLeft + pillRadius - style.leftOffsetRatio * outwardShiftPx
+        val topLeftL = Offset(cxL - arcRadius, cy - arcRadius)
+        drawArc(
+            color = Color.Black.copy(alpha = 0.22f * leftAlpha),
+            startAngle = 158f,
+            sweepAngle = 44f,
+            useCenter = false,
+            topLeft = topLeftL,
+            size = arcSize,
+            style = Stroke(width = underStrokePx, cap = StrokeCap.Round),
+        )
+        drawArc(
+            color = Color.White.copy(alpha = leftAlpha),
+            startAngle = 158f,
+            sweepAngle = 44f,
+            useCenter = false,
+            topLeft = topLeftL,
+            size = arcSize,
+            style = Stroke(width = strokePx, cap = StrokeCap.Round),
+        )
+    }
+
+    val rightAlpha = (style.rightAlpha * alphaMultiplier).coerceIn(0f, 1f)
+    if (rightAlpha > 0.005f) {
+        val cxR = pillLeft + pillWidth - pillRadius + style.rightOffsetRatio * outwardShiftPx
+        val topLeftR = Offset(cxR - arcRadius, cy - arcRadius)
+        drawArc(
+            color = Color.Black.copy(alpha = 0.22f * rightAlpha),
+            startAngle = -22f,
+            sweepAngle = 44f,
+            useCenter = false,
+            topLeft = topLeftR,
+            size = arcSize,
+            style = Stroke(width = underStrokePx, cap = StrokeCap.Round),
+        )
+        drawArc(
+            color = Color.White.copy(alpha = rightAlpha),
+            startAngle = -22f,
+            sweepAngle = 44f,
+            useCenter = false,
+            topLeft = topLeftR,
+            size = arcSize,
+            style = Stroke(width = strokePx, cap = StrokeCap.Round),
+        )
+    }
+}
+
+@Composable
+internal fun ColorOs17CoverWaveBadge(
+    isPlaying: Boolean,
+    size: Dp,
+    modifier: Modifier = Modifier,
+) {
+    val bar1: Float
+    val bar2: Float
+    val bar3: Float
+    if (isPlaying) {
+        val transition = rememberInfiniteTransition(label = "colorOs17CoverWave")
+        bar1 = transition.animateFloat(
+            initialValue = 0.36f,
+            targetValue = 0.92f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 460, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "wave1",
+        ).value
+        bar2 = transition.animateFloat(
+            initialValue = 0.54f,
+            targetValue = 1.0f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 380, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "wave2",
+        ).value
+        bar3 = transition.animateFloat(
+            initialValue = 0.30f,
+            targetValue = 0.84f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 520, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "wave3",
+        ).value
+    } else {
+        bar1 = 0.42f
+        bar2 = 0.66f
+        bar3 = 0.48f
+    }
+
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(Color(0xFF121214))
+            .padding(1.5.dp)
+            .clip(CircleShape)
+            .background(if (isPlaying) Color(0xFF1DB954) else Color(0xFF34363D)),
+    ) {
+        Spacer(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawBehind {
+                    val barW = this.size.width * 0.14f
+                    val gap = this.size.width * 0.11f
+                    val maxH = this.size.height * 0.56f
+                    val totalW = barW * 3f + gap * 2f
+                    val startX = (this.size.width - totalW) / 2f
+                    val cy = this.size.height / 2f
+                    val cr = CornerRadius(barW / 2f, barW / 2f)
+                    val color = Color.White.copy(alpha = if (isPlaying) 0.96f else 0.78f)
+                    val h1 = maxH * bar1
+                    val h2 = maxH * bar2
+                    val h3 = maxH * bar3
+                    drawRoundRect(
+                        color = color,
+                        topLeft = Offset(startX, cy - h1 / 2f),
+                        size = Size(barW, h1),
+                        cornerRadius = cr,
+                    )
+                    drawRoundRect(
+                        color = color,
+                        topLeft = Offset(startX + barW + gap, cy - h2 / 2f),
+                        size = Size(barW, h2),
+                        cornerRadius = cr,
+                    )
+                    drawRoundRect(
+                        color = color,
+                        topLeft = Offset(startX + (barW + gap) * 2f, cy - h3 / 2f),
+                        size = Size(barW, h3),
+                        cornerRadius = cr,
+                    )
+                },
+        )
+    }
+}
 
 internal data class ColorOs17CollapsedLayout(
     val leftOrbSize: Float,
@@ -215,10 +425,27 @@ internal fun ColorOs17CollapsedLiveRow(
     val playing by (connection?.isPlaying ?: EmptyLiveBoolFlow).collectAsState()
     val moduleGlass = rememberChromeModuleGlass()
     val capsuleFinalWidth = remember { IntArray(1) }
+    val capsuleRect = remember { FloatArray(4) }
+    val dragRubberX = remember { Animatable(0f) }
+    val dragRubberY = remember { Animatable(0f) }
     val hasRightOrb = rightOrbScreen != null
 
     Layout(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .drawBehind {
+                if (media != null && capsuleRect[2] > 0f) {
+                    drawColorOs17SideArcs(
+                        pillLeft = capsuleRect[0] + dragRubberX.value,
+                        pillTop = capsuleRect[1] + dragRubberY.value,
+                        pillWidth = capsuleRect[2],
+                        pillHeight = capsuleRect[3],
+                        alphaMultiplier = 1f,
+                        dragX = dragRubberX.value,
+                        dragLimitX = 22.dp.toPx(),
+                    )
+                }
+            },
         content = {
             // Slot 0: active tab orb (takes over once the narrowing dock finishes its fold)
             Box(
@@ -250,6 +477,8 @@ internal fun ColorOs17CollapsedLiveRow(
                         media = current,
                         isPlaying = playing,
                         capsuleFinalWidth = capsuleFinalWidth,
+                        dragRubberX = dragRubberX,
+                        dragRubberY = dragRubberY,
                         glassState = glassState,
                         accentWash = accentWash,
                         pureBlack = pureBlack,
@@ -309,6 +538,14 @@ internal fun ColorOs17CollapsedLiveRow(
             hasRightOrb = hasRightOrb,
         )
         capsuleFinalWidth[0] = layoutMetrics.capsuleFinalWidth.roundToInt().coerceAtLeast(0)
+        if (media != null && layoutMetrics.capsuleWidth > 0f) {
+            capsuleRect[0] = layoutMetrics.capsuleLeft
+            capsuleRect[1] = layoutMetrics.capsuleTop
+            capsuleRect[2] = layoutMetrics.capsuleWidth
+            capsuleRect[3] = layoutMetrics.capsuleHeight
+        } else {
+            capsuleRect[2] = 0f
+        }
 
         val orbPx = layoutMetrics.leftOrbSize.roundToInt().coerceAtLeast(1)
         val leftOrb = measurables[0].measure(Constraints.fixed(orbPx, orbPx))
@@ -344,6 +581,8 @@ private fun ColorOs17LiveCapsule(
     media: MediaMetadata,
     isPlaying: Boolean,
     capsuleFinalWidth: IntArray,
+    dragRubberX: Animatable<Float, AnimationVector1D>,
+    dragRubberY: Animatable<Float, AnimationVector1D>,
     glassState: GlassState,
     accentWash: (() -> Color)?,
     pureBlack: Boolean,
@@ -362,8 +601,6 @@ private fun ColorOs17LiveCapsule(
     val currentHaptics by rememberUpdatedState(haptics)
     val currentOnExpand by rememberUpdatedState(onExpand)
 
-    val dragRubberX = remember { Animatable(0f) }
-    val dragRubberY = remember { Animatable(0f) }
     val capsuleShape = remember { RoundedCornerShape(50) }
 
     Box(
@@ -488,15 +725,27 @@ private fun ColorOs17LiveCapsule(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(9.dp),
         ) {
-            AsyncImage(
-                model = media.thumbnailUrl?.resize(256, 256),
-                contentDescription = media.title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color.White.copy(alpha = 0.08f)),
-            )
+            Box(
+                modifier = Modifier.size(38.dp),
+            ) {
+                AsyncImage(
+                    model = media.thumbnailUrl?.resize(256, 256),
+                    contentDescription = media.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.08f))
+                        .border(0.75.dp, Color.White.copy(alpha = 0.24f), CircleShape),
+                )
+                ColorOs17CoverWaveBadge(
+                    isPlaying = isPlaying,
+                    size = 14.dp,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .offset(x = 2.dp, y = 2.dp),
+                )
+            }
 
             Column(
                 modifier = Modifier.weight(1f),
@@ -538,8 +787,29 @@ private fun ColorOs17LiveCapsule(
                     .size(36.dp)
                     .pressBounce(playInteraction, pressedScale = 0.88f)
                     .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.16f))
-                    .border(0.75.dp, Color.White.copy(alpha = 0.24f), CircleShape)
+                    .drawBehind {
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = if (isPlaying) 0.26f else 0.18f),
+                                    Color.White.copy(alpha = 0.12f),
+                                ),
+                            ),
+                        )
+                        if (isPlaying) {
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        Color(0xFF1DB954).copy(alpha = 0.22f),
+                                        Color.Transparent,
+                                    ),
+                                    center = Offset(size.width / 2f, size.height / 2f),
+                                    radius = size.minDimension * 0.72f,
+                                ),
+                            )
+                        }
+                    }
+                    .border(0.85.dp, Color.White.copy(alpha = 0.28f), CircleShape)
                     .clickable(
                         interactionSource = playInteraction,
                         indication = RemoteFocus,
@@ -586,8 +856,8 @@ private fun LiveCapsuleProgressBar(
 
     Spacer(
         modifier = modifier.drawBehind {
-            val strokePx = 1.8.dp.toPx()
-            val insetPx = 20.dp.toPx()
+            val strokePx = 1.5.dp.toPx()
+            val insetPx = 24.dp.toPx()
             val y = size.height - strokePx
             val trackW = (size.width - insetPx * 2f).coerceAtLeast(0f)
             if (trackW <= 0f) return@drawBehind

@@ -373,7 +373,7 @@ fun AppNavigationBar(
                     fold = compactFold,
                     rowHeight = expandedBarHeight,
                     orbSize = collapsedOrbSize,
-                    gap = 10.dp,
+                    gap = 14.dp,
                     miniOrigin = miniOrigin,
                     activeScreen = navigationItems.getOrNull(selectedIndex) ?: navigationItems.firstOrNull(),
                     rightOrbScreen = navigationItems.firstOrNull { it == Screens.Search }?.takeIf { selectedTabRoute != Screens.Search.route },

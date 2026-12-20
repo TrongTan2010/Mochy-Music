@@ -128,18 +128,18 @@ jobs:
           set -euo pipefail
           mkdir -p release-assets
           ARM64_APK=$(ls app/build/outputs/apk/arm64Foss/release/*.apk | head -n 1)
-          cp "$ARM64_APK" release-assets/MochyMusic-v1.5.0_arm64-v8a.apk
+          cp "$ARM64_APK" release-assets/MochyMusic-v1.5.1_arm64-v8a.apk
           cp apk-generated/packs/mochy-spotify.mochypck release-assets/mochy-spotify.mochypck
           cp apk-generated/packs/mochy-soundcloud.mochypck release-assets/mochy-soundcloud.mochypck
-          TAG="v1.5.0"
-          TITLE="Mochy Music v1.5.0"
-          NOTES="Mochy Music v1.5.0 (${GITHUB_SHA::8}) — Sửa 4 lỗi Spotify & SoundCloud (tìm kiếm, Trang chủ, chip nguồn khi gõ và đăng nhập SoundCloud).
+          TAG="v1.5.1"
+          TITLE="Mochy Music v1.5.1"
+          NOTES="Mochy Music v1.5.1 (${GITHUB_SHA::8}) — Thiết kế lại Mini Player & Live Capsule theo phong cách ColorOS 17 (bao gồm toàn bộ bản vá Spotify & SoundCloud từ v1.5.0).
 
-          • Sửa tìm kiếm Spotify không ra kết quả: Chuyển sang Spotify WebPlayer Pathfinder searchV2 (đồng bộ logic BitChord) kèm fallback REST Web API.
-          • Sửa Trang chủ Spotify không tải được dữ liệu: Thêm mint token ngầm bằng WebView offscreen (vượt kiểm tra TOTP mới của Spotify), truy vấn Pathfinder home + recently-played/top tracks/liked/playlists và hạ ngưỡng ẩn shelf.
-          • Hiện đầy đủ chip nguồn khi đang gõ Tìm kiếm: Đồng bộ danh sách YT Music, SoundCloud, Spotify, Monochrome ngay khi chạm ô tìm kiếm, có xem trước kết quả trực tiếp.
-          • Thêm đăng nhập tài khoản SoundCloud (tùy chọn): Hỗ trợ đăng nhập web SoundCloud để xem Hồ sơ, Like, Playlist cá nhân và feed cá nhân hóa (vẫn dùng không cần tài khoản bình thường).
-          • Ký bằng keystore cố định — cập nhật đè trực tiếp lên v1.3.2 / v1.4.0."
+          • Thiết kế lại Mini Player dạng viên thuốc nổi giữa kèm hai cung kính đồng tâm ( và ) ở hai đầu, phản hồi sáng và trượt đàn hồi khi vuốt chuyển bài.
+          • Ảnh bìa bo tròn kèm huy hiệu sóng nhạc động nhỏ ở góc dưới bên phải, tối giản còn 1 nút Play/Pause tròn kính nổi bật bên phải (vuốt trái/phải để chuyển bài).
+          • Đồng bộ giao diện Live Capsule khi cuộn thu gọn (cung hai bên nằm giữa 2 nút tròn và viên thuốc trung tâm).
+          • Bao gồm đầy đủ bản vá v1.5.0: sửa tìm kiếm Spotify (Pathfinder), sửa Trang chủ Spotify (mint token WebView ngầm), hiện chip nguồn khi đang gõ Tìm kiếm và thêm đăng nhập SoundCloud tùy chọn.
+          • Ký bằng keystore cố định — cập nhật đè trực tiếp lên v1.3.2 / v1.4.0 / v1.5.0."
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \
             --title "$TITLE" \
             --notes "$NOTES"

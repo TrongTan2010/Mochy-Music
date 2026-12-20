@@ -189,4 +189,43 @@ class ColorOs17ChromePhysicsTest {
         assertEquals(miniTop, negativeSafe.capsuleTop, 0.001f)
         assertEquals(0f, negativeSafe.rightOrbWidth, 0.001f)
     }
+
+    @Test
+    fun colorOs17SideArcStyleRespondsToHorizontalDrag() {
+        val rest = computeColorOs17SideArcStyle(dragX = 0f, limitX = 24f)
+        assertEquals(0.46f, rest.leftAlpha, 0.0001f)
+        assertEquals(0.46f, rest.rightAlpha, 0.0001f)
+        assertEquals(0f, rest.leftOffsetRatio, 0.0001f)
+        assertEquals(0f, rest.rightOffsetRatio, 0.0001f)
+
+        val zeroLimit = computeColorOs17SideArcStyle(dragX = 18f, limitX = 0f)
+        assertEquals(rest, zeroLimit)
+
+        val negativeLimit = computeColorOs17SideArcStyle(dragX = -18f, limitX = -10f)
+        assertEquals(rest, negativeLimit)
+
+        val dragRightMid = computeColorOs17SideArcStyle(dragX = 12f, limitX = 24f)
+        assertEquals(0.66f, dragRightMid.rightAlpha, 0.0001f)
+        assertEquals(0.34f, dragRightMid.leftAlpha, 0.0001f)
+        assertEquals(0.5f, dragRightMid.rightOffsetRatio, 0.0001f)
+        assertEquals(0f, dragRightMid.leftOffsetRatio, 0.0001f)
+
+        val dragLeftMid = computeColorOs17SideArcStyle(dragX = -12f, limitX = 24f)
+        assertEquals(0.66f, dragLeftMid.leftAlpha, 0.0001f)
+        assertEquals(0.34f, dragLeftMid.rightAlpha, 0.0001f)
+        assertEquals(0.5f, dragLeftMid.leftOffsetRatio, 0.0001f)
+        assertEquals(0f, dragLeftMid.rightOffsetRatio, 0.0001f)
+
+        val clampedRight = computeColorOs17SideArcStyle(dragX = 200f, limitX = 24f)
+        assertEquals(0.86f, clampedRight.rightAlpha, 0.0001f)
+        assertEquals(0.22f, clampedRight.leftAlpha, 0.0001f)
+        assertEquals(1f, clampedRight.rightOffsetRatio, 0.0001f)
+        assertEquals(0f, clampedRight.leftOffsetRatio, 0.0001f)
+
+        val clampedLeft = computeColorOs17SideArcStyle(dragX = -200f, limitX = 24f)
+        assertEquals(0.86f, clampedLeft.leftAlpha, 0.0001f)
+        assertEquals(0.22f, clampedLeft.rightAlpha, 0.0001f)
+        assertEquals(1f, clampedLeft.leftOffsetRatio, 0.0001f)
+        assertEquals(0f, clampedLeft.rightOffsetRatio, 0.0001f)
+    }
 }

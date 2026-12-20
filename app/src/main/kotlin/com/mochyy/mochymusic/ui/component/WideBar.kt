@@ -64,10 +64,10 @@ class MiniPillFrame(
     val height: Dp = NavBarHeight,
 )
 
-// the phone's mini player: full width less 12dp each side, in its own floating liquid glass pill
+// the phone's mini player: centered floating capsule leaving clean margins for the ColorOS 17 outer arcs
 val PhoneMiniPill = MiniPillFrame(
-    start = 12.dp,
-    end = 12.dp,
+    start = 24.dp,
+    end = 24.dp,
     merged = false,
     withPrevious = false,
     height = com.mochyy.mochymusic.constants.MiniPlayerHeight,
