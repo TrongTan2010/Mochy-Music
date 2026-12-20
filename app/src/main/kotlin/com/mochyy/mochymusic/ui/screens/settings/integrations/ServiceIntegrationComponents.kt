@@ -142,7 +142,11 @@ internal fun ServiceIntegrationPage(
             Spacer(Modifier.height(12.dp))
 
             // Primary sign-in or Sync + Refresh/Verify/Sign-out bar
-            if (!isSignedIn) {
+            val mod = viewModel.module(serviceId)
+            val hasOptionalSignIn = mod?.signIn != null
+            val signedInWithAccount = isSignedIn &&
+                (state.accountState as? AccountState.SignedIn)?.label?.startsWith(com.mochyy.mochymusic.module.NO_ACCOUNT_LABEL) == false
+            if (!signedInWithAccount && (hasOptionalSignIn || !isSignedIn)) {
                 if (customSignInContent != null) {
                     // a sign in form of its own only shows once the import question, if there is one, has its answer
                     var importsAnswered by remember(serviceId) { mutableStateOf<Boolean?>(null) }
@@ -214,6 +218,30 @@ internal fun ServiceIntegrationPage(
                 }
 
                 Spacer(Modifier.height(8.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    CompactPillAction(
+                        text = stringResource(R.string.svc_integration_refresh),
+                        loading = state.loadingTab,
+                        onClick = viewModel::refreshActiveTab,
+                        modifier = Modifier.weight(1f),
+                    )
+                    CompactPillAction(
+                        text = stringResource(R.string.svc_integration_verify),
+                        loading = state.verifying,
+                        onClick = viewModel::verifyAccount,
+                        modifier = Modifier.weight(1f),
+                    )
+                    CompactPillAction(
+                        text = stringResource(R.string.svc_integration_sign_out),
+                        textColor = DangerRed,
+                        onClick = { confirmSignOut = true },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            } else if (signedInWithAccount) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth(),

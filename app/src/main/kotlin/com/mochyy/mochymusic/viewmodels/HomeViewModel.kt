@@ -228,7 +228,15 @@ class HomeViewModel @Inject constructor(
                 quickSourceCache[source.id] = identity to loaded
             }
             if (quickHomeSource.value == source) {
-                quickSourceFeed.value = loaded ?: quickSourceCache[source.id]?.takeIf { it.first == identity }?.second
+                val effective = loaded ?: quickSourceCache[source.id]?.takeIf { it.first == identity }?.second
+                quickSourceFeed.value = effective
+                val isEmpty = effective == null || (effective.homePage.sections.isEmpty() && effective.categories.isEmpty())
+                if (source == QuickHomeSource.SPOTIFY && isEmpty) {
+                    val freshState = runCatching { module.accountState() }.getOrNull()
+                    if (freshState !is com.mochyy.mochymusic.module.AccountState.SignedIn) {
+                        quickSourceNeedsSignIn.value = true
+                    }
+                }
                 quickSourceLoading.value = false
             }
         }

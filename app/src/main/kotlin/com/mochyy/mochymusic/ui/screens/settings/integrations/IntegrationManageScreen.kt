@@ -160,6 +160,7 @@ private fun subtitleOf(serviceId: String): Int = when (serviceId) {
 private fun tintOf(serviceId: String): Color = when (serviceId) {
     ServiceIds.APPLE_MUSIC -> Color(0xFFFA233B)
     ServiceIds.SPOTIFY -> Color(0xFF1DB954)
+    ServiceIds.SOUNDCLOUD -> Color(0xFFFF5500)
     ServiceIds.NAVIDROME -> Color(0xFF0084FF)
     else -> Color(0xFF3A3A40)
 }

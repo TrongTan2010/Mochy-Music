@@ -224,4 +224,91 @@ class SpotifyModuleTest {
         assertNull(module.createServicePlaylist("Roadtrip", "Vibes"))
         assertTrue(host.requests.none { it.method == "PUT" || it.method == "POST" || it.method == "DELETE" })
     }
+
+    @Test
+    fun `searches via pathfinder searchV2 and loads home shelves`() = runBlocking {
+        val (module, _) = signedInModule { req ->
+            if (!req.url.contains("/pathfinder/v2/query")) return@signedInModule null
+            val body = req.body?.decodeToString().orEmpty()
+            when {
+                "\"operationName\":\"searchTracks\"" in body -> HttpResponse(
+                    200,
+                    """{"data":{"searchV2":{"tracksV2":{"items":[{"item":{"data":{"__typename":"Track","uri":"spotify:track:t1","name":"Haiyang","artists":{"items":[{"profile":{"name":"Artist A"}}]},"albumOfTrack":{"name":"Ocean","coverArt":{"sources":[{"url":"https://i.scdn.co/t1.jpg","width":640}]}},"duration":{"totalMilliseconds":180000}}}}]}}}}""".toByteArray(),
+                )
+                "\"operationName\":\"searchArtists\"" in body -> HttpResponse(
+                    200,
+                    """{"data":{"searchV2":{"artists":{"items":[{"data":{"__typename":"Artist","uri":"spotify:artist:a1","profile":{"name":"Artist A"},"visuals":{"avatarImage":{"sources":[{"url":"https://i.scdn.co/a1.jpg","width":640}]}}}}]}}}}""".toByteArray(),
+                )
+                "\"operationName\":\"searchAlbums\"" in body -> HttpResponse(
+                    200,
+                    """{"data":{"searchV2":{"albumsV2":{"items":[{"data":{"__typename":"Album","uri":"spotify:album:al1","name":"Ocean","artists":{"items":[{"profile":{"name":"Artist A"}}]},"date":{"year":2026},"coverArt":{"sources":[{"url":"https://i.scdn.co/al1.jpg","width":640}]}}}]}}}}""".toByteArray(),
+                )
+                "\"operationName\":\"searchPlaylists\"" in body -> HttpResponse(
+                    200,
+                    """{"data":{"searchV2":{"playlists":{"items":[{"data":{"__typename":"Playlist","uri":"spotify:playlist:pl1","name":"Ocean Mix","ownerV2":{"data":{"name":"Spotify"}},"images":{"items":[{"sources":[{"url":"https://i.scdn.co/pl1.jpg","width":640}]}]}}}]}}}}""".toByteArray(),
+                )
+                "\"operationName\":\"home\"" in body -> HttpResponse(
+                    200,
+                    """{"data":{"home":{"sectionContainer":{"sections":{"items":[{"data":{"__typename":"HomeGenericSectionData","title":{"transformedLabel":"Made For You"}},"sectionItems":{"items":[{"content":{"__typename":"TrackResponseWrapper","data":{"__typename":"Track","uri":"spotify:track:h1","name":"Daily Gem","artists":{"items":[{"profile":{"name":"Singer B"}}]},"albumOfTrack":{"name":"Gems","coverArt":{"sources":[{"url":"https://i.scdn.co/h1.jpg","width":640}]}},"duration":{"totalMilliseconds":200000}}}}]}}]}}}}}""".toByteArray(),
+                )
+                else -> HttpResponse(404, ByteArray(0))
+            }
+        }
+        val res = module.search("haiyang", limit = 10)
+        assertEquals(1, res.tracks.size)
+        assertEquals("Haiyang", res.tracks[0].title)
+        assertEquals("Artist A", res.tracks[0].artist)
+        assertEquals(1, res.artists.size)
+        assertEquals("Artist A", res.artists[0].name)
+        assertEquals(1, res.albums.size)
+        assertEquals("2026", res.albums[0].releaseYear)
+        assertEquals(1, res.playlists.size)
+        assertEquals("Ocean Mix", res.playlists[0].name)
+
+        val shelves = module.personalizedShelves()
+        assertTrue(shelves.any { it.title == "Made For You" && it.tracks.any { t -> t.title == "Daily Gem" } })
+    }
+
+    @Test
+    fun `refreshes expired token via host mintSpotifyWebToken on 401`() = runBlocking {
+        var mintCalls = 0
+        val freshToken = "F".repeat(40)
+        val staleToken = "S".repeat(40)
+        val host = object : ModuleHost {
+            val map = HashMap<String, String>()
+            override val storage = object : ModuleStorage {
+                override fun get(key: String) = map[key]
+                override fun set(key: String, value: String?) {
+                    if (value == null) map.remove(key) else map[key] = value
+                }
+            }
+            override fun mintSpotifyWebToken(spDc: String): String {
+                mintCalls++
+                val exp = System.currentTimeMillis() + 3_600_000L
+                return """{"accessToken":"$freshToken","isAnonymous":false,"clientId":"newCid","accessTokenExpirationTimestampMs":$exp}"""
+            }
+            override fun http(request: HttpRequest): HttpResponse {
+                val auth = request.headers["Authorization"].orEmpty()
+                if (request.url.contains("/pathfinder/v2/query")) {
+                    if (auth == "Bearer $staleToken") return HttpResponse(401, ByteArray(0))
+                    if (auth == "Bearer $freshToken") {
+                        return HttpResponse(
+                            200,
+                            """{"data":{"searchV2":{"tracksV2":{"items":[{"item":{"data":{"__typename":"Track","uri":"spotify:track:r1","name":"Refreshed","artists":{"items":[{"profile":{"name":"OK"}}]},"duration":{"totalMilliseconds":120000}}}}]}}}}""".toByteArray(),
+                        )
+                    }
+                }
+                return HttpResponse(404, ByteArray(0))
+            }
+            override fun log(message: String) = Unit
+            override val folder: File = createTempDirectory("spotify-mint").toFile()
+        }
+        val module = SpotifyModule().also { it.attach(host) }
+        module.onSignInHeader("mochy-spotify-cookie", "spdc_cookie_value_1234567890", "https://open.spotify.com/")
+        module.onSignInHeader("mochy-spotify-token", """{"token":"$staleToken","anonymous":false,"clientId":"oldCid"}""", "https://open.spotify.com/")
+        val res = module.search("refreshed", limit = 5)
+        assertEquals(1, mintCalls)
+        assertEquals(1, res.tracks.size)
+        assertEquals("Refreshed", res.tracks[0].title)
+    }
 }

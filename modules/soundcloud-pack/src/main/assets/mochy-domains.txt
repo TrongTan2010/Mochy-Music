@@ -1,6 +1,9 @@
 soundcloud.com
+m.soundcloud.com
+secure.soundcloud.com
 on.soundcloud.com
 api-v2.soundcloud.com
+api-auth.soundcloud.com
 a-v2.sndcdn.com
 cf-media.sndcdn.com
 cf-hls-media.sndcdn.com

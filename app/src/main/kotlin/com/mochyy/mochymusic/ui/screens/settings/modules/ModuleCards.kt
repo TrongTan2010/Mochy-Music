@@ -183,14 +183,26 @@ internal fun AccountActions(entry: ModuleEntry, checking: Boolean, onSignIn: () 
     if (entry.origin is ModuleOrigin.File) return
     val module = entry.module
     val needsAccount = module.signIn != null
+    val signedInWithAccount = entry.account is AccountState.SignedIn &&
+        !entry.account.label.startsWith(com.mochyy.mochymusic.module.NO_ACCOUNT_LABEL)
     Spacer(Modifier.height(10.dp))
-    if (needsAccount && entry.account !is AccountState.SignedIn) {
+    if (needsAccount && !signedInWithAccount) {
         PillButton(
             text = if (entry.account is AccountState.Expired) stringResource(R.string.module_sign_in_again)
             else stringResource(R.string.module_sign_in_to, module.info.name),
             filled = true,
             onClick = onSignIn,
         )
+        if (entry.account is AccountState.SignedIn) {
+            Spacer(Modifier.height(8.dp))
+            PillButton(
+                text = if (checking) stringResource(R.string.module_checking)
+                else stringResource(R.string.module_check_server),
+                icon = R.drawable.refresh,
+                busy = checking,
+                onClick = onCheck,
+            )
+        }
         return
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

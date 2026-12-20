@@ -1,5 +1,14 @@
 package com.mochyy.mochymusic.module.soundcloud
 
+import com.mochyy.mochymusic.module.AccountState
+import com.mochyy.mochymusic.module.HttpRequest
+import com.mochyy.mochymusic.module.HttpResponse
+import com.mochyy.mochymusic.module.IntegrationCapability
+import com.mochyy.mochymusic.module.ModuleHost
+import com.mochyy.mochymusic.module.ModuleStorage
+import com.mochyy.mochymusic.module.NO_ACCOUNT_LABEL
+import com.mochyy.mochymusic.module.ServiceHeaders
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -10,6 +19,8 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
+import kotlin.io.path.createTempDirectory
 
 class SoundCloudModuleTest {
 
@@ -80,5 +91,95 @@ class SoundCloudModuleTest {
         assertEquals(210000L, parsed.catalog.durationMs)
         assertTrue(parsed.artworkUrl!!.endsWith("-t500x500.jpg"))
         assertFalse(parsed.isPreviewOnly)
+    }
+
+    @Test
+    fun supportsOptionalSignInProfileLikesPlaylistsAndShelves() = runBlocking {
+        val sampleId = "aBcDeFgHiJkLmNoPqRsTuVwXyZ012345"
+        val sampleTrack = """
+            {
+              "kind": "track",
+              "id": 999,
+              "title": "Cloud Echo",
+              "duration": 180000,
+              "artwork_url": "https://i1.sndcdn.com/art-large.jpg",
+              "permalink_url": "https://soundcloud.com/u/cloud-echo",
+              "policy": "ALLOW",
+              "user": { "username": "Echo" },
+              "media": {
+                "transcodings": [
+                  { "url": "https://sc/mp3", "snipped": false, "format": { "protocol": "progressive", "mime_type": "audio/mpeg" } }
+                ]
+              }
+            }
+        """.trimIndent()
+        val host = object : ModuleHost {
+            val map = HashMap<String, String>()
+            override val storage = object : ModuleStorage {
+                override fun get(key: String) = map[key]
+                override fun set(key: String, value: String?) {
+                    if (value == null) map.remove(key) else map[key] = value
+                }
+            }
+            override fun http(request: HttpRequest): HttpResponse = when {
+                request.url == "https://soundcloud.com" -> HttpResponse(200, """var x={client_id:"$sampleId"};""".toByteArray())
+                request.url.contains("/me?") && request.headers["Authorization"] == "OAuth sc_token_123456" -> HttpResponse(
+                    200,
+                    """{"username":"TrongTan","permalink":"trongtan","avatar_url":"https://i1.sndcdn.com/av-large.jpg","permalink_url":"https://soundcloud.com/trongtan"}""".toByteArray(),
+                )
+                request.url.contains("/me/likes/tracks") -> HttpResponse(
+                    200,
+                    """{"collection":[{"track":$sampleTrack}]}""".toByteArray(),
+                )
+                request.url.contains("/me/playlists") -> HttpResponse(
+                    200,
+                    """{"collection":[{"id":42,"title":"Night Mix","track_count":1,"user":{"username":"TrongTan"},"artwork_url":"https://i1.sndcdn.com/pl-large.jpg"}]}""".toByteArray(),
+                )
+                request.url.contains("/playlists/42") -> HttpResponse(
+                    200,
+                    """{"id":42,"title":"Night Mix","tracks":[$sampleTrack]}""".toByteArray(),
+                )
+                request.url.contains("/charts?") -> HttpResponse(
+                    200,
+                    """{"collection":[{"track":$sampleTrack}]}""".toByteArray(),
+                )
+                request.url.contains("/mixed-selections") -> HttpResponse(200, """{"collection":[]}""".toByteArray())
+                else -> HttpResponse(404, ByteArray(0))
+            }
+            override fun log(message: String) = Unit
+            override val folder: File = createTempDirectory("soundcloud").toFile()
+        }
+
+        val module = SoundCloudModule().also { it.attach(host) }
+        assertNotNull(module.signIn)
+        assertTrue(IntegrationCapability.Playlists in module.integrationCapabilities)
+        assertTrue(IntegrationCapability.LikedSongs in module.integrationCapabilities)
+        assertEquals(AccountState.SignedIn(NO_ACCOUNT_LABEL), module.accountState())
+        assertNull(module.profile())
+
+        assertFalse(module.onSignInHeader("authorization", "OAuth short", "https://api-v2.soundcloud.com/me"))
+        assertTrue(module.onSignInHeader(ServiceHeaders.SOUNDCLOUD_TOKEN, "sc_token_123456", "https://soundcloud.com/"))
+
+        val verified = module.verifyAccount()
+        assertEquals(AccountState.SignedIn("TrongTan"), verified)
+        assertEquals("TrongTan", module.profile()?.displayName)
+        assertEquals("trongtan", module.profile()?.handle)
+
+        val playlists = module.playlists()
+        assertEquals(2, playlists.size)
+        assertTrue(playlists[0].isLiked)
+        assertEquals("Night Mix", playlists[1].name)
+
+        assertEquals("Cloud Echo", module.playlistTracks(playlists[0]).first().title)
+        assertEquals("Cloud Echo", module.playlistTracks(playlists[1]).first().title)
+
+        val shelves = module.personalizedShelves()
+        assertTrue(shelves.any { it.title == "Liked on SoundCloud" })
+        assertTrue(shelves.any { it.title == "Your SoundCloud Playlists" })
+        assertTrue(shelves.any { it.title == "Trending on SoundCloud" })
+
+        module.signOut()
+        assertEquals(AccountState.SignedIn(NO_ACCOUNT_LABEL), module.accountState())
+        assertNull(module.profile())
     }
 }

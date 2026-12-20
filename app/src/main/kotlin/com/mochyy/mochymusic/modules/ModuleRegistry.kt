@@ -1252,6 +1252,11 @@ class ModuleRegistry @Inject constructor(
         override fun webCheck(check: WebCheck): String? =
             if (builtIn) com.mochyy.mochymusic.modules.browser.WebCheckRunner.run(context, check) else null
 
+        override fun mintSpotifyWebToken(spDc: String): String? =
+            if (builtIn && id == com.mochyy.mochymusic.module.ServiceIds.SPOTIFY) {
+                com.mochyy.mochymusic.modules.browser.SpotifyWebTokenMinter.mint(context, spDc)
+            } else null
+
         override val userAgent: String get() = MochyUserAgent.value
 
         override val waitMs: Long get() = ProviderWait.ms

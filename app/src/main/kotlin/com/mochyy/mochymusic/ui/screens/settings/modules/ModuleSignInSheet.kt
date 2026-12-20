@@ -35,11 +35,58 @@ private fun isAllowedSignInUrl(url: String, trusted: Boolean): Boolean {
     return ProtectedSignInHosts.none { blocked -> host == blocked || host.endsWith(".$blocked") }
 }
 
+private val SoundCloudCookieOrigins = listOf(
+    "https://soundcloud.com",
+    "https://m.soundcloud.com",
+    "https://secure.soundcloud.com",
+    "https://api-v2.soundcloud.com",
+    "https://api-auth.soundcloud.com",
+)
+
+private const val SoundCloudReadTokenJs = """
+(function() {
+  try {
+    var m = document.cookie.match(/(?:^|;\s*)(?:oauth_token|sc_oauth_token)=([^;]+)/);
+    if (m && m[1]) return decodeURIComponent(m[1]).replace(/^["']|["']$/g, '');
+    var ls = window.localStorage;
+    if (ls) {
+      var tok = ls.getItem('oauth_token') || ls.getItem('sc_oauth_token') || ls.getItem('access_token');
+      if (tok) return tok.replace(/^["']|["']$/g, '');
+    }
+    return '';
+  } catch (e) { return ''; }
+})();
+"""
+
+private fun cleanSoundCloudToken(raw: String?): String? {
+    val value = raw?.trim()?.trim('"', '\'').orEmpty()
+    if (value.length <= 8 || value.equals("null", ignoreCase = true) || value.equals("undefined", ignoreCase = true)) {
+        return null
+    }
+    return value
+}
+
+private fun soundCloudSignedInToken(): String? = runCatching {
+    val cookies = android.webkit.CookieManager.getInstance()
+    cookies.flush()
+    for (origin in SoundCloudCookieOrigins) {
+        val raw = cookies.getCookie(origin) ?: continue
+        val pair = raw.split(';')
+            .map { it.trim() }
+            .firstOrNull { it.startsWith("oauth_token=") || it.startsWith("sc_oauth_token=") }
+            ?: continue
+        val encoded = pair.substringAfter('=').trim()
+        val decoded = runCatching { java.net.URLDecoder.decode(encoded, "UTF-8") }.getOrDefault(encoded)
+        cleanSoundCloudToken(decoded)?.let { return it }
+    }
+    null
+}.getOrNull()
+
 /** opens the module's sign-in; [onDone] hears how it went once the account is in, the sheet closes itself */
 fun PopupSheetState.showModuleSignInSheet(module: MochyModule, viewModel: ModulesViewModel, onDone: (AccountState) -> Unit) {
     val spec = module.signIn ?: return
     val id = module.info.id
-    val trusted = (id == ServiceIds.APPLE_MUSIC || id == ServiceIds.SPOTIFY) && viewModel.isOfficialOrBuiltIn(id)
+    val trusted = (id == ServiceIds.APPLE_MUSIC || id == ServiceIds.SPOTIFY || id == ServiceIds.SOUNDCLOUD) && viewModel.isOfficialOrBuiltIn(id)
     if (!isAllowedSignInUrl(spec.startUrl, trusted) || spec.sessionOrigins.any { !isAllowedSignInUrl(it, trusted) }) {
         onDone(AccountState.Expired("lol nice try"))
         return
@@ -69,7 +116,7 @@ fun PopupSheetState.showModuleSignInSheet(module: MochyModule, viewModel: Module
         CaptureWebContent(
             startUrl = startUrl,
             playerOrigins = spec.sessionOrigins,
-            apiHosts = importService?.apiHosts.orEmpty(),
+            apiHosts = importService?.apiHosts ?: if (id == ServiceIds.SOUNDCLOUD) setOf("soundcloud.com", "sndcdn.com") else emptySet(),
             desktopSite = apple || spec.desktopSite,
             onHeader = { name, value, at -> viewModel.onSignInHeader(id, name, value, at, finish) },
             onTick = { view ->
@@ -81,6 +128,21 @@ fun PopupSheetState.showModuleSignInSheet(module: MochyModule, viewModel: Module
                 if (id == ServiceIds.SPOTIFY) {
                     spotifySignedInCookie()?.let { spDc ->
                         viewModel.onSignInHeader(id, ServiceHeaders.SPOTIFY_COOKIE, spDc, "https://open.spotify.com/", finish)
+                    }
+                }
+                if (id == ServiceIds.SOUNDCLOUD) {
+                    val cookieTok = soundCloudSignedInToken()
+                    if (cookieTok != null) {
+                        viewModel.onSignInHeader(id, ServiceHeaders.SOUNDCLOUD_TOKEN, cookieTok, "https://soundcloud.com/", finish)
+                    } else {
+                        view.evaluateJavascript(SoundCloudReadTokenJs) { raw ->
+                            val stripped = raw?.trim()?.trim('"')
+                                ?.replace("\\\"", "\"")
+                                ?.let(::cleanSoundCloudToken)
+                            if (stripped != null) {
+                                viewModel.onSignInHeader(id, ServiceHeaders.SOUNDCLOUD_TOKEN, stripped, "https://soundcloud.com/", finish)
+                            }
+                        }
                     }
                 }
             },

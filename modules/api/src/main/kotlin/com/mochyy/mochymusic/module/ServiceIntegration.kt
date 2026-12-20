@@ -9,12 +9,14 @@ import kotlinx.serialization.Serializable
 object ServiceIds {
     const val APPLE_MUSIC = "applemusic"
     const val SPOTIFY = "spotify"
+    const val SOUNDCLOUD = "soundcloud"
     const val NAVIDROME = "navidrome"
 }
 
 /** pseudo-headers exchanged between Mochy's sign-in sheets and service modules */
 object ServiceHeaders {
     const val SPOTIFY_COOKIE = "mochy-spotify-cookie"
+    const val SOUNDCLOUD_TOKEN = "mochy-soundcloud-token"
     const val NAVIDROME_CREDENTIALS = "mochy-navidrome-credentials"
 }
 

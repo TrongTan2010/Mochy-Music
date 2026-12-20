@@ -128,17 +128,18 @@ jobs:
           set -euo pipefail
           mkdir -p release-assets
           ARM64_APK=$(ls app/build/outputs/apk/arm64Foss/release/*.apk | head -n 1)
-          cp "$ARM64_APK" release-assets/MochyMusic-v1.4.0_arm64-v8a.apk
+          cp "$ARM64_APK" release-assets/MochyMusic-v1.5.0_arm64-v8a.apk
           cp apk-generated/packs/mochy-spotify.mochypck release-assets/mochy-spotify.mochypck
           cp apk-generated/packs/mochy-soundcloud.mochypck release-assets/mochy-soundcloud.mochypck
-          TAG="v1.4.0"
-          TITLE="Mochy Music v1.4.0"
-          NOTES="Mochy Music v1.4.0 (${GITHUB_SHA::8}) — Thu gọn kép kiểu ColorOS 17: Live Capsule khi có nhạc & giọt nước Dock khi không bật nhạc.
+          TAG="v1.5.0"
+          TITLE="Mochy Music v1.5.0"
+          NOTES="Mochy Music v1.5.0 (${GITHUB_SHA::8}) — Sửa 4 lỗi Spotify & SoundCloud (tìm kiếm, Trang chủ, chip nguồn khi gõ và đăng nhập SoundCloud).
 
-          • Khi đang có nhạc và cuộn xuống (ColorOS 17 Live Capsule): Dock thu mượt sang trái thành nút tròn 52dp (tab hiện tại), Mini Player trượt xuống giữa thành viên thuốc gọn (ảnh bìa 36dp, tên/ca sĩ bóng chữ dễ đọc, nút Play/Pause kính tròn, thanh tiến trình 1.8dp, vuốt ngang chuyển bài, vuốt lên mở Full Player, vuốt xuống/chạm nút tròn mở lại Dock) và nút Tìm kiếm tròn 52dp tách ra bên phải (tự ẩn khi đang ở tab Tìm kiếm).
-          • Khi không bật nhạc và cuộn xuống: Dock tự thu gọn thành giọt nước chỉ icon (64dp→52dp, lề 12dp→28dp) mượt mà như bản v1.3.2.
-          • Chuyển đổi chế độ không giật: Nếu trạng thái phát nhạc đổi lúc đang thu gọn, thanh sẽ mở lại về 0 trước khi đổi chế độ Live Capsule ↔ giọt nước.
-          • Ký bằng keystore cố định — cập nhật đè mượt trực tiếp lên v1.3.2."
+          • Sửa tìm kiếm Spotify không ra kết quả: Chuyển sang Spotify WebPlayer Pathfinder searchV2 (đồng bộ logic BitChord) kèm fallback REST Web API.
+          • Sửa Trang chủ Spotify không tải được dữ liệu: Thêm mint token ngầm bằng WebView offscreen (vượt kiểm tra TOTP mới của Spotify), truy vấn Pathfinder home + recently-played/top tracks/liked/playlists và hạ ngưỡng ẩn shelf.
+          • Hiện đầy đủ chip nguồn khi đang gõ Tìm kiếm: Đồng bộ danh sách YT Music, SoundCloud, Spotify, Monochrome ngay khi chạm ô tìm kiếm, có xem trước kết quả trực tiếp.
+          • Thêm đăng nhập tài khoản SoundCloud (tùy chọn): Hỗ trợ đăng nhập web SoundCloud để xem Hồ sơ, Like, Playlist cá nhân và feed cá nhân hóa (vẫn dùng không cần tài khoản bình thường).
+          • Ký bằng keystore cố định — cập nhật đè trực tiếp lên v1.3.2 / v1.4.0."
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \
             --title "$TITLE" \
             --notes "$NOTES"

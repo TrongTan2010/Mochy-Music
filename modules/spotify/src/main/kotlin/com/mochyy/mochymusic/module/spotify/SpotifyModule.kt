@@ -43,6 +43,7 @@ import java.time.Instant
 import java.time.OffsetDateTime
 import java.util.Base64
 import java.util.Locale
+import java.util.TimeZone
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
@@ -52,7 +53,7 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
     override val info = ModuleInfo(
         id = Id,
         name = "Spotify",
-        version = "3.2",
+        version = "3.3",
         description = "Import Spotify playlists, liked songs and albums, browse Spotify home shelves, search Spotify, use Spotify canvas, and fetch Spotify synced lyrics",
     )
 
@@ -121,6 +122,10 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
     private var accessToken: String?
         get() = host.storage.get(KeyAccessToken)
         set(value) = host.storage.set(KeyAccessToken, value)
+
+    private var accessTokenExpiresAtMs: Long
+        get() = host.storage.get(KeyAccessTokenExpiresAt)?.toLongOrNull() ?: 0L
+        set(value) = host.storage.set(KeyAccessTokenExpiresAt, if (value > 0L) value.toString() else null)
 
     private var spDc: String?
         get() = host.storage.get(KeySpDc)
@@ -202,6 +207,7 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
                     }
                     anonymousTokens.remove(tok)
                     accessToken = tok
+                    obj.num("accessTokenExpirationTimestampMs")?.let { accessTokenExpiresAtMs = it }
                     host.storage.set(KeyExpired, null)
                     if (anon == false) tokenVerified = true
                 }
@@ -384,9 +390,25 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
     override suspend fun search(query: String, limit: Int): IntegrationSearchResult {
         val cleaned = query.trim()
         if (cleaned.isEmpty()) return IntegrationSearchResult()
+        val maxItems = limit.coerceIn(1, 25)
+
+        // 1. Prefer Spotify WebPlayer Pathfinder searchV2 (matches BitChord; works with web-player tokens)
+        if (ensureToken() != null) {
+            val pfResult = searchViaPathfinder(cleaned, maxItems)
+            if (pfResult != null && (
+                    pfResult.tracks.isNotEmpty() ||
+                        pfResult.albums.isNotEmpty() ||
+                        pfResult.artists.isNotEmpty() ||
+                        pfResult.playlists.isNotEmpty()
+                    )
+            ) {
+                return pfResult
+            }
+        }
+
+        // 2. Fallback: Spotify REST Web API search (with 401 refresh + anonymous token fallback)
         var token = ensureToken() ?: fetchAnonymousWebToken() ?: return IntegrationSearchResult()
         val market = candidateMarkets().firstOrNull() ?: "US"
-        val maxItems = limit.coerceIn(1, 25)
         val url = "$ApiBase/search?q=${enc(cleaned)}&type=track,album,artist,playlist&limit=$maxItems&market=$market"
         var resp = httpGetWithToken(url, token)
         if (resp.code == 401 && accessToken != null && refreshAccessTokenFromCookie()) {
@@ -455,41 +477,141 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
         )
     }
 
+    private fun searchViaPathfinder(query: String, limit: Int): IntegrationSearchResult? {
+        val vars = buildJsonObject {
+            put("searchTerm", query)
+            put("offset", 0)
+            put("limit", limit)
+            put("numberOfTopResults", 20)
+            put("includeAudiobooks", false)
+            put("includePreReleases", false)
+            put("includeAlbumPreReleases", false)
+            put("includeAuthors", false)
+            put("includeEpisodeContentRatingsV2", false)
+        }
+        val tracksRoot = runPathfinder(SavedQuery("searchTracks", HASH_SEARCH_TRACKS, guessed = true), vars)
+        val artistsRoot = runPathfinder(SavedQuery("searchArtists", HASH_SEARCH_ARTISTS, guessed = true), vars)
+        val albumsRoot = runPathfinder(SavedQuery("searchAlbums", HASH_SEARCH_ALBUMS, guessed = true), vars)
+        val playlistsRoot = runPathfinder(SavedQuery("searchPlaylists", HASH_SEARCH_PLAYLISTS, guessed = true), vars)
+        if (tracksRoot == null && artistsRoot == null && albumsRoot == null && playlistsRoot == null) return null
+
+        val tracks = tracksRoot?.let(::parseGqlSearchTracks).orEmpty()
+        val artists = artistsRoot?.let(::parseGqlSearchArtists).orEmpty()
+        val albums = albumsRoot?.let(::parseGqlSearchAlbums).orEmpty()
+        val playlists = playlistsRoot?.let(::parseGqlSearchPlaylists).orEmpty()
+        return IntegrationSearchResult(
+            tracks = tracks,
+            albums = albums,
+            artists = artists,
+            playlists = playlists,
+        )
+    }
+
     override suspend fun personalizedShelves(): List<IntegrationShelf> {
         if (ensureToken() == null) return emptyList()
         val shelves = mutableListOf<IntegrationShelf>()
-        val playlists = playlists(limit = 20)
+        val seenTitles = HashSet<String>()
+
+        fun addShelf(shelf: IntegrationShelf) {
+            val hasContent = shelf.tracks.isNotEmpty() || shelf.albums.isNotEmpty() || shelf.playlists.isNotEmpty()
+            if (hasContent && seenTitles.add(shelf.title.trim().lowercase(Locale.ROOT))) {
+                shelves += shelf
+            }
+        }
+
+        // 1. Spotify WebPlayer Pathfinder home shelves
+        val homeVars = buildJsonObject {
+            put("timeZone", TimeZone.getDefault().id)
+            put("sp_t", "")
+            put("facet", "")
+            put("sectionItemsLimit", 12)
+            put("includeHomeChapterVideoCards", false)
+            put("homeEndUserIntegration", "INTEGRATION_WEB_PLAYER")
+            put("includeEpisodeContentRatingsV2", false)
+        }
+        runPathfinder(SavedQuery("home", HASH_HOME, guessed = true), homeVars)
+            ?.let(::parsePathfinderHomeShelves)
+            .orEmpty()
+            .forEach(::addShelf)
+
+        // 2. Recently played & top tracks via REST Web API (soft-failing individually)
+        runCatching {
+            val recent = webApiGetJson("$ApiBase/me/player/recently-played?limit=20")
+            val recentTracks = (recent?.get("items") as? JsonArray).orEmpty().mapNotNull { elem ->
+                val obj = elem as? JsonObject ?: return@mapNotNull null
+                val trackObj = obj.obj("track") ?: return@mapNotNull null
+                parseWebApiTrack(trackObj)
+            }
+            if (recentTracks.isNotEmpty()) {
+                addShelf(
+                    IntegrationShelf(
+                        id = "spotify_recent",
+                        title = "Recently Played on Spotify",
+                        subtitle = "Picked up from your session",
+                        kind = "tracks",
+                        tracks = recentTracks,
+                    ),
+                )
+            }
+        }
+
+        runCatching {
+            val top = webApiGetJson("$ApiBase/me/top/tracks?limit=20&time_range=short_term")
+            val topTracks = (top?.get("items") as? JsonArray).orEmpty().mapNotNull { elem ->
+                (elem as? JsonObject)?.let(::parseWebApiTrack)
+            }
+            if (topTracks.isNotEmpty()) {
+                addShelf(
+                    IntegrationShelf(
+                        id = "spotify_top_tracks",
+                        title = "Your Top Tracks on Spotify",
+                        subtitle = "Short-term favorites",
+                        kind = "tracks",
+                        tracks = topTracks,
+                    ),
+                )
+            }
+        }
+
+        // 3. Liked songs, user playlists & saved albums
+        val playlists = runCatching { playlists(limit = 20) }.getOrDefault(emptyList())
         val liked = playlists.firstOrNull { it.isLiked }
         if (liked != null) {
-            val likedTracks = runCatching { playlistTracks(liked).take(15) }.getOrDefault(emptyList())
+            val likedTracks = runCatching { playlistTracks(liked).take(20) }.getOrDefault(emptyList())
             if (likedTracks.isNotEmpty()) {
-                shelves += IntegrationShelf(
-                    id = "spotify_liked",
-                    title = "Spotify Liked Songs",
-                    subtitle = "Your saved favorites",
-                    kind = "tracks",
-                    tracks = likedTracks,
+                addShelf(
+                    IntegrationShelf(
+                        id = "spotify_liked",
+                        title = "Spotify Liked Songs",
+                        subtitle = "Your saved favorites",
+                        kind = "tracks",
+                        tracks = likedTracks,
+                    ),
                 )
             }
         }
         val userPlaylists = playlists.filterNot { it.isLiked }
         if (userPlaylists.isNotEmpty()) {
-            shelves += IntegrationShelf(
-                id = "spotify_playlists",
-                title = "Your Spotify Playlists",
-                subtitle = "Ready to browse or import",
-                kind = "playlists",
-                playlists = userPlaylists,
+            addShelf(
+                IntegrationShelf(
+                    id = "spotify_playlists",
+                    title = "Your Spotify Playlists",
+                    subtitle = "Ready to browse or import",
+                    kind = "playlists",
+                    playlists = userPlaylists,
+                ),
             )
         }
         val albums = runCatching { savedAlbums(limit = 16) }.getOrDefault(emptyList())
         if (albums.isNotEmpty()) {
-            shelves += IntegrationShelf(
-                id = "spotify_albums",
-                title = "Saved Spotify Albums",
-                subtitle = "Albums from your library",
-                kind = "albums",
-                albums = albums,
+            addShelf(
+                IntegrationShelf(
+                    id = "spotify_albums",
+                    title = "Saved Spotify Albums",
+                    subtitle = "Albums from your library",
+                    kind = "albums",
+                    albums = albums,
+                ),
             )
         }
         return shelves
@@ -564,9 +686,9 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
         val maxItems = limit.coerceIn(1, 500)
 
         // try Pathfinder first (works even on restricted web-player tokens & returns folders flattened)
-        bestLibraryQuery()?.let { query ->
+        for (query in libraryQueries()) {
             val pf = readPlaylistsViaPathfinder(query, maxItems)
-            if (pf != null && pf.isNotEmpty()) return pf
+            if (pf != null && pf.size > 1) return pf
         }
 
         // fallback: Spotify Web API
@@ -1099,7 +1221,7 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
         )
     }
 
-    private fun runPathfinder(query: SavedQuery, variables: JsonObject): JsonObject? {
+    private fun runPathfinder(query: SavedQuery, variables: JsonObject, allowRetry: Boolean = true): JsonObject? {
         val token = ensureToken() ?: return null
         val ct = ensureClientToken()
         val extensions = buildJsonObject {
@@ -1114,9 +1236,9 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
             put("Origin", "https://open.spotify.com")
             put("Referer", "https://open.spotify.com/")
             put("User-Agent", DesktopUserAgent)
-            ct?.let { put("client-token", it) }
-            appPlatform?.let { put("app-platform", it) }
-            appVersion?.let { put("spotify-app-version", it) }
+            put("app-platform", appPlatform ?: "WebPlayer")
+            put("spotify-app-version", appVersion ?: DEFAULT_APP_VERSION)
+            ct?.let { put("Client-Token", it) }
         }
         val resp = runCatching {
             if (query.post) {
@@ -1131,18 +1253,45 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
                 host.http(HttpRequest(url, headers = headers))
             }
         }.getOrNull() ?: return null
+        if ((resp.code == 401 || (resp.code == 403 && spDc != null)) && allowRetry && refreshAccessTokenFromCookie()) {
+            return runPathfinder(query, variables, allowRetry = false)
+        }
         if (!resp.ok) return null
         val obj = parseObj(resp.text) ?: return null
+        val errMsg = (obj["errors"] as? JsonArray)?.firstOrNull()?.let { (it as? JsonObject)?.str("message") }
+        if (!errMsg.isNullOrBlank() && errMsg.contains("PersistedQueryNotFound", ignoreCase = true)) return null
         return if (obj["data"] is JsonObject) obj else null
     }
 
     private fun ensureToken(): String? {
-        accessToken?.let { return it }
-        return if (refreshAccessTokenFromCookie()) accessToken else null
+        val tok = accessToken
+        val exp = accessTokenExpiresAtMs
+        if (tok != null && (exp == 0L || System.currentTimeMillis() < exp - 30_000L)) {
+            return tok
+        }
+        if (refreshAccessTokenFromCookie()) return accessToken
+        return tok?.takeIf { exp == 0L || System.currentTimeMillis() < exp }
     }
 
     private fun refreshAccessTokenFromCookie(): Boolean {
         val cookie = spDc ?: return false
+        // 1. Mint real WebPlayer /api/token via host offscreen WebView (handles Spotify's bundle TOTP)
+        val mintedRaw = runCatching { host.mintSpotifyWebToken(cookie) }.getOrNull()
+        if (!mintedRaw.isNullOrBlank()) {
+            val obj = parseObj(mintedRaw)
+            val tok = obj?.str("accessToken")?.takeIf { it.length >= 20 }
+            val anon = (obj?.get("isAnonymous") as? JsonPrimitive)?.booleanOrNull
+            if (tok != null && anon != true) {
+                val newCid = obj.str("clientId")?.takeIf { it.isNotBlank() }
+                if (newCid != null && newCid != clientId) clientToken = null
+                newCid?.let { clientId = it }
+                accessToken = tok
+                accessTokenExpiresAtMs = obj.num("accessTokenExpirationTimestampMs") ?: (System.currentTimeMillis() + 45 * 60_000L)
+                host.storage.set(KeyExpired, null)
+                tokenVerified = true
+                return true
+            }
+        }
         val headers = mapOf(
             "Cookie" to "sp_dc=$cookie",
             "User-Agent" to DesktopUserAgent,
@@ -1150,7 +1299,7 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
             "Origin" to "https://open.spotify.com",
             "Referer" to "https://open.spotify.com/",
         )
-        // 1. Try /get_access_token
+        // 2. Fallback: legacy /get_access_token
         val res = runCatching {
             host.http(HttpRequest("https://open.spotify.com/get_access_token?reason=transport&productType=web-player", headers = headers))
         }.getOrNull()
@@ -1161,12 +1310,13 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
             if (tok != null && anon != true) {
                 accessToken = tok
                 obj.str("clientId")?.let { clientId = it }
+                accessTokenExpiresAtMs = obj.num("accessTokenExpirationTimestampMs") ?: (System.currentTimeMillis() + 45 * 60_000L)
                 host.storage.set(KeyExpired, null)
                 tokenVerified = true
                 return true
             }
         }
-        // 2. Try reading inline <script id="session"> on open.spotify.com
+        // 3. Fallback: inline <script id="session"> on open.spotify.com
         val page = runCatching {
             host.http(HttpRequest("https://open.spotify.com/", headers = headers + ("Accept" to "text/html")))
         }.getOrNull()
@@ -1178,6 +1328,7 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
             if (tok != null && anon != true) {
                 accessToken = tok
                 session.str("clientId")?.let { clientId = it }
+                accessTokenExpiresAtMs = session.num("accessTokenExpirationTimestampMs") ?: (System.currentTimeMillis() + 45 * 60_000L)
                 host.storage.set(KeyExpired, null)
                 tokenVerified = true
                 return true
@@ -1267,16 +1418,16 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
 
     private fun httpGetWithToken(url: String, token: String): HttpResponse =
         runCatching {
-            host.http(
-                HttpRequest(
-                    url = url,
-                    headers = mapOf(
-                        "Authorization" to "Bearer $token",
-                        "Accept" to "application/json",
-                        "User-Agent" to DesktopUserAgent,
-                    ),
-                ),
-            )
+            val headers = buildMap {
+                put("Authorization", "Bearer $token")
+                put("Accept", "application/json")
+                put("User-Agent", DesktopUserAgent)
+                put("app-platform", appPlatform ?: "WebPlayer")
+                put("Origin", "https://open.spotify.com")
+                put("Referer", "https://open.spotify.com/")
+                clientToken?.takeIf { it.isNotBlank() }?.let { put("Client-Token", it) }
+            }
+            host.http(HttpRequest(url = url, headers = headers))
         }.getOrElse { HttpResponse(599, ByteArray(0)) }
 
     private fun candidateMarkets(): List<String> = buildList {
@@ -1446,21 +1597,208 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
         }
     }
 
-    private fun bestLibraryQuery(): SavedQuery? =
-        pathfinderQueries.values
-            .filter { LibraryQueryRegex.matches(it.name) }
-            .maxWithOrNull(
-                compareBy<SavedQuery> { !it.guessed }
-                    .thenBy { LibraryQueryRegex.find(it.name)?.groupValues?.get(1)?.toIntOrNull() ?: 0 },
-            )
+    private fun gqlArtists(artistsObj: JsonObject?): String =
+        (artistsObj?.get("items") as? JsonArray).orEmpty().mapNotNull { artist ->
+            (artist.path("profile") as? JsonObject)?.str("name")?.takeIf(String::isNotBlank)
+        }.joinToString(", ")
 
-    private fun likedQueries(): List<SavedQuery> =
-        pathfinderQueries.values
+    private fun parseGqlSearchTracks(root: JsonObject): List<IntegrationTrack> {
+        val items = root.path("data", "searchV2", "tracksV2", "items") as? JsonArray ?: return emptyList()
+        return items.mapNotNull { entry ->
+            val obj = entry as? JsonObject ?: return@mapNotNull null
+            val data = obj.obj("item")?.obj("data") ?: obj.obj("data") ?: return@mapNotNull null
+            val typeName = data.str("__typename")
+            if (typeName != null && !typeName.contains("Track", ignoreCase = true)) return@mapNotNull null
+            val title = data.str("name")?.takeIf(String::isNotBlank) ?: return@mapNotNull null
+            val uri = data.str("uri") ?: data.str("_uri")
+            val id = uri?.substringAfterLast(":")?.takeIf(String::isNotBlank) ?: data.str("id")?.takeIf(String::isNotBlank) ?: return@mapNotNull null
+            val album = data.obj("albumOfTrack")
+            val cover = largestImage(album?.path("coverArt", "sources") as? JsonArray)
+            val dur = data.obj("duration")?.num("totalMilliseconds")
+            IntegrationTrack(
+                id = id,
+                title = title,
+                artist = gqlArtists(data.obj("artists")).ifBlank { "Unknown Artist" },
+                album = album?.str("name"),
+                durationMs = dur,
+                artworkUrl = cover,
+                shareUrl = shareUrlFor("track", id),
+                sourceId = "spotify:track:$id",
+            )
+        }
+    }
+
+    private fun parseGqlSearchArtists(root: JsonObject): List<IntegrationArtist> {
+        val items = root.path("data", "searchV2", "artists", "items") as? JsonArray ?: return emptyList()
+        return items.mapNotNull { entry ->
+            val obj = entry as? JsonObject ?: return@mapNotNull null
+            val data = obj.obj("data") ?: obj.obj("item")?.obj("data") ?: return@mapNotNull null
+            val typeName = data.str("__typename")
+            if (typeName != null && !typeName.contains("Artist", ignoreCase = true)) return@mapNotNull null
+            val uri = data.str("uri") ?: data.str("_uri")
+            val id = uri?.substringAfterLast(":")?.takeIf(String::isNotBlank) ?: data.str("id")?.takeIf(String::isNotBlank) ?: return@mapNotNull null
+            val name = (data.obj("profile")?.str("name") ?: data.str("name"))?.takeIf(String::isNotBlank) ?: return@mapNotNull null
+            val cover = largestImage(data.path("visuals", "avatarImage", "sources") as? JsonArray)
+            IntegrationArtist(
+                id = id,
+                name = name,
+                artworkUrl = cover,
+                shareUrl = "https://open.spotify.com/artist/$id",
+            )
+        }
+    }
+
+    private fun parseGqlSearchAlbums(root: JsonObject): List<IntegrationAlbum> {
+        val items = root.path("data", "searchV2", "albumsV2", "items") as? JsonArray ?: return emptyList()
+        return items.mapNotNull { entry ->
+            val obj = entry as? JsonObject ?: return@mapNotNull null
+            val data = obj.obj("data") ?: obj.obj("item")?.obj("data") ?: return@mapNotNull null
+            val typeName = data.str("__typename")
+            if (typeName != null && !typeName.contains("Album", ignoreCase = true)) return@mapNotNull null
+            val uri = data.str("uri") ?: data.str("_uri")
+            val id = uri?.substringAfterLast(":")?.takeIf(String::isNotBlank) ?: data.str("id")?.takeIf(String::isNotBlank) ?: return@mapNotNull null
+            val name = data.str("name")?.takeIf(String::isNotBlank) ?: return@mapNotNull null
+            val year = data.obj("date")?.num("year")?.toString()
+            val cover = largestImage(data.path("coverArt", "sources") as? JsonArray)
+            IntegrationAlbum(
+                id = id,
+                name = name,
+                artist = gqlArtists(data.obj("artists")).ifBlank { "Spotify" },
+                releaseYear = year,
+                artworkUrl = cover,
+                shareUrl = shareUrlFor("album", id),
+            )
+        }
+    }
+
+    private fun parseGqlSearchPlaylists(root: JsonObject): List<IntegrationPlaylist> {
+        val items = root.path("data", "searchV2", "playlists", "items") as? JsonArray ?: return emptyList()
+        return items.mapNotNull { entry ->
+            val obj = entry as? JsonObject ?: return@mapNotNull null
+            val data = obj.obj("data") ?: obj.obj("item")?.obj("data") ?: return@mapNotNull null
+            val typeName = data.str("__typename")
+            if (typeName != null && !typeName.contains("Playlist", ignoreCase = true)) return@mapNotNull null
+            val uri = data.str("uri") ?: data.str("_uri")
+            val id = uri?.substringAfterLast(":")?.takeIf(String::isNotBlank) ?: data.str("id")?.takeIf(String::isNotBlank) ?: return@mapNotNull null
+            val name = data.str("name")?.takeIf(String::isNotBlank) ?: return@mapNotNull null
+            val owner = data.path("ownerV2", "data")?.let { (it as? JsonObject)?.str("name") }
+            val cover = largestImage((data.path("images", "items") as? JsonArray)?.firstOrNull()?.path("sources") as? JsonArray)
+            IntegrationPlaylist(
+                id = id,
+                name = name,
+                ownerName = owner,
+                artworkUrl = cover,
+                shareUrl = shareUrlFor("playlist", id),
+            )
+        }
+    }
+
+    private fun parsePathfinderHomeShelves(root: JsonObject): List<IntegrationShelf> {
+        val sections = root.path("data", "home", "sectionContainer", "sections", "items") as? JsonArray ?: return emptyList()
+        return sections.mapIndexedNotNull { idx, sectionEl ->
+            val section = sectionEl as? JsonObject ?: return@mapIndexedNotNull null
+            val sectionData = section.obj("data")
+            val sectionType = sectionData?.str("__typename").orEmpty()
+            val rawTitle = sectionData?.path("title")?.let { (it as? JsonObject)?.str("transformedLabel") }?.trim().orEmpty()
+            val title = when {
+                rawTitle.isNotBlank() -> rawTitle
+                sectionType == "HomeShortsSectionData" -> "Jump back in"
+                else -> return@mapIndexedNotNull null
+            }
+            val rawItems = section.path("sectionItems", "items") as? JsonArray ?: return@mapIndexedNotNull null
+            val tracks = mutableListOf<IntegrationTrack>()
+            val albums = mutableListOf<IntegrationAlbum>()
+            val playlists = mutableListOf<IntegrationPlaylist>()
+            for (itemEl in rawItems) {
+                val wrapper = (itemEl as? JsonObject)?.obj("content") ?: continue
+                val wrapperType = wrapper.str("__typename").orEmpty()
+                val data = wrapper.obj("data") ?: continue
+                val dataType = data.str("__typename").orEmpty()
+                val uri = data.str("uri") ?: wrapper.str("_uri") ?: continue
+                val id = uri.substringAfterLast(":").takeIf(String::isNotBlank) ?: continue
+                when {
+                    wrapperType == "TrackResponseWrapper" && dataType == "Track" -> {
+                        val name = data.str("name")?.takeIf(String::isNotBlank) ?: continue
+                        val albumObj = data.obj("albumOfTrack")
+                        val cover = largestImage(albumObj?.path("coverArt", "sources") as? JsonArray)
+                        tracks += IntegrationTrack(
+                            id = id,
+                            title = name,
+                            artist = gqlArtists(data.obj("artists")).ifBlank { "Spotify" },
+                            album = albumObj?.str("name"),
+                            durationMs = data.obj("duration")?.num("totalMilliseconds"),
+                            artworkUrl = cover,
+                            shareUrl = shareUrlFor("track", id),
+                            sourceId = "spotify:track:$id",
+                        )
+                    }
+                    wrapperType == "AlbumResponseWrapper" && dataType == "Album" -> {
+                        val name = data.str("name")?.takeIf(String::isNotBlank) ?: continue
+                        val cover = largestImage(data.path("coverArt", "sources") as? JsonArray)
+                        albums += IntegrationAlbum(
+                            id = id,
+                            name = name,
+                            artist = gqlArtists(data.obj("artists")).ifBlank { "Album" },
+                            artworkUrl = cover,
+                            shareUrl = shareUrlFor("album", id),
+                        )
+                    }
+                    wrapperType == "PlaylistResponseWrapper" && dataType == "Playlist" -> {
+                        val name = data.str("name")?.takeIf(String::isNotBlank) ?: continue
+                        val owner = data.path("ownerV2", "data")?.let { (it as? JsonObject)?.str("name") }
+                        val cover = largestImage((data.path("images", "items") as? JsonArray)?.firstOrNull()?.path("sources") as? JsonArray)
+                        playlists += IntegrationPlaylist(
+                            id = id,
+                            name = name,
+                            ownerName = owner,
+                            artworkUrl = cover,
+                            shareUrl = shareUrlFor("playlist", id),
+                        )
+                    }
+                }
+            }
+            if (tracks.isEmpty() && albums.isEmpty() && playlists.isEmpty()) null
+            else IntegrationShelf(
+                id = "spotify_home_$idx",
+                title = title,
+                kind = when {
+                    tracks.isNotEmpty() -> "tracks"
+                    playlists.isNotEmpty() -> "playlists"
+                    else -> "albums"
+                },
+                tracks = tracks,
+                albums = albums,
+                playlists = playlists,
+            )
+        }
+    }
+
+    private fun bestLibraryQuery(): SavedQuery? = libraryQueries().firstOrNull()
+
+    private fun libraryQueries(): List<SavedQuery> {
+        val captured = pathfinderQueries.values
+            .filter { LibraryQueryRegex.matches(it.name) }
+            .sortedWith(
+                compareBy<SavedQuery> { it.guessed }
+                    .thenByDescending { LibraryQueryRegex.find(it.name)?.groupValues?.get(1)?.toIntOrNull() ?: 0 },
+            )
+        val builtIn = listOf(
+            SavedQuery("libraryV3", HASH_LIBRARY, guessed = true),
+            SavedQuery("libraryV3", HASH_LIBRARY_LEGACY, guessed = true),
+        )
+        return (captured + builtIn).distinctBy { "${it.name}:${it.hash}" }
+    }
+
+    private fun likedQueries(): List<SavedQuery> {
+        val captured = pathfinderQueries.values
             .filter { it.name == "fetchLibraryTracks" || "LibraryTracks" in it.name || "LikedSongs" in it.name }
             .sortedWith(compareBy<SavedQuery> { it.guessed }.thenBy { if (it.name == "fetchLibraryTracks") 0 else 1 })
+        val builtIn = listOf(SavedQuery("fetchLibraryTracks", HASH_LIKED, guessed = true))
+        return (captured + builtIn).distinctBy { "${it.name}:${it.hash}" }
+    }
 
-    private fun playlistQueries(): List<SavedQuery> =
-        pathfinderQueries.values
+    private fun playlistQueries(): List<SavedQuery> {
+        val captured = pathfinderQueries.values
             .filter { it.name.startsWith("fetchPlaylist") && "Metadata" !in it.name }
             .sortedWith(
                 compareBy<SavedQuery> { it.guessed }
@@ -1473,6 +1811,12 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
                         }
                     },
             )
+        val builtIn = listOf(
+            SavedQuery("fetchPlaylist", HASH_PLAYLIST, guessed = true),
+            SavedQuery("fetchPlaylist", HASH_PLAYLIST_LEGACY, guessed = true),
+        )
+        return (captured + builtIn).distinctBy { "${it.name}:${it.hash}" }
+    }
 
     private fun defaultLibraryVariables(offset: Int, limit: Int): JsonObject = buildJsonObject {
         put("filters", JsonArray(emptyList()))
@@ -1634,6 +1978,18 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
         private const val ApiBase = "https://api.spotify.com/v1"
         private const val MaxPages = 200
         private const val MissTtlMs = 20L * 60 * 1000
+        private const val DEFAULT_APP_VERSION = "896000000"
+        private const val HASH_HOME = "b15801631eddd11480e2ffff75f2e7e68678c3f2fa4e9893829ee6b7dff1ff0b"
+        private const val HASH_SEARCH_TRACKS = "b02683192a98dde7966b5e6655a79eeb62713eab703eda9902c932818dd52751"
+        private const val HASH_SEARCH_ARTISTS = "7bf95d754fdbe32c8b161fbbe54d1ae50974900df4dce4c8f1afcbcad153224d"
+        private const val HASH_SEARCH_ALBUMS = "202cb3305e31e5a0767ba7925f28bd728cf8f8b0217e6da43909056071cd70e9"
+        private const val HASH_SEARCH_PLAYLISTS = "d520014e748f9ea44f7707d8df1819867ac1205e8b7f3e28f22fe5fc858921b1"
+        private const val HASH_LIBRARY = "83c39c86ce0bd2f045ba068154ef1bf7a75483951fa1c7f1bf28a77b9540f38c"
+        private const val HASH_LIBRARY_LEGACY = "973e511ca44261fda7eebac8b653155e7caee3675abb4fb110cc1b8c78b091c3"
+        private const val HASH_PLAYLIST = "9d10e82a075b6d371a5a8161fc8b1b802ca55971d52bb79d127a0251a432c57e"
+        private const val HASH_PLAYLIST_LEGACY = "346811f856fb0b7e4f6c59f8ebea78dd081c6e2fb01b77c954b26259d5fc6763"
+        private const val HASH_LIKED = "087278b20b743578a6262c2b0b4bcd20d879c503cc359a2285baf083ef944240"
+        private const val HASH_GET_ALBUM = "0b6ce3511e1b02e4a40fa95440f992acbe85080eb308af9194322d708fc1914f"
         private const val DesktopUserAgent =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36"
 
@@ -1661,6 +2017,7 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
         )
 
         private const val KeyAccessToken = "access_token"
+        private const val KeyAccessTokenExpiresAt = "access_token_expires_at"
         private const val KeySpDc = "sp_dc"
         private const val KeyClientToken = "client_token"
         private const val KeyClientId = "client_id"
@@ -1679,7 +2036,7 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
         private const val KeyQueries = "queries_json"
 
         private val AllStorageKeys = listOf(
-            KeyAccessToken, KeySpDc, KeyClientToken, KeyClientId, KeyClientVersion,
+            KeyAccessToken, KeyAccessTokenExpiresAt, KeySpDc, KeyClientToken, KeyClientId, KeyClientVersion,
             KeyAppPlatform, KeyAppVersion, KeyVerified, KeyExpired, KeyAccountLabel,
             KeyProfileName, KeyProfileHandle, KeyProfileAvatar, KeyProfileRegion,
             KeyProfilePlan, KeyProfileUrl, KeyQueries,

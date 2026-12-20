@@ -151,11 +151,29 @@ fun SearchScreen(
     // nothing in the search stack can answer (unplugged, emptied, or no catalog and no service): search stays on your library
     val modules = playerConnection?.service?.sourceModules
     val sourceEntries = modules?.entries?.collectAsState()?.value
-    val providers = remember(modules, sourceEntries, routePlan, offlineMode) {
+    val audioProviders = remember(modules, sourceEntries, routePlan, offlineMode) {
         if (offlineMode) emptyList() else modules?.searchable().orEmpty()
     }
+    val catalogProviderName by com.mochyy.mochymusic.backend.CatalogBackend.activeProviderName.collectAsState()
+    val appSources = remember(routePlan, svcVersion, offlineMode, catalogAvailable, catalogProviderName) {
+        if (offlineMode) emptyList() else com.mochyy.mochymusic.modules.graph.AppRoutes.searchSources().map { id ->
+            id to if (com.mochyy.mochymusic.modules.graph.AppRoutes.isService(id)) {
+                com.mochyy.mochymusic.backend.ServiceIntegrationBackend.module(id)?.info?.name ?: id
+            } else {
+                catalogProviderName ?: "YouTube Music"
+            }
+        }
+    }
+    val allSources = remember(appSources, audioProviders) {
+        (appSources + audioProviders).distinctBy { it.first }
+    }
     var preferred by rememberSaveable { mutableStateOf<String?>(null) }
-    val selected = providers.firstOrNull { it.first == preferred }
+    val selectedSource = allSources.firstOrNull { it.first == preferred } ?: allSources.firstOrNull()
+    val selectedSourceId = selectedSource?.first
+    val selectedAudioProvider = audioProviders.firstOrNull { it.first == selectedSourceId }
+    val selectedServiceId = selectedSourceId?.takeIf {
+        selectedAudioProvider == null && com.mochyy.mochymusic.modules.graph.AppRoutes.isService(it)
+    }
     val localOnlySearch = remember(offlineMode, routePlan, svcVersion, catalogAvailable) {
         offlineMode || com.mochyy.mochymusic.modules.graph.AppRoutes.searchSources().isEmpty()
     }
@@ -182,18 +200,18 @@ fun SearchScreen(
         { maxOf(collapse.value, activeProgress.value) }
     }
 
-    val commit: (String) -> Unit = remember(navController, pauseSearchHistory, localOnlySearch, selected) {
+    val commit: (String) -> Unit = remember(navController, pauseSearchHistory, localOnlySearch, selectedSourceId, allSources) {
         { raw ->
             val text = raw.trim()
-            if (selected != null && text.isNotEmpty()) {
+            if (localOnlySearch && allSources.isEmpty() && text.isNotEmpty()) {
+                // local-only mode: library matches stay on screen with zero online queries
                 focusManager.clearFocus()
-                navController.navigate(searchRoute(text, selected.first))
+            } else if (selectedSourceId != null && allSources.size > 1 && text.isNotEmpty()) {
+                focusManager.clearFocus()
+                navController.navigate(searchRoute(text, selectedSourceId))
                 if (!pauseSearchHistory) coroutineScope.launch(Dispatchers.IO) {
                     database.query { insert(SearchHistory(query = text)) }
                 }
-            } else if (localOnlySearch && text.isNotEmpty()) {
-                // local-only mode: library matches stay on screen with zero online queries
-                focusManager.clearFocus()
             } else if (text.isNotEmpty()) {
                 focusManager.clearFocus()
                 when (val parsed = MediaUrlParser.parse(text)) {
@@ -218,7 +236,7 @@ fun SearchScreen(
                     }
 
                     null ->
-                        navController.navigate(searchRoute(text))
+                        navController.navigate(searchRoute(text, selectedSourceId))
                 }
                 if (!pauseSearchHistory) {
                     coroutineScope.launch(Dispatchers.IO) {
@@ -299,14 +317,30 @@ fun SearchScreen(
             // start suggestions on focus, before the first visible frame of the search field's move
             if (active || showActive) {
                 val top = searchActiveTopPadding()
-                val inset = if (providers.isEmpty()) top else top + 46.dp
-                if (selected != null) {
+                val inset = if (allSources.size <= 1) top else top + 46.dp
+                if (selectedAudioProvider != null) {
                     val bottom = LocalPlayerAwareWindowInsets.current.asPaddingValues().calculateBottomPadding()
                     Box(Modifier.fillMaxSize().graphicsLayer {
                         alpha = activeProgress.value.coerceIn(0f, 1f)
                         translationY = (1f - alpha) * SearchTitleBlockHeight.toPx()
                     }) {
-                        ProviderResults(selected.first, query.text, inset, bottom, typing = true)
+                        ProviderResults(selectedAudioProvider.first, query.text, inset, bottom, typing = true)
+                    }
+                } else if (selectedServiceId != null) {
+                    val bottom = LocalPlayerAwareWindowInsets.current.asPaddingValues().calculateBottomPadding()
+                    Box(Modifier.fillMaxSize().graphicsLayer {
+                        alpha = activeProgress.value.coerceIn(0f, 1f)
+                        translationY = (1f - alpha) * SearchTitleBlockHeight.toPx()
+                    }) {
+                        ServiceTypingResults(
+                            serviceId = selectedServiceId,
+                            serviceName = selectedSource?.second ?: selectedServiceId,
+                            query = query.text,
+                            topPadding = inset,
+                            bottomPadding = bottom,
+                            playerConnection = playerConnection,
+                            onSeeAll = { commit(query.text) },
+                        )
                     }
                 } else {
                     val suggestionViewModel: OnlineSearchSuggestionViewModel = hiltViewModel()
@@ -366,14 +400,12 @@ fun SearchScreen(
             progressProvider = progressProvider,
             pureBlack = pureBlack,
             title = stringResource(R.string.search),
-            below = if (active && providers.isNotEmpty()) {
+            below = if (active && allSources.size > 1) {
                 {
-                    val defaultName = if (localOnlySearch) stringResource(R.string.filter_library) else
-                        activeServiceName ?: com.mochyy.mochymusic.backend.CatalogBackend.activeProviderName.value ?: stringResource(R.string.search)
                     SearchCategoryRow(
-                        categories = listOf(defaultName) + providers.map { it.second },
-                        selectedIndex = providers.indexOf(selected) + 1,
-                        onSelect = { preferred = providers.getOrNull(it - 1)?.first },
+                        categories = allSources.map { it.second },
+                        selectedIndex = allSources.indexOfFirst { it.first == selectedSourceId }.coerceAtLeast(0),
+                        onSelect = { preferred = allSources.getOrNull(it)?.first },
                     )
                 }
             } else null,
@@ -396,8 +428,8 @@ fun SearchScreen(
                 value = query,
                 onValueChange = { query = it },
                 onSearch = commit,
-                placeholder = if (selected != null) {
-                    stringResource(R.string.search_service_placeholder, selected.second)
+                placeholder = if (selectedSource != null && allSources.size > 1) {
+                    stringResource(R.string.search_service_placeholder, selectedSource.second)
                 } else if (activeServiceName != null) {
                     stringResource(R.string.search_service_placeholder, activeServiceName)
                 } else {
@@ -452,6 +484,156 @@ fun SearchScreen(
                     null
                 },
             )
+        }
+    }
+}
+
+@Composable
+private fun ServiceTypingResults(
+    serviceId: String,
+    serviceName: String,
+    query: String,
+    topPadding: Dp,
+    bottomPadding: Dp,
+    playerConnection: com.mochyy.mochymusic.playback.PlayerConnection?,
+    onSeeAll: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val trimmed = query.trim()
+    var tracks by remember(serviceId) { mutableStateOf<List<com.mochyy.mochymusic.module.IntegrationTrack>>(emptyList()) }
+    var searching by remember(serviceId) { mutableStateOf(false) }
+
+    LaunchedEffect(serviceId, trimmed) {
+        if (trimmed.length < 2) {
+            tracks = emptyList()
+            searching = false
+            return@LaunchedEffect
+        }
+        searching = true
+        kotlinx.coroutines.delay(350L)
+        val res = kotlinx.coroutines.withContext(Dispatchers.IO) {
+            runCatching {
+                com.mochyy.mochymusic.backend.ServiceIntegrationBackend.search(serviceId, trimmed, limit = 15)
+            }.getOrNull()
+        }
+        tracks = res?.tracks.orEmpty()
+        searching = false
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(top = topPadding, bottom = bottomPadding + 24.dp),
+    ) {
+        when {
+            trimmed.length < 2 -> item(key = "svc_type_hint") {
+                Box(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = SearchHorizontalPadding, vertical = 32.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = stringResource(R.string.search_service_placeholder, serviceName),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = SearchColors.Secondary,
+                    )
+                }
+            }
+            searching && tracks.isEmpty() -> item(key = "svc_type_loading") {
+                SearchPillLoader()
+            }
+            tracks.isEmpty() -> item(key = "svc_type_empty") {
+                Box(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = SearchHorizontalPadding, vertical = 32.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = stringResource(R.string.search_no_results),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = SearchColors.Secondary,
+                    )
+                }
+            }
+            else -> {
+                itemsIndexed(tracks, key = { idx, t -> "svc_type_${serviceId}_${t.id ?: idx}_$idx" }) { _, track ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                val pc = playerConnection ?: return@clickable
+                                scope.launch(Dispatchers.IO) {
+                                    val importSource = when (serviceId) {
+                                        com.mochyy.mochymusic.module.ServiceIds.SPOTIFY -> com.mochyy.mochymusic.importer.ImportSource.SPOTIFY
+                                        com.mochyy.mochymusic.module.ServiceIds.APPLE_MUSIC -> com.mochyy.mochymusic.importer.ImportSource.APPLE_MUSIC
+                                        com.mochyy.mochymusic.module.ServiceIds.NAVIDROME -> com.mochyy.mochymusic.importer.ImportSource.NAVIDROME
+                                        else -> com.mochyy.mochymusic.importer.ImportSource.OTHER
+                                    }
+                                    val matcher = if (com.mochyy.mochymusic.backend.CatalogBackend.isAvailable.value) {
+                                        com.mochyy.mochymusic.importer.TrackMatcher(com.mochyy.mochymusic.importer.ImportMatches.get(context), importSource)
+                                    } else null
+                                    val songItem = try {
+                                        com.mochyy.mochymusic.viewmodels.ServiceHomeProvider.toPlayableSongItem(track, serviceId, matcher)
+                                    } finally {
+                                        matcher?.flush()
+                                    }
+                                    kotlinx.coroutines.withContext(Dispatchers.Main) {
+                                        if (com.mochyy.mochymusic.backend.CatalogBackend.isAvailable.value && !songItem.id.startsWith("svc:")) {
+                                            pc.playQueue(YouTubeQueue.radio(songItem.toMediaMetadata()))
+                                        } else {
+                                            pc.playQueue(ListQueue(title = track.title, items = listOf(songItem.toMediaItem())))
+                                        }
+                                    }
+                                }
+                            }
+                            .padding(horizontal = SearchHorizontalPadding, vertical = 8.dp),
+                    ) {
+                        coil3.compose.AsyncImage(
+                            model = track.artworkUrl,
+                            contentDescription = track.title,
+                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(com.mochyy.mochymusic.ui.theme.RoundedCornerShape(8.dp))
+                                .background(Color.White.copy(alpha = 0.08f)),
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = track.title,
+                                color = SearchColors.Primary,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = track.artist,
+                                color = SearchColors.Secondary,
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    SearchRule(horizontalPadding = SearchHorizontalPadding)
+                }
+                item(key = "svc_type_see_all") {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(onClick = onSeeAll)
+                            .padding(horizontal = SearchHorizontalPadding, vertical = 14.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "$serviceName · \"$trimmed\"",
+                            color = SearchColors.Primary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+            }
         }
     }
 }

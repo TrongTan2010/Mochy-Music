@@ -174,7 +174,7 @@ object ServiceHomeProvider {
             for (shelf in shelves) {
                 if (shelf.tracks.isNotEmpty()) {
                     val items = resolveTracks(shelf.tracks)
-                    if (items.size >= 4) {
+                    if (items.isNotEmpty()) {
                         homeSections += HomePage.Section(
                             title = shelf.title,
                             label = serviceName,
@@ -187,7 +187,7 @@ object ServiceHomeProvider {
                     for (pl in shelf.playlists.take(2 - expandedPlaylistCount)) {
                         val plTracks = runCatching { mod.playlistTracks(pl) }.getOrDefault(emptyList())
                         val items = resolveTracks(plTracks)
-                        if (items.size >= 4) {
+                        if (items.isNotEmpty()) {
                             categories += HomeCategory(
                                 id = "svc_${serviceId}_pl_${pl.id}",
                                 kind = HomeCategory.Kind.ServiceShelf,
@@ -203,7 +203,7 @@ object ServiceHomeProvider {
                 if (shelf.albums.isNotEmpty() && categories.none { it.kind == HomeCategory.Kind.NewFromArtists }) {
                     val featuredAlbumTracks = expandAlbumsSample(mod, shelf.albums.take(4))
                     val items = resolveTracks(featuredAlbumTracks)
-                    if (items.size >= 4) {
+                    if (items.isNotEmpty()) {
                         categories += HomeCategory(
                             id = "svc_${serviceId}_alb_${shelf.id}",
                             kind = HomeCategory.Kind.NewFromArtists,
@@ -227,7 +227,7 @@ object ServiceHomeProvider {
                             mod.recommendations(seedArtists = listOf(artist.id), limit = 14)
                         }.getOrDefault(emptyList())
                         val items = resolveTracks(recs)
-                        if (items.size >= 4) {
+                        if (items.isNotEmpty()) {
                             HomeCategory(
                                 id = "svc_${serviceId}_artist_${artist.id}",
                                 kind = HomeCategory.Kind.MoreLikeArtist,
@@ -246,7 +246,7 @@ object ServiceHomeProvider {
                             mod.recommendations(seedTracks = listOf(trackSeed.id!!), limit = 14)
                         }.getOrDefault(emptyList())
                         val items = resolveTracks(recs)
-                        if (items.size >= 4) {
+                        if (items.isNotEmpty()) {
                             HomeCategory(
                                 id = "svc_${serviceId}_track_${trackSeed.id}",
                                 kind = HomeCategory.Kind.BecauseYouLike,
@@ -263,12 +263,12 @@ object ServiceHomeProvider {
             }
 
             // 3. Rotation, All-Time Favorites & Library fallback sections on HomePage
-            val shortRotationItems = if (shortStats != null && shortStats.topTracks.size >= 4) {
+            val shortRotationItems = if (shortStats != null && shortStats.topTracks.isNotEmpty()) {
                 resolveTracks(shortStats.topTracks)
             } else {
                 emptyList()
             }
-            if (shortRotationItems.size >= 4) {
+            if (shortRotationItems.isNotEmpty()) {
                 homeSections += HomePage.Section(
                     title = "Your $serviceName Rotation",
                     label = serviceName,
@@ -277,12 +277,12 @@ object ServiceHomeProvider {
                 )
             }
 
-            val longFavItems = if (longStats != null && longStats.topTracks.size >= 4) {
+            val longFavItems = if (longStats != null && longStats.topTracks.isNotEmpty()) {
                 resolveTracks(longStats.topTracks)
             } else {
                 emptyList()
             }
-            if (longFavItems.size >= 4) {
+            if (longFavItems.isNotEmpty()) {
                 homeSections += HomePage.Section(
                     title = "All-Time $serviceName Favorites",
                     label = serviceName,
@@ -292,17 +292,23 @@ object ServiceHomeProvider {
             }
 
             // Always ensure rich content from user's own playlists/liked songs on that service if shelves were sparse
-            if (homeSections.size < 2 && userPlaylists.isNotEmpty()) {
-                val featured = userPlaylists.firstOrNull { it.isLiked } ?: userPlaylists.first()
-                val plTracks = runCatching { mod.playlistTracks(featured) }.getOrDefault(emptyList())
-                val items = resolveTracks(plTracks)
-                if (items.size >= 4) {
-                    homeSections += HomePage.Section(
-                        title = featured.name,
-                        label = serviceName,
-                        thumbnail = featured.artworkUrl ?: items.firstOrNull()?.thumbnail,
-                        items = items,
-                    )
+            if ((homeSections.isEmpty() && categories.isEmpty()) || homeSections.size < 2) {
+                val ordered = listOfNotNull(userPlaylists.firstOrNull { it.isLiked }) + userPlaylists.filterNot { it.isLiked }
+                val maxPlaylists = if (homeSections.isEmpty() && categories.isEmpty()) 3 else 1
+                var added = 0
+                for (pl in ordered) {
+                    if (added >= maxPlaylists) break
+                    val plTracks = runCatching { mod.playlistTracks(pl) }.getOrDefault(emptyList())
+                    val items = resolveTracks(plTracks)
+                    if (items.isNotEmpty()) {
+                        homeSections += HomePage.Section(
+                            title = pl.name,
+                            label = serviceName,
+                            thumbnail = pl.artworkUrl ?: items.firstOrNull()?.thumbnail,
+                            items = items,
+                        )
+                        added++
+                    }
                 }
             }
 

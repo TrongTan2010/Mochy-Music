@@ -7,6 +7,7 @@ import com.mochyy.mochymusic.module.HttpRequest
 import com.mochyy.mochymusic.module.HttpResponse
 import com.mochyy.mochymusic.module.IntegrationCapability
 import com.mochyy.mochymusic.module.IntegrationPlaylist
+import com.mochyy.mochymusic.module.IntegrationProfile
 import com.mochyy.mochymusic.module.IntegrationSearchResult
 import com.mochyy.mochymusic.module.IntegrationShelf
 import com.mochyy.mochymusic.module.IntegrationTrack
@@ -19,7 +20,9 @@ import com.mochyy.mochymusic.module.ModuleInfo
 import com.mochyy.mochymusic.module.NO_ACCOUNT_LABEL
 import com.mochyy.mochymusic.module.ResolveResult
 import com.mochyy.mochymusic.module.ResolvedLinkResult
+import com.mochyy.mochymusic.module.ServiceHeaders
 import com.mochyy.mochymusic.module.ServiceIntegrationModule
+import com.mochyy.mochymusic.module.SignInSpec
 import com.mochyy.mochymusic.module.SourceModule
 import com.mochyy.mochymusic.module.SourceStream
 import com.mochyy.mochymusic.module.StreamFormat
@@ -46,22 +49,43 @@ class SoundCloudModule : SourceModule, ServiceIntegrationModule, ModuleIdentity 
     override val info = ModuleInfo(
         id = Id,
         name = "SoundCloud",
-        version = "1.0",
-        description = "Stream, search, discover trending charts, smart radio, and resolve SoundCloud links — no account needed",
+        version = "1.1",
+        description = "Stream, search, discover trending charts, smart radio, and resolve SoundCloud links — optional sign-in for likes and playlists",
     )
 
     override val adds: Set<ModuleFeature> = setOf(ModuleFeature.AudioSource, ModuleFeature.Integration)
 
     override val category: String = "sources"
 
-    override val flairs: List<String> = listOf("Stream", "Search", "Radio", "No Login")
+    override val flairs: List<String> = listOf("Stream", "Search", "Radio", "Account")
 
     override val integrationCapabilities: Set<IntegrationCapability> = setOf(
         IntegrationCapability.Search,
         IntegrationCapability.MadeForYou,
         IntegrationCapability.Radio,
+        IntegrationCapability.Playlists,
+        IntegrationCapability.LikedSongs,
         IntegrationCapability.LinkResolve,
         IntegrationCapability.LinkCopy,
+    )
+
+    override val signIn = SignInSpec(
+        startUrl = "https://soundcloud.com/signin",
+        origins = listOf(
+            "https://soundcloud.com",
+            "https://m.soundcloud.com",
+            "https://secure.soundcloud.com",
+            "https://api-v2.soundcloud.com",
+            "https://api-auth.soundcloud.com",
+        ),
+        sessionOrigins = setOf(
+            "https://soundcloud.com",
+            "https://m.soundcloud.com",
+            "https://secure.soundcloud.com",
+        ),
+        desktopSite = false,
+        title = "Sign in to SoundCloud",
+        subtitle = "Sync your SoundCloud likes, playlists and personalized home",
     )
 
     override val choices = listOf(
@@ -95,7 +119,17 @@ class SoundCloudModule : SourceModule, ServiceIntegrationModule, ModuleIdentity 
         }
     }
 
+    private var oauthToken: String?
+        get() = host.storage.get(KeyOAuthToken)?.takeIf { it.isNotBlank() }
+        set(value) = host.storage.set(KeyOAuthToken, value)
+
     override fun accountState(): AccountState {
+        val expired = host.storage.get(KeyExpired)
+        if (oauthToken != null) {
+            return if (expired != null) AccountState.Expired(expired)
+            else AccountState.SignedIn(host.storage.get(KeyProfileName) ?: "SoundCloud")
+        }
+        if (expired != null) return AccountState.Expired(expired)
         val reason = host.storage.get(KeyUnreachable) ?: return AccountState.SignedIn(NO_ACCOUNT_LABEL)
         val markedAt = host.storage.get(KeyUnreachableAt)?.toLongOrNull() ?: 0L
         return if (System.currentTimeMillis() - markedAt < UnreachableRetryMs) {
@@ -105,14 +139,78 @@ class SoundCloudModule : SourceModule, ServiceIntegrationModule, ModuleIdentity 
         }
     }
 
+    override fun profile(): IntegrationProfile? {
+        if (oauthToken == null || host.storage.get(KeyExpired) != null) return null
+        return IntegrationProfile(
+            displayName = host.storage.get(KeyProfileName),
+            handle = host.storage.get(KeyProfileHandle),
+            avatarUrl = host.storage.get(KeyProfileAvatar),
+            profileUrl = host.storage.get(KeyProfileUrl),
+        )
+    }
+
+    override fun onSignInHeader(name: String, value: String, url: String): Boolean {
+        val key = name.trim().lowercase(Locale.ROOT)
+        val token = when (key) {
+            "authorization" -> {
+                val trimmed = value.trim()
+                when {
+                    trimmed.startsWith("OAuth ", ignoreCase = true) -> trimmed.substring(6).trim()
+                    trimmed.startsWith("Bearer ", ignoreCase = true) -> trimmed.substring(7).trim()
+                    else -> return false
+                }
+            }
+            ServiceHeaders.SOUNDCLOUD_TOKEN -> value.trim()
+            else -> return false
+        }.trim('"', '\'')
+        if (token.length <= 8 || token.equals("null", ignoreCase = true) || token.equals("undefined", ignoreCase = true)) {
+            return false
+        }
+        oauthToken = token
+        host.storage.set(KeyExpired, null)
+        host.storage.set(KeyUnreachable, null)
+        return true
+    }
+
     override suspend fun verifyAccount(): AccountState {
+        val token = oauthToken
+        if (token != null) {
+            var cid = getClientId(forceRefresh = false)
+            var resp = rawGet("$ApiBase/me${if (!cid.isNullOrBlank()) "?client_id=$cid" else ""}", oauth = token)
+            if (resp.code == 401 || resp.code == 403) {
+                cid = getClientId(forceRefresh = true)
+                resp = rawGet("$ApiBase/me${if (!cid.isNullOrBlank()) "?client_id=$cid" else ""}", oauth = token)
+            }
+            if (resp.ok) {
+                val obj = parseObj(resp.text)
+                val username = obj?.str("username")?.takeIf { it.isNotBlank() } ?: "SoundCloud"
+                val handle = obj?.str("permalink")?.takeIf { it.isNotBlank() }
+                val avatar = upgradeArt(obj?.str("avatar_url"))
+                val profileUrl = obj?.str("permalink_url")?.takeIf { it.isNotBlank() }
+                host.storage.set(KeyProfileName, username)
+                host.storage.set(KeyProfileHandle, handle)
+                host.storage.set(KeyProfileAvatar, avatar)
+                host.storage.set(KeyProfileUrl, profileUrl)
+                host.storage.set(KeyExpired, null)
+                host.storage.set(KeyUnreachable, null)
+                return AccountState.SignedIn(username)
+            }
+            if (resp.code == 401 || resp.code == 403) {
+                clearAccountStorage()
+                return AccountState.Expired("SoundCloud session expired")
+            }
+            val reason = "SoundCloud didn't answer"
+            markUnreachable(reason)
+            return AccountState.Expired(reason)
+        }
+
         val cid = getClientId(forceRefresh = true)
         if (cid == null) {
             val reason = "SoundCloud didn't provide a client ID"
             markUnreachable(reason)
             return AccountState.Expired(reason)
         }
-        val resp = apiGet("/charts?kind=trending&genre=soundcloud%3Agenres%3Aall-music&limit=1")
+        val resp = apiGet("/charts?kind=trending&genre=soundcloud%3Agenres%3Aall-music&limit=1", useOAuth = false)
         return if (resp != null) {
             host.storage.set(KeyUnreachable, null)
             AccountState.SignedIn("$NO_ACCOUNT_LABEL · server reachable")
@@ -123,7 +221,13 @@ class SoundCloudModule : SourceModule, ServiceIntegrationModule, ModuleIdentity 
         }
     }
 
+    private fun clearAccountStorage() {
+        listOf(KeyOAuthToken, KeyProfileName, KeyProfileHandle, KeyProfileAvatar, KeyProfileUrl, KeyExpired)
+            .forEach { host.storage.set(it, null) }
+    }
+
     override fun signOut() {
+        clearAccountStorage()
         trimMemory()
     }
 
@@ -290,25 +394,133 @@ class SoundCloudModule : SourceModule, ServiceIntegrationModule, ModuleIdentity 
         return IntegrationSearchResult(tracks = tracks, playlists = playlists)
     }
 
+    override suspend fun playlists(limit: Int): List<IntegrationPlaylist> {
+        if (oauthToken == null) return emptyList()
+        val maxItems = limit.coerceIn(1, 50)
+        val result = mutableListOf(
+            IntegrationPlaylist(
+                id = LikedId,
+                name = "Liked on SoundCloud",
+                shareUrl = "https://soundcloud.com/you/likes",
+                isLiked = true,
+            ),
+        )
+        val root = apiGet("/me/playlists?limit=$maxItems", useOAuth = true, requireOAuth = true)?.first ?: return result
+        root.arr("collection").orEmpty().forEach { elem ->
+            (elem as? JsonObject)?.let(::parsePlaylist)?.let { result += it }
+        }
+        return result
+    }
+
+    override suspend fun playlistTracks(playlist: IntegrationPlaylist): List<IntegrationTrack> {
+        if (playlist.isLiked) {
+            if (oauthToken == null) return emptyList()
+            val root = apiGet("/me/likes/tracks?limit=50", useOAuth = true, requireOAuth = true)?.first ?: return emptyList()
+            return root.arr("collection").orEmpty().mapNotNull { elem ->
+                val obj = elem as? JsonObject ?: return@mapNotNull null
+                val trackObj = obj.obj("track") ?: obj
+                parseTrack(trackObj)?.toIntegrationTrack()
+            }
+        }
+        val cleanId = playlist.id.trim()
+        val path = if (cleanId.startsWith("soundcloud:system-playlists:")) {
+            "/system-playlists/${enc(cleanId)}"
+        } else {
+            "/playlists/$cleanId"
+        }
+        val (root, activeClientId) = apiGet(path, useOAuth = true) ?: return emptyList()
+        return hydratePlaylistTracks(root, activeClientId)
+    }
+
     override suspend fun personalizedShelves(): List<IntegrationShelf> {
+        val shelves = mutableListOf<IntegrationShelf>()
+        val seenTitles = HashSet<String>()
+        fun addShelf(shelf: IntegrationShelf) {
+            val hasContent = shelf.tracks.isNotEmpty() || shelf.playlists.isNotEmpty()
+            if (hasContent && seenTitles.add(shelf.title.trim().lowercase(Locale.ROOT))) {
+                shelves += shelf
+            }
+        }
+
+        if (oauthToken != null) {
+            runCatching {
+                val likesRoot = apiGet("/me/likes/tracks?limit=25", useOAuth = true, requireOAuth = true)?.first
+                val likedTracks = likesRoot?.arr("collection").orEmpty().mapNotNull { elem ->
+                    val obj = elem as? JsonObject ?: return@mapNotNull null
+                    parseTrack(obj.obj("track") ?: obj)?.toIntegrationTrack()
+                }
+                if (likedTracks.isNotEmpty()) {
+                    addShelf(
+                        IntegrationShelf(
+                            id = "sc_liked",
+                            title = "Liked on SoundCloud",
+                            subtitle = "Your saved favorites",
+                            kind = "tracks",
+                            tracks = likedTracks,
+                        ),
+                    )
+                }
+            }
+            runCatching {
+                val plsRoot = apiGet("/me/playlists?limit=20", useOAuth = true, requireOAuth = true)?.first
+                val pls = plsRoot?.arr("collection").orEmpty().mapNotNull { elem ->
+                    (elem as? JsonObject)?.let(::parsePlaylist)
+                }
+                if (pls.isNotEmpty()) {
+                    addShelf(
+                        IntegrationShelf(
+                            id = "sc_playlists",
+                            title = "Your SoundCloud Playlists",
+                            subtitle = "From your SoundCloud library",
+                            kind = "playlists",
+                            playlists = pls,
+                        ),
+                    )
+                }
+            }
+        }
+
+        runCatching {
+            val mixedRoot = apiGet("/mixed-selections?limit=10", useOAuth = true)?.first
+            mixedRoot?.arr("collection").orEmpty().forEachIndexed { idx, selEl ->
+                val sel = selEl as? JsonObject ?: return@forEachIndexed
+                val title = sel.str("title")?.takeIf { it.isNotBlank() } ?: return@forEachIndexed
+                val pls = sel.obj("items")?.arr("collection").orEmpty().mapNotNull { itemEl ->
+                    (itemEl as? JsonObject)?.let(::parsePlaylist)
+                }
+                if (pls.isNotEmpty()) {
+                    addShelf(
+                        IntegrationShelf(
+                            id = "sc_mixed_$idx",
+                            title = title,
+                            subtitle = "SoundCloud",
+                            kind = "playlists",
+                            playlists = pls,
+                        ),
+                    )
+                }
+            }
+        }
+
         val genre = enc("soundcloud:genres:all-music")
-        val root = apiGet("/charts?kind=trending&genre=$genre&limit=20&linked_partitioning=1")?.first
-            ?: return emptyList()
-        val tracks = root.arr("collection").orEmpty().mapNotNull { elem ->
+        val root = apiGet("/charts?kind=trending&genre=$genre&limit=20&linked_partitioning=1", useOAuth = true)?.first
+        val trendingTracks = root?.arr("collection").orEmpty().mapNotNull { elem ->
             val obj = elem as? JsonObject ?: return@mapNotNull null
             val trackObj = obj.obj("track") ?: obj
             parseTrack(trackObj)?.toIntegrationTrack()
         }
-        if (tracks.isEmpty()) return emptyList()
-        return listOf(
-            IntegrationShelf(
-                id = "sc_trending",
-                title = "Trending on SoundCloud",
-                subtitle = "Top tracks right now",
-                kind = "tracks",
-                tracks = tracks,
-            ),
-        )
+        if (trendingTracks.isNotEmpty()) {
+            addShelf(
+                IntegrationShelf(
+                    id = "sc_trending",
+                    title = "Trending on SoundCloud",
+                    subtitle = "Top tracks right now",
+                    kind = "tracks",
+                    tracks = trendingTracks,
+                ),
+            )
+        }
+        return shelves
     }
 
     override suspend fun recommendations(
@@ -355,27 +567,7 @@ class SoundCloudModule : SourceModule, ServiceIntegrationModule, ModuleIdentity 
                 val id = root.long("id")?.toString()
                 val name = root.str("title")?.takeIf { it.isNotBlank() } ?: "SoundCloud Playlist"
                 val owner = root.obj("user")
-                val rawTracks = root.arr("tracks")?.mapNotNull { it as? JsonObject }.orEmpty()
-                val ready = LinkedHashMap<Long, ScTrack>(rawTracks.size)
-                val missingIds = mutableListOf<Long>()
-                val orderedIds = mutableListOf<Long>()
-                for (item in rawTracks) {
-                    val tid = item.long("id") ?: continue
-                    orderedIds += tid
-                    val parsed = parseTrack(item)
-                    if (parsed != null) ready[tid] = parsed else missingIds += tid
-                }
-                if (missingIds.isNotEmpty()) {
-                    missingIds.chunked(50).forEach { chunk ->
-                        val resp = rawGet("$ApiBase/tracks?ids=${chunk.joinToString(",")}&client_id=$activeClientId")
-                        if (resp.ok) {
-                            val arr = runCatching { json.parseToJsonElement(resp.text) as? JsonArray }.getOrNull().orEmpty()
-                            arr.mapNotNull { (it as? JsonObject)?.let(::parseTrack) }
-                                .forEach { ready[it.id] = it }
-                        }
-                    }
-                }
-                val tracks = orderedIds.mapNotNull { tid -> ready[tid]?.toIntegrationTrack() }
+                val tracks = hydratePlaylistTracks(root, activeClientId)
                 ResolvedLinkResult(
                     kind = "playlist",
                     id = id,
@@ -419,16 +611,55 @@ class SoundCloudModule : SourceModule, ServiceIntegrationModule, ModuleIdentity 
 
     // ---- HTTP & client_id discovery ------------------------------------------------------------
 
-    private fun apiGet(pathAndQuery: String): Pair<JsonObject, String>? {
+    private fun hydratePlaylistTracks(root: JsonObject, activeClientId: String): List<IntegrationTrack> {
+        val rawTracks = root.arr("tracks")?.mapNotNull { it as? JsonObject }.orEmpty()
+        val ready = LinkedHashMap<Long, ScTrack>(rawTracks.size)
+        val missingIds = mutableListOf<Long>()
+        val orderedIds = mutableListOf<Long>()
+        for (item in rawTracks) {
+            val tid = item.long("id") ?: continue
+            orderedIds += tid
+            val parsed = parseTrack(item)
+            if (parsed != null) ready[tid] = parsed else missingIds += tid
+        }
+        if (missingIds.isNotEmpty()) {
+            val tok = oauthToken
+            missingIds.chunked(50).forEach { chunk ->
+                val resp = rawGet("$ApiBase/tracks?ids=${chunk.joinToString(",")}&client_id=$activeClientId", oauth = tok)
+                if (resp.ok) {
+                    val arr = runCatching { json.parseToJsonElement(resp.text) as? JsonArray }.getOrNull().orEmpty()
+                    arr.mapNotNull { (it as? JsonObject)?.let(::parseTrack) }
+                        .forEach { ready[it.id] = it }
+                }
+            }
+        }
+        return orderedIds.mapNotNull { tid -> ready[tid]?.toIntegrationTrack() }
+    }
+
+    private fun apiGet(
+        pathAndQuery: String,
+        useOAuth: Boolean = true,
+        requireOAuth: Boolean = false,
+    ): Pair<JsonObject, String>? {
         val initialId = getClientId(forceRefresh = false) ?: return null
         val sep = if ("?" in pathAndQuery) "&" else "?"
-        val first = rawGet("$ApiBase$pathAndQuery${sep}client_id=$initialId")
+        val token = if (useOAuth) oauthToken else null
+        if (requireOAuth && token == null) return null
+
+        val first = rawGet("$ApiBase$pathAndQuery${sep}client_id=$initialId", oauth = token)
         if (first.ok) {
             return (parseObj(first.text) ?: return null) to initialId
         }
         if (first.code == 401 || first.code == 403) {
+            if (!requireOAuth && token != null) {
+                val publicRetry = rawGet("$ApiBase$pathAndQuery${sep}client_id=$initialId", oauth = null)
+                if (publicRetry.ok) {
+                    return (parseObj(publicRetry.text) ?: return null) to initialId
+                }
+            }
             val freshId = getClientId(forceRefresh = true) ?: return null
-            val retry = rawGet("$ApiBase$pathAndQuery${sep}client_id=$freshId")
+            val retryOAuth = if (requireOAuth) token else null
+            val retry = rawGet("$ApiBase$pathAndQuery${sep}client_id=$freshId", oauth = retryOAuth)
             if (retry.ok) {
                 return (parseObj(retry.text) ?: return null) to freshId
             }
@@ -436,9 +667,15 @@ class SoundCloudModule : SourceModule, ServiceIntegrationModule, ModuleIdentity 
         return null
     }
 
-    private fun rawGet(url: String): HttpResponse =
-        runCatching { host.http(HttpRequest(url = url, headers = ApiHeaders)) }
+    private fun rawGet(url: String, oauth: String? = null): HttpResponse {
+        val headers = if (!oauth.isNullOrBlank()) {
+            ApiHeaders + ("Authorization" to "OAuth $oauth")
+        } else {
+            ApiHeaders
+        }
+        return runCatching { host.http(HttpRequest(url = url, headers = headers)) }
             .getOrElse { HttpResponse(599, ByteArray(0)) }
+    }
 
     private fun getClientId(forceRefresh: Boolean): String? {
         val now = System.currentTimeMillis()
@@ -605,6 +842,7 @@ class SoundCloudModule : SourceModule, ServiceIntegrationModule, ModuleIdentity 
 
     companion object {
         const val Id = "soundcloud"
+        const val LikedId = "soundcloud:liked"
         const val ChoiceFormat = "format"
         const val OptionAuto = "auto"
         const val OptionMp3 = "mp3"
@@ -620,6 +858,12 @@ class SoundCloudModule : SourceModule, ServiceIntegrationModule, ModuleIdentity 
         private const val KeyClientIdAt = "sc_client_id_at"
         private const val KeyUnreachable = "unreachable"
         private const val KeyUnreachableAt = "unreachable_at"
+        private const val KeyOAuthToken = "sc_oauth_token"
+        private const val KeyExpired = "expired"
+        private const val KeyProfileName = "profile_name"
+        private const val KeyProfileHandle = "profile_handle"
+        private const val KeyProfileAvatar = "profile_avatar"
+        private const val KeyProfileUrl = "profile_url"
 
         private const val DesktopUserAgent =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +

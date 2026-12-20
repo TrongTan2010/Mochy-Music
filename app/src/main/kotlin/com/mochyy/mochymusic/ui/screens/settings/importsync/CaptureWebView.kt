@@ -98,6 +98,15 @@ private val HOOK_JS = """
         var ct = JSON.parse(text);
         var granted = ct && ct.granted_token && ct.granted_token.token;
         if (granted) report('client-token', granted, url);
+      } else if (url.indexOf('soundcloud.com') >= 0) {
+        var sc = JSON.parse(text);
+        var scTok = sc && (sc.oauth_token || sc.access_token || (sc.session && sc.session.access_token));
+        if (scTok && typeof scTok === 'string') {
+          var clean = scTok.replace(/^(?:OAuth|Bearer)\s+/i, '').replace(/^["']|["']$/g, '').trim();
+          if (clean.length > 8 && clean.toLowerCase() !== 'null' && clean.toLowerCase() !== 'undefined') {
+            reportRaw('${com.mochyy.mochymusic.module.ServiceHeaders.SOUNDCLOUD_TOKEN}', clean, url);
+          }
+        }
       }
     } catch (e) {}
   }
@@ -144,7 +153,7 @@ private val HOOK_JS = """
   }
   function isInterestingResponse(url) {
     url = String(url || '');
-    return url.indexOf('/api/token') >= 0 || url.indexOf('/get_access_token') >= 0 || url.indexOf('/clienttoken') >= 0;
+    return url.indexOf('/api/token') >= 0 || url.indexOf('/get_access_token') >= 0 || url.indexOf('/clienttoken') >= 0 || url.indexOf('soundcloud.com') >= 0;
   }
   try {
     var originalFetch = window.fetch;

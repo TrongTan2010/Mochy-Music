@@ -15,6 +15,9 @@
 -keepclassmembers class com.mochyy.mochymusic.utils.potoken.PoTokenWebView {
     @android.webkit.JavascriptInterface public *;
 }
+-keepclassmembers class com.mochyy.mochymusic.modules.browser.SpotifyWebTokenMinter$TokenBridge {
+    @android.webkit.JavascriptInterface public *;
+}
 
 # Keep streaming utility classes
 -keep class com.mochyy.mochymusic.utils.cipher.** { *; }
