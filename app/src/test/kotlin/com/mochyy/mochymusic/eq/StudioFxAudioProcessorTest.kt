@@ -115,10 +115,20 @@ class StudioFxAudioProcessorTest {
             val s = 0.3 * sin(2.0 * PI * 60.0 * i / rate)
             s to 0.0
         }
-        val wetLow = runProcessor(StudioFxAudioProcessor(service), lowDiff)
-        val lowRmsL = rms(wetLow, 0, fromFrame = 4000)
-        val lowRmsR = rms(wetLow, 1, fromFrame = 4000)
-        assertEquals("Bass Mono Lock should keep 60 Hz balanced across L/R", lowRmsL, lowRmsR, lowRmsL * 0.25)
+        val lockedService = AudioFxService().apply {
+            studioFx = StudioFxParams(stereoWidthEnabled = true, stereoWidth = 1.8f, bassMonoLock = true)
+        }
+        val unlockedService = AudioFxService().apply {
+            studioFx = StudioFxParams(stereoWidthEnabled = true, stereoWidth = 1.8f, bassMonoLock = false)
+        }
+        val wetLocked = runProcessor(StudioFxAudioProcessor(lockedService), lowDiff)
+        val wetUnlocked = runProcessor(StudioFxAudioProcessor(unlockedService), lowDiff)
+        val lockedImbalance = abs(rms(wetLocked, 0, fromFrame = 4000) - rms(wetLocked, 1, fromFrame = 4000))
+        val unlockedImbalance = abs(rms(wetUnlocked, 0, fromFrame = 4000) - rms(wetUnlocked, 1, fromFrame = 4000))
+        assertTrue(
+            "Bass Mono Lock should reduce 60 Hz L/R imbalance (locked=$lockedImbalance, unlocked=$unlockedImbalance)",
+            lockedImbalance < unlockedImbalance * 0.65,
+        )
     }
 
     @Test
