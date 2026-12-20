@@ -185,14 +185,19 @@ class SpotifyModuleTest {
     }
 
     @Test
-    fun `only imports, copies links and lends canvas, nothing streams`() {
+    fun `imports, searches, copies links, lends canvas and lyrics, nothing streams`() {
         val module: MochyModule = SpotifyModule()
-        assertEquals(setOf(ModuleFeature.Integration), module.adds)
+        assertEquals(setOf(ModuleFeature.Integration, ModuleFeature.Lyrics), module.adds)
         assertFalse(module is SourceModule)
         val integration = module as SpotifyModule
         val caps = integration.integrationCapabilities
-        assertTrue(IntegrationCapability.Playlists in caps && IntegrationCapability.LinkCopy in caps && IntegrationCapability.Canvas in caps)
-        assertFalse(IntegrationCapability.Playback in caps || IntegrationCapability.Search in caps || IntegrationCapability.History in caps)
+        assertTrue(
+            IntegrationCapability.Playlists in caps &&
+                IntegrationCapability.Search in caps &&
+                IntegrationCapability.LinkCopy in caps &&
+                IntegrationCapability.Canvas in caps,
+        )
+        assertFalse(IntegrationCapability.Playback in caps || IntegrationCapability.History in caps)
         assertFalse(IntegrationCapability.WriteLibrary in caps || IntegrationCapability.WritePlaylists in caps)
         assertEquals("integrations", integration.category)
     }
