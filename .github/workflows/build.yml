@@ -128,19 +128,18 @@ jobs:
           set -euo pipefail
           mkdir -p release-assets
           ARM64_APK=$(ls app/build/outputs/apk/arm64Foss/release/*.apk | head -n 1)
-          cp "$ARM64_APK" release-assets/MochyMusic-v1.5.2_arm64-v8a.apk
+          cp "$ARM64_APK" release-assets/MochyMusic-v1.5.3_arm64-v8a.apk
           cp apk-generated/packs/mochy-spotify.mochypck release-assets/mochy-spotify.mochypck
           cp apk-generated/packs/mochy-soundcloud.mochypck release-assets/mochy-soundcloud.mochypck
-          TAG="v1.5.2"
-          TITLE="Mochy Music v1.5.2"
-          NOTES="Mochy Music v1.5.2 (${GITHUB_SHA::8}) — Căn chỉnh đúng tỷ lệ 1:1 Mini Player & Live Capsule ColorOS 17 theo ảnh mẫu.
+          TAG="v1.5.3"
+          TITLE="Mochy Music v1.5.3"
+          NOTES="Mochy Music v1.5.3 (${GITHUB_SHA::8}) — Sửa tự động dò nguồn nhạc, hàng đợi radio cho nguồn ngoài, tăng số bài SoundCloud/Spotify & sửa tìm kiếm Spotify (gồm toàn bộ tỷ lệ ColorOS 17 v1.5.2).
 
-          • Thu gọn Mini Player xuống kích thước chuẩn ColorOS 17 (cao 52dp, rộng ~49% màn hình căn giữa, bo tròn stadium 26dp) đồng bộ tuyệt đối với 2 nút tròn hai bên khi cuộn thu gọn.
-          • Cân chỉnh cung kính đồng tâm ( và ) cách viên thuốc 8dp, nét 2.6dp, góc ôm 48° và phản hồi đàn hồi khi vuốt chuyển bài.
-          • Thu gọn nội dung bên trong cân đối: ảnh bìa tròn 35dp + huy hiệu sóng nhạc 13.5dp, nút Play/Pause tròn 35dp, chữ 13sp / 11sp gọn gàng.
-          • Cho phép chạm và cuộn xuyên qua vùng trống hai bên Mini Player thu gọn.
-          • Hiện đủ 2 nút tròn đối xứng hai bên Live Capsule trên cả 4 tab.
-          • Ký bằng keystore cố định — cập nhật đè trực tiếp lên v1.3.2 / v1.4.0 / v1.5.0 / v1.5.1."
+          • Sửa lỗi không tự dò nguồn nhạc (phải buộc đổi nguồn): Không còn gửi ID svc: vào YouTube Music; tự dò thẳng module nguồn gốc (SoundCloud ID trực tiếp) -> toàn bộ nguồn âm thanh khác -> khớp YouTube theo tên bài, đồng thời bật mặc định tự chuyển nguồn dự phòng khi YouTube lỗi.
+          • Sửa hàng đợi trống (Không còn gì trong hàng đợi) khi phát bài từ SoundCloud / Spotify: Hỗ trợ radio trực tiếp từ SoundCloud /related và tự khớp YouTube radio theo tên bài/ca sĩ.
+          • Sửa tìm kiếm Spotify không hoạt động: Chuyển tiếp mintSpotifyWebToken qua HostBridge cho gói .mochypck, dùng truy vấn Pathfinder searchDesktop 1 lần (fallback searchTracks + v1 GET + REST limit<=10) và tự làm mới client-token khi lỗi 400/401/403.
+          • Tăng số lượng bài tìm được ở nguồn khác: Bỏ giới hạn cắt còn 4 bài ở tab Tất cả (hiện 12-25 bài, tải tối đa 40 bài), mở rộng SoundCloud Home (Feed, Top 50, Trending, EDM/Pop, mở tối đa 6 playlist), và bỏ bước dò chậm YouTube cho track SoundCloud.
+          • Ký bằng keystore cố định — cập nhật đè trực tiếp lên v1.3.2 / v1.4.0 / v1.5.0 / v1.5.1 / v1.5.2."
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \
             --title "$TITLE" \
             --notes "$NOTES"

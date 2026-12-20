@@ -697,6 +697,8 @@ open class BridgedModule private constructor(private val bridge: ModuleBridge, a
         override fun folder(): String = host.folder.path
 
         override fun platformContext(): Any? = host.platformContext
+
+        override fun mintSpotifyWebToken(spDc: String): String? = host.mintSpotifyWebToken(spDc)
     }
 
     private class WithServers(bridge: ModuleBridge, about: Wire.About) : BridgedModule(bridge, about), ServerListModule

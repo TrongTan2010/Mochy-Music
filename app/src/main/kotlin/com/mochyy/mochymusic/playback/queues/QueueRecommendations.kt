@@ -69,15 +69,20 @@ object QueueRecommendations {
     private suspend fun fromService(context: Context, serviceId: String, seed: MediaMetadata?): List<MediaItem> = withContext(Dispatchers.IO) {
         val module = ServiceIntegrationBackend.module(serviceId) ?: return@withContext emptyList()
         val song = seed ?: return@withContext emptyList()
-        val link = runCatching {
-            module.matchTrackLink(
-                title = song.title,
-                artists = song.artists.map { it.name },
-                album = song.album?.title,
-                durationMs = song.duration.takeIf { it > 0 }?.times(1000L),
-            )
-        }.getOrNull()
-        val seedId = link?.let(com.mochyy.mochymusic.backend.ServiceLinkResolver::trackIdOf)
+        val directPrefix = "svc:$serviceId:"
+        val seedId = if (song.id.startsWith(directPrefix)) {
+            song.id.removePrefix(directPrefix).takeIf { it.isNotBlank() }
+        } else {
+            val link = runCatching {
+                module.matchTrackLink(
+                    title = song.title,
+                    artists = song.artists.map { it.name },
+                    album = song.album?.title,
+                    durationMs = song.duration.takeIf { it > 0 }?.times(1000L),
+                )
+            }.getOrNull()
+            link?.let(com.mochyy.mochymusic.backend.ServiceLinkResolver::trackIdOf)
+        }
         val tracks = runCatching { module.recommendations(seedTracks = listOfNotNull(seedId), limit = ServiceBatch) }.getOrDefault(emptyList())
         if (tracks.isEmpty()) return@withContext emptyList()
         val matcher = if (CatalogBackend.isAvailable.value) TrackMatcher(ImportMatches.get(context), importSourceOf(serviceId)) else null

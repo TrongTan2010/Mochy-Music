@@ -364,6 +364,9 @@ class ModuleSide : ModuleBridge, SurfaceBridge {
 
         override val platformContext: Any?
             get() = runCatching { bridge.platformContext() }.getOrNull()
+
+        override fun mintSpotifyWebToken(spDc: String): String? =
+            runCatching { bridge.mintSpotifyWebToken(spDc) }.getOrNull()
     }
 
     private companion object {

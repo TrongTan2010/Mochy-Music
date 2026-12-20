@@ -130,7 +130,7 @@ constructor(
                 activeServiceName = activeMod.info.name
                 serviceSearching = true
                 val res = withContext(Dispatchers.IO) {
-                    runCatching { activeMod.search(query, limit = 25) }.getOrElse { IntegrationSearchResult() }
+                    runCatching { activeMod.search(query, limit = 40) }.getOrElse { IntegrationSearchResult() }
                 }
                 serviceResult = res
                 serviceSearching = false
@@ -246,7 +246,7 @@ constructor(
                     matcher?.flush()
                 }
                 withContext(Dispatchers.Main) {
-                    if (CatalogBackend.isAvailable.value && !songItem.id.startsWith("svc:")) {
+                    if (CatalogBackend.isAvailable.value || songItem.id.startsWith("svc:")) {
                         playerConnection.playQueue(YouTubeQueue.radio(songItem.toMediaMetadata()))
                     } else {
                         playerConnection.playQueue(

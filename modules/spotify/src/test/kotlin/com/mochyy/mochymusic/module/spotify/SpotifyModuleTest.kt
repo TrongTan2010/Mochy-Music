@@ -311,4 +311,43 @@ class SpotifyModuleTest {
         assertEquals(1, res.tracks.size)
         assertEquals("Refreshed", res.tracks[0].title)
     }
+
+    @Test
+    fun `prefers searchDesktop single call and clamps REST fallback limit to 10`() = runBlocking {
+        val (desktopMod, _) = signedInModule { req ->
+            if (!req.url.contains("/pathfinder/v2/query")) return@signedInModule null
+            val body = req.body?.decodeToString().orEmpty()
+            if ("\"operationName\":\"searchDesktop\"" in body) {
+                HttpResponse(
+                    200,
+                    """{"data":{"searchV2":{"tracksV2":{"items":[{"item":{"data":{"__typename":"Track","uri":"spotify:track:d1","name":"Desktop Hit","artists":{"items":[{"profile":{"name":"Desk Artist"}}]},"duration":{"totalMilliseconds":195000}}}}]},"artists":{"items":[{"data":{"__typename":"Artist","uri":"spotify:artist:da1","profile":{"name":"Desk Artist"}}}]},"albumsV2":{"items":[{"data":{"__typename":"Album","uri":"spotify:album:dal1","name":"Desk Album","artists":{"items":[{"profile":{"name":"Desk Artist"}}]},"date":{"year":2026}}}]},"playlists":{"items":[{"data":{"__typename":"Playlist","uri":"spotify:playlist:dpl1","name":"Desk Mix","ownerV2":{"data":{"name":"Spotify"}}}}]}}}}""".toByteArray(),
+                )
+            } else {
+                HttpResponse(404, ByteArray(0))
+            }
+        }
+        val desktopRes = desktopMod.search("desk", limit = 25)
+        assertEquals(1, desktopRes.tracks.size)
+        assertEquals("Desktop Hit", desktopRes.tracks[0].title)
+        assertEquals(1, desktopRes.artists.size)
+        assertEquals(1, desktopRes.albums.size)
+        assertEquals(1, desktopRes.playlists.size)
+
+        val seenRestUrls = mutableListOf<String>()
+        val (restMod, _) = signedInModule { req ->
+            if (req.url.contains("/pathfinder/")) return@signedInModule HttpResponse(404, ByteArray(0))
+            if (req.url.contains("/v1/search?")) {
+                seenRestUrls += req.url
+                return@signedInModule HttpResponse(
+                    200,
+                    """{"tracks":{"items":[{"id":"rest1","name":"Rest Hit","artists":[{"name":"Rest Artist"}],"duration_ms":180000}]}}""".toByteArray(),
+                )
+            }
+            null
+        }
+        val restRes = restMod.search("rest", limit = 25)
+        assertEquals(1, restRes.tracks.size)
+        assertEquals("Rest Hit", restRes.tracks[0].title)
+        assertTrue(seenRestUrls.any { "limit=10" in it })
+    }
 }

@@ -3015,6 +3015,48 @@ class MusicService :
         val seed = seedItem.mediaId
         usedInfiniteSeeds += seed
 
+        if (seed.startsWith("svc:")) {
+            val svcParts = seed.split(':')
+            val svcId = svcParts.getOrNull(1)
+            val svcTrackId = svcParts.getOrNull(2)
+            if (svcId != null && !svcTrackId.isNullOrBlank()) {
+                val svcRecs = runCatching {
+                    withContext(Dispatchers.IO) {
+                        com.mochyy.mochymusic.backend.ServiceIntegrationBackend.recommendations(
+                            serviceId = svcId,
+                            seedTracks = listOf(svcTrackId),
+                            limit = 20,
+                        ).map { t ->
+                            com.mochyy.mochymusic.viewmodels.ServiceHomeProvider
+                                .toPlayableSongItem(t, svcId, matcher = null)
+                                .toMediaItem()
+                        }
+                    }
+                }.getOrDefault(emptyList()).fresh().distinctBy { it.mediaId }
+                if (svcRecs.isNotEmpty()) return svcRecs
+            }
+            val meta = seedItem.metadata
+            val searchSeed = meta?.let { "${it.title} ${it.artists.firstOrNull()?.name.orEmpty()}".trim() }
+            val resolvedYtId = if (!searchSeed.isNullOrBlank() && CatalogBackend.isAvailable.value) {
+                runCatching {
+                    withContext(Dispatchers.IO) {
+                        CatalogBackend.search(searchSeed, com.mochyy.mochymusic.module.catalog.SearchFilter.FILTER_SONG)
+                            .getOrNull()?.items?.filterIsInstance<SongItem>()?.firstOrNull()?.id
+                    }
+                }.getOrNull()
+            } else null
+            if (resolvedYtId != null) {
+                val ytRadio = YouTubeQueue(WatchEndpoint(videoId = resolvedYtId, playlistId = "RDAMVM$resolvedYtId"))
+                val ytItems = runCatching { withContext(Dispatchers.IO) { ytRadio.getInitialStatus().items } }
+                    .getOrDefault(emptyList())
+                    .fresh()
+                infiniteSource = ytRadio
+                if (ytItems.isNotEmpty()) return ytItems
+            }
+            failedInfiniteSeeds += seed
+            return emptyList()
+        }
+
         val radio = YouTubeQueue(WatchEndpoint(videoId = seed, playlistId = "RDAMVM$seed"))
         val radioItems = runCatching { withContext(Dispatchers.IO) { radio.getInitialStatus().items } }
             .onFailure { Timber.tag(TAG).w(it, "Failed to start infinite queue radio for $seed") }
@@ -4922,7 +4964,7 @@ class MusicService :
     private fun forceFallBack(mediaId: String, includeYouTube: Boolean = false, announce: Boolean = true): Boolean {
         val failed = resolvedSourceIds[mediaId] ?: return false
         if (failed == com.mochyy.mochymusic.modules.SourceModules.YouTubeId &&
-            (!includeYouTube || !dataStore.get(ForcePlaybackKey, false))
+            (!includeYouTube || !dataStore.get(ForcePlaybackKey, true))
         ) {
             return false
         }
@@ -6201,6 +6243,41 @@ class MusicService :
         val skip = recentFailures(mediaId)
         // a fresh lookup: a notice from one that never got to play no longer holds
         if (skip.isEmpty()) decoderNotices.remove(mediaId)
+        // synthetic service-backed tracks (e.g. SoundCloud/Spotify remixes) are not YouTube video IDs:
+        // probe their originating audio module first, then all enabled audio modules, then dynamic YouTube match
+        if (mediaId.startsWith("svc:")) {
+            val svcParts = mediaId.split(':')
+            val svcId = svcParts.getOrNull(1)
+            val svcTrack = trackQueryOf(mediaId)
+            val youTube = com.mochyy.mochymusic.modules.SourceModules.YouTubeId
+            if (svcId != null && svcId !in skip && sourceModules.isUsableForStream(svcId)) {
+                sourceModules.module(svcId)?.let { originMod ->
+                    runCatching { resolveWith(originMod, mediaId, svcTrack) }.getOrNull()?.let { stream ->
+                        return moduleStream(mediaId, originMod, stream)
+                    }
+                }
+            }
+            val modSkip = if (svcId != null) skip + youTube + svcId else skip + youTube
+            val modRoute = sourceModules.route(svcTrack, modSkip) { id, passed ->
+                if (!decoderNotices.containsKey(mediaId)) noteMissingDecoder(mediaId, passed.codec?.uppercase(), passed.sampleRateHz, from = id)
+            }
+            if (modRoute is com.mochyy.mochymusic.modules.SourceModules.Route.Module) {
+                return moduleStream(mediaId, modRoute.module, modRoute.stream)
+            }
+            if (youTube !in skip && sourceModules.isUsableForStream(youTube) && svcTrack != null) {
+                val queryText = "${svcTrack.title} ${svcTrack.artists.firstOrNull().orEmpty()}".trim()
+                val matchedId = runCatching {
+                    CatalogBackend.search(queryText, com.mochyy.mochymusic.module.catalog.SearchFilter.FILTER_SONG)
+                        .getOrNull()?.items?.filterIsInstance<SongItem>()?.firstOrNull()?.id
+                        ?: CatalogBackend.search(queryText, com.mochyy.mochymusic.module.catalog.SearchFilter.FILTER_VIDEO)
+                            .getOrNull()?.items?.filterIsInstance<SongItem>()?.firstOrNull()?.id
+                }.getOrNull()
+                if (matchedId != null) {
+                    forcedYouTubeStream(mediaId, ForcedRoute(youTube, null, forcedVideoId = matchedId))?.let { return it }
+                }
+            }
+            throw com.mochyy.mochymusic.playback.custom.NoProviderException("No enabled source could stream this track")
+        }
         // fast start: youtube starts the song at once and its lossless copy is faded in once it's loaded, or a copy found lately plays straight away
         if (fastStartAllowed() && canFastStart(skip)) {
             reusableUpgrade(mediaId, skip)?.let { return it }
@@ -6474,13 +6551,14 @@ class MusicService :
 
     /** the song as a module looks for it: its saved row, or the queue's own copy for a song played straight from search that isn't saved yet */
     private suspend fun trackQueryOf(mediaId: String): com.mochyy.mochymusic.module.TrackQuery? {
+        val externalId = if (mediaId.startsWith("svc:soundcloud:")) mediaId else com.mochyy.mochymusic.utils.youtubeIdOrNull(mediaId)
         database.song(mediaId).first()?.let {
             return com.mochyy.mochymusic.module.TrackQuery(
                 title = it.song.title,
                 artists = it.artists.map { a -> a.name },
                 album = it.song.albumName ?: it.album?.title,
                 durationMs = it.song.duration.takeIf { d -> d > 0 }?.times(1000L),
-                videoId = com.mochyy.mochymusic.utils.youtubeIdOrNull(mediaId),
+                videoId = externalId,
             )
         }
         // only the youtube path saves a new song, so without this every module was passed over for it
@@ -6490,7 +6568,7 @@ class MusicService :
             artists = queued.artists.map { it.name },
             album = queued.album?.title,
             durationMs = queued.duration.takeIf { it > 0 }?.times(1000L),
-            videoId = com.mochyy.mochymusic.utils.youtubeIdOrNull(mediaId),
+            videoId = externalId,
         )
     }
 

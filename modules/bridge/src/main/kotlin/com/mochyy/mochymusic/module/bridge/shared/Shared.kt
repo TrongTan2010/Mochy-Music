@@ -40,6 +40,9 @@ interface HostBridge {
 
     /** optional android application context handed to user-trusted .mochypck modules for webview/cookie features */
     fun platformContext(): Any? = null
+
+    /** optional host-assisted Spotify WebPlayer /api/token minting using an offscreen WebView */
+    fun mintSpotifyWebToken(spDc: String): String? = null
 }
 
 /** how a slow call answers */

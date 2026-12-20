@@ -514,7 +514,7 @@ private fun ServiceTypingResults(
         kotlinx.coroutines.delay(350L)
         val res = kotlinx.coroutines.withContext(Dispatchers.IO) {
             runCatching {
-                com.mochyy.mochymusic.backend.ServiceIntegrationBackend.search(serviceId, trimmed, limit = 15)
+                com.mochyy.mochymusic.backend.ServiceIntegrationBackend.search(serviceId, trimmed, limit = 25)
             }.getOrNull()
         }
         tracks = res?.tracks.orEmpty()
@@ -577,7 +577,7 @@ private fun ServiceTypingResults(
                                         matcher?.flush()
                                     }
                                     kotlinx.coroutines.withContext(Dispatchers.Main) {
-                                        if (com.mochyy.mochymusic.backend.CatalogBackend.isAvailable.value && !songItem.id.startsWith("svc:")) {
+                                        if (com.mochyy.mochymusic.backend.CatalogBackend.isAvailable.value || songItem.id.startsWith("svc:")) {
                                             pc.playQueue(YouTubeQueue.radio(songItem.toMediaMetadata()))
                                         } else {
                                             pc.playQueue(ListQueue(title = track.title, items = listOf(songItem.toMediaItem())))

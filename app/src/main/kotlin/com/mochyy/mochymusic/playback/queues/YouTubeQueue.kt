@@ -39,6 +39,58 @@ class YouTubeQueue(
                     mediaItemIndex = 0,
                 )
             }
+            if (seedId != null && seedId.startsWith("svc:")) {
+                val svcParts = seedId.split(':')
+                val svcId = svcParts.getOrNull(1)
+                val svcTrackId = svcParts.getOrNull(2)
+                val seedItem = preloadItem?.toMediaItem()
+                val relatedItems = mutableListOf<MediaItem>()
+                if (svcId != null && !svcTrackId.isNullOrBlank()) {
+                    val recs = runCatching {
+                        com.mochyy.mochymusic.backend.ServiceIntegrationBackend.recommendations(
+                            serviceId = svcId,
+                            seedTracks = listOf(svcTrackId),
+                            limit = 20,
+                        )
+                    }.getOrDefault(emptyList())
+                    recs.forEach { t ->
+                        relatedItems += com.mochyy.mochymusic.viewmodels.ServiceHomeProvider
+                            .toPlayableSongItem(t, svcId, matcher = null)
+                            .toMediaItem()
+                    }
+                }
+                if (relatedItems.isEmpty() && CatalogBackend.isAvailable.value && preloadItem != null) {
+                    val searchQuery = "${preloadItem.title} ${preloadItem.artists.firstOrNull()?.name.orEmpty()}".trim()
+                    val matched = runCatching {
+                        CatalogBackend.search(searchQuery, com.mochyy.mochymusic.module.catalog.SearchFilter.FILTER_SONG)
+                            .getOrNull()?.items?.filterIsInstance<SongItem>()?.firstOrNull()
+                    }.getOrNull()
+                    if (matched != null) {
+                        val radioResult = runCatching {
+                            CatalogBackend.next(radioWatchEndpoint(matched.id)).getOrNull()
+                        }.getOrNull()
+                        if (radioResult != null && radioResult.items.isNotEmpty()) {
+                            endpoint = radioResult.endpoint
+                            continuation = radioResult.continuation
+                            relatedItems += radioResult.items
+                                .filter { it.id != matched.id }
+                                .map { it.toMediaItem() }
+                        }
+                    }
+                }
+                val dropped = droppedFromMix()
+                val combined = buildList {
+                    if (seedItem != null) add(seedItem)
+                    relatedItems.forEach { cand ->
+                        if (cand.mediaId != seedId && !dropped(cand)) add(cand)
+                    }
+                }.distinctBy { it.mediaId }
+                return@withContext Queue.Status(
+                    title = preloadItem?.title,
+                    items = combined,
+                    mediaItemIndex = 0,
+                )
+            }
 
             var lastException: Throwable? = null
 

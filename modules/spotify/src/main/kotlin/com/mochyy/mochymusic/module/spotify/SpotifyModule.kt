@@ -53,7 +53,7 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
     override val info = ModuleInfo(
         id = Id,
         name = "Spotify",
-        version = "3.3",
+        version = "3.4",
         description = "Import Spotify playlists, liked songs and albums, browse Spotify home shelves, search Spotify, use Spotify canvas, and fetch Spotify synced lyrics",
     )
 
@@ -406,14 +406,19 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
             }
         }
 
-        // 2. Fallback: Spotify REST Web API search (with 401 refresh + anonymous token fallback)
+        // 2. Fallback: Spotify REST Web API search (clamp limit<=10 per Spotify's 2026 search limit + retry without market)
         var token = ensureToken() ?: fetchAnonymousWebToken() ?: return IntegrationSearchResult()
+        val restLimit = maxItems.coerceAtMost(10)
         val market = candidateMarkets().firstOrNull() ?: "US"
-        val url = "$ApiBase/search?q=${enc(cleaned)}&type=track,album,artist,playlist&limit=$maxItems&market=$market"
-        var resp = httpGetWithToken(url, token)
+        val marketUrl = "$ApiBase/search?q=${enc(cleaned)}&type=track,album,artist,playlist&limit=$restLimit&market=$market"
+        val bareUrl = "$ApiBase/search?q=${enc(cleaned)}&type=track,album,artist,playlist&limit=$restLimit"
+        var resp = httpGetWithToken(marketUrl, token)
         if (resp.code == 401 && accessToken != null && refreshAccessTokenFromCookie()) {
             token = accessToken ?: return IntegrationSearchResult()
-            resp = httpGetWithToken(url, token)
+            resp = httpGetWithToken(marketUrl, token)
+        }
+        if (resp.code == 400 || resp.code == 403) {
+            resp = httpGetWithToken(bareUrl, token)
         }
         if (!resp.ok) return IntegrationSearchResult()
         val root = parseObj(resp.text) ?: return IntegrationSearchResult()
@@ -478,6 +483,36 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
     }
 
     private fun searchViaPathfinder(query: String, limit: Int): IntegrationSearchResult? {
+        val desktopVars = buildJsonObject {
+            put("searchTerm", query)
+            put("offset", 0)
+            put("limit", limit)
+            put("numberOfTopResults", 20)
+            put("includeAudiobooks", false)
+            put("includeArtistHasConcertsField", false)
+            put("includePreReleases", false)
+            put("includeAlbumPreReleases", false)
+            put("includeAuthors", false)
+            put("includeEpisodeContentRatingsV2", false)
+        }
+        val desktopQuery = pathfinderQueries["searchDesktop"]
+            ?: SavedQuery("searchDesktop", HASH_SEARCH_DESKTOP, guessed = true)
+        val desktopRoot = runPathfinder(desktopQuery, desktopVars, sendAppVersion = false)
+        if (desktopRoot != null) {
+            val tracks = parseGqlSearchTracks(desktopRoot)
+            val artists = parseGqlSearchArtists(desktopRoot)
+            val albums = parseGqlSearchAlbums(desktopRoot)
+            val playlists = parseGqlSearchPlaylists(desktopRoot)
+            if (tracks.isNotEmpty() || artists.isNotEmpty() || albums.isNotEmpty() || playlists.isNotEmpty()) {
+                return IntegrationSearchResult(
+                    tracks = tracks,
+                    albums = albums,
+                    artists = artists,
+                    playlists = playlists,
+                )
+            }
+        }
+
         val vars = buildJsonObject {
             put("searchTerm", query)
             put("offset", 0)
@@ -489,10 +524,33 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
             put("includeAuthors", false)
             put("includeEpisodeContentRatingsV2", false)
         }
-        val tracksRoot = runPathfinder(SavedQuery("searchTracks", HASH_SEARCH_TRACKS, guessed = true), vars)
-        val artistsRoot = runPathfinder(SavedQuery("searchArtists", HASH_SEARCH_ARTISTS, guessed = true), vars)
-        val albumsRoot = runPathfinder(SavedQuery("searchAlbums", HASH_SEARCH_ALBUMS, guessed = true), vars)
-        val playlistsRoot = runPathfinder(SavedQuery("searchPlaylists", HASH_SEARCH_PLAYLISTS, guessed = true), vars)
+        val tracksQuery = pathfinderQueries["searchTracks"] ?: SavedQuery("searchTracks", HASH_SEARCH_TRACKS, guessed = true)
+        val artistsQuery = pathfinderQueries["searchArtists"] ?: SavedQuery("searchArtists", HASH_SEARCH_ARTISTS, guessed = true)
+        val albumsQuery = pathfinderQueries["searchAlbums"] ?: SavedQuery("searchAlbums", HASH_SEARCH_ALBUMS, guessed = true)
+        val playlistsQuery = pathfinderQueries["searchPlaylists"] ?: SavedQuery("searchPlaylists", HASH_SEARCH_PLAYLISTS, guessed = true)
+
+        val tracksRoot = runPathfinder(tracksQuery, vars, sendAppVersion = false)
+            ?: runPathfinder(
+                SavedQuery(
+                    name = "searchTracks",
+                    hash = HASH_SEARCH_TRACKS_V1,
+                    url = "https://api-partner.spotify.com/pathfinder/v1/query",
+                    post = false,
+                    guessed = true,
+                ),
+                buildJsonObject {
+                    put("searchTerm", query)
+                    put("offset", 0)
+                    put("limit", limit)
+                    put("numberOfTopResults", 5)
+                    put("includeAudiobooks", false)
+                    put("includePreReleases", false)
+                },
+                sendAppVersion = false,
+            )
+        val artistsRoot = runPathfinder(artistsQuery, vars, sendAppVersion = false)
+        val albumsRoot = runPathfinder(albumsQuery, vars, sendAppVersion = false)
+        val playlistsRoot = runPathfinder(playlistsQuery, vars, sendAppVersion = false)
         if (tracksRoot == null && artistsRoot == null && albumsRoot == null && playlistsRoot == null) return null
 
         val tracks = tracksRoot?.let(::parseGqlSearchTracks).orEmpty()
@@ -1221,7 +1279,12 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
         )
     }
 
-    private fun runPathfinder(query: SavedQuery, variables: JsonObject, allowRetry: Boolean = true): JsonObject? {
+    private fun runPathfinder(
+        query: SavedQuery,
+        variables: JsonObject,
+        allowRetry: Boolean = true,
+        sendAppVersion: Boolean = true,
+    ): JsonObject? {
         val token = ensureToken() ?: return null
         val ct = ensureClientToken()
         val extensions = buildJsonObject {
@@ -1237,7 +1300,11 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
             put("Referer", "https://open.spotify.com/")
             put("User-Agent", DesktopUserAgent)
             put("app-platform", appPlatform ?: "WebPlayer")
-            put("spotify-app-version", appVersion ?: DEFAULT_APP_VERSION)
+            if (sendAppVersion) {
+                put("spotify-app-version", appVersion ?: DEFAULT_APP_VERSION)
+            } else {
+                appVersion?.takeIf { it.isNotBlank() }?.let { put("spotify-app-version", it) }
+            }
             ct?.let { put("Client-Token", it) }
         }
         val resp = runCatching {
@@ -1253,8 +1320,14 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
                 host.http(HttpRequest(url, headers = headers))
             }
         }.getOrNull() ?: return null
-        if ((resp.code == 401 || (resp.code == 403 && spDc != null)) && allowRetry && refreshAccessTokenFromCookie()) {
-            return runPathfinder(query, variables, allowRetry = false)
+        if ((resp.code == 401 || resp.code == 403 || resp.code == 400) && allowRetry) {
+            clientToken = null
+            if ((resp.code == 401 || resp.code == 403) && spDc != null) {
+                refreshAccessTokenFromCookie()
+            }
+            if (resp.code != 400 || ct != null) {
+                return runPathfinder(query, variables, allowRetry = false, sendAppVersion = sendAppVersion)
+            }
         }
         if (!resp.ok) return null
         val obj = parseObj(resp.text) ?: return null
@@ -1980,7 +2053,9 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
         private const val MissTtlMs = 20L * 60 * 1000
         private const val DEFAULT_APP_VERSION = "896000000"
         private const val HASH_HOME = "b15801631eddd11480e2ffff75f2e7e68678c3f2fa4e9893829ee6b7dff1ff0b"
+        private const val HASH_SEARCH_DESKTOP = "dd4baf2c2759133c5422531bda654eadd8363589991778e0496abb8b9d9a40bc"
         private const val HASH_SEARCH_TRACKS = "b02683192a98dde7966b5e6655a79eeb62713eab703eda9902c932818dd52751"
+        private const val HASH_SEARCH_TRACKS_V1 = "bc1ca2fcd0ba1013a0fc88e6cc4f190af501851e3dafd3e1ef85840297694428"
         private const val HASH_SEARCH_ARTISTS = "7bf95d754fdbe32c8b161fbbe54d1ae50974900df4dce4c8f1afcbcad153224d"
         private const val HASH_SEARCH_ALBUMS = "202cb3305e31e5a0767ba7925f28bd728cf8f8b0217e6da43909056071cd70e9"
         private const val HASH_SEARCH_PLAYLISTS = "d520014e748f9ea44f7707d8df1819867ac1205e8b7f3e28f22fe5fc858921b1"

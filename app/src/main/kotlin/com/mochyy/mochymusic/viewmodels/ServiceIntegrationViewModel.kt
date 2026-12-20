@@ -407,7 +407,7 @@ class ServiceIntegrationViewModel @Inject constructor(
                     matcher?.flush()
                 }
                 withContext(Dispatchers.Main) {
-                    if (CatalogBackend.isAvailable.value && !songItem.id.startsWith("svc:")) {
+                    if (CatalogBackend.isAvailable.value || songItem.id.startsWith("svc:")) {
                         playerConnection.playQueue(YouTubeQueue.radio(songItem.toMediaMetadata()))
                     } else {
                         playerConnection.playQueue(ListQueue(title = track.title, items = listOf(songItem.toMediaItem())))

@@ -53,7 +53,7 @@ data class ServiceHomeFeed(
  */
 object ServiceHomeProvider {
 
-    private const val MAX_TRACKS_PER_ROW = 12
+    private const val MAX_TRACKS_PER_ROW = 16
 
     /** the signed-in service that fills home ahead of the catalog, from the app graph's home stack */
     fun activeHomeModule(): ServiceIntegrationModule? = AppRoutes.homeServiceId()?.let(ServiceIntegrationBackend::module)
@@ -69,7 +69,8 @@ object ServiceHomeProvider {
         serviceId: String,
         matcher: TrackMatcher?,
     ): SongItem {
-        val matched = if (matcher != null && CatalogBackend.isAvailable.value) {
+        val preferDirectServiceAudio = serviceId == ServiceIds.SOUNDCLOUD && !track.id.isNullOrBlank()
+        val matched = if (!preferDirectServiceAudio && matcher != null && CatalogBackend.isAvailable.value) {
             runCatching { matcher.match(track.toImportedTrack()) }.getOrNull()
         } else {
             null
@@ -169,7 +170,7 @@ object ServiceHomeProvider {
             val categories = mutableListOf<HomeCategory>()
             val homeSections = mutableListOf<HomePage.Section>()
 
-            // 1. Expand up to 2 Made For You / Listen Now personalized playlists into native Home rows
+            // 1. Expand up to 6 Made For You / Listen Now personalized playlists into native Home rows
             var expandedPlaylistCount = 0
             for (shelf in shelves) {
                 if (shelf.tracks.isNotEmpty()) {
@@ -183,8 +184,9 @@ object ServiceHomeProvider {
                         )
                     }
                 }
-                if (shelf.playlists.isNotEmpty() && expandedPlaylistCount < 2) {
-                    for (pl in shelf.playlists.take(2 - expandedPlaylistCount)) {
+                if (shelf.playlists.isNotEmpty() && expandedPlaylistCount < 6) {
+                    val takeCount = minOf(2, 6 - expandedPlaylistCount)
+                    for (pl in shelf.playlists.take(takeCount)) {
                         val plTracks = runCatching { mod.playlistTracks(pl) }.getOrDefault(emptyList())
                         val items = resolveTracks(plTracks)
                         if (items.isNotEmpty()) {

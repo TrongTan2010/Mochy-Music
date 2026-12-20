@@ -182,4 +182,49 @@ class SoundCloudModuleTest {
         assertEquals(AccountState.SignedIn(NO_ACCOUNT_LABEL), module.accountState())
         assertNull(module.profile())
     }
+
+    @Test
+    fun `resolves direct svc soundcloud id and remix title fallback without failing artist mismatch`() = runBlocking {
+        val sampleId = "c".repeat(32)
+        val remixTrack = """{"kind":"track","id":8888,"title":"Nguoi Dung (QKhanh Remix) - Jack","duration":263000,"full_duration":263000,"policy":"ALLOW","user":{"username":"HYO REMIX"},"media":{"transcodings":[{"url":"https://api-v2.soundcloud.com/media/sc:8888/stream/progressive","preset":"mp3_1_0","snipped":false,"format":{"protocol":"progressive","mime_type":"audio/mpeg"}}]}}"""
+        val host = object : ModuleHost {
+            val map = HashMap<String, String>()
+            override val storage = object : ModuleStorage {
+                override fun get(key: String) = map[key]
+                override fun set(key: String, value: String?) {
+                    if (value == null) map.remove(key) else map[key] = value
+                }
+            }
+            override fun http(request: HttpRequest): HttpResponse = when {
+                request.url == "https://soundcloud.com" -> HttpResponse(200, """var x={client_id:"$sampleId"};""".toByteArray())
+                request.url.contains("/tracks/8888?") -> HttpResponse(200, remixTrack.toByteArray())
+                request.url.contains("/search/tracks?") -> HttpResponse(200, """{"collection":[$remixTrack]}""".toByteArray())
+                request.url.contains("/media/sc:8888/stream/progressive") -> HttpResponse(200, """{"url":"https://cf-media.sndcdn.com/remix.mp3"}""".toByteArray())
+                else -> HttpResponse(404, ByteArray(0))
+            }
+            override fun log(message: String) = Unit
+            override val folder: File = createTempDirectory("soundcloud-direct").toFile()
+        }
+        val module = SoundCloudModule().also { it.attach(host) }
+
+        val direct = module.resolve(
+            com.mochyy.mochymusic.module.TrackQuery(
+                title = "Nguoi Dung (QKhanh Remix) - Jack",
+                artists = listOf("Jack"),
+                videoId = "svc:soundcloud:8888",
+            ),
+            emptyMap(),
+        )
+        assertTrue(direct is com.mochyy.mochymusic.module.ResolveResult.Found)
+
+        val remixSearch = module.resolve(
+            com.mochyy.mochymusic.module.TrackQuery(
+                title = "Nguoi Dung (QKhanh Remix) - Jack",
+                artists = listOf("Some Other Label"),
+                durationMs = 263_000L,
+            ),
+            emptyMap(),
+        )
+        assertTrue(remixSearch is com.mochyy.mochymusic.module.ResolveResult.Found)
+    }
 }

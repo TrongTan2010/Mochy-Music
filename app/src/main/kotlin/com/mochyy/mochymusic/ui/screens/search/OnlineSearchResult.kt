@@ -464,7 +464,12 @@ fun OnlineSearchResult(
 
                         var renderedAny = searchFilter == null && (result.tracks.isNotEmpty() || result.artists.isNotEmpty())
                         if (showTracks && result.tracks.isNotEmpty()) {
-                            val tracksToShow = if (searchFilter == null) result.tracks.take(4) else result.tracks
+                            val tracksToShow = if (searchFilter == null) {
+                                if (result.artists.isEmpty() && result.albums.isEmpty()) result.tracks.take(25)
+                                else result.tracks.take(12)
+                            } else {
+                                result.tracks
+                            }
                             item(key = "svc_tracks_header") {
                                 SearchSectionHeader(
                                     title = stringResource(R.string.search_category_music),
