@@ -131,7 +131,7 @@ private const val PillPressMaxProgress = 0.02f
 private const val PillEdgeFadeEnd = 0.08f
 
 /** The collapsed sheet, the mini player: its corners; how tall it is and how far in from each side are the MiniPillFrame's. */
-private val PillCornerRadius = 34.dp
+private val PillCornerRadius = 28.dp
 private val PillShape by squarable { RoundedCornerShape(PillCornerRadius) }
 
 private val PillTiltSpring = spring<Float>(
@@ -430,6 +430,9 @@ fun BottomSheet(
                             // a tap on the collapsed sheet opens it, when open a touch is left alone so the player's background hold can tell it from a button's
                             awaitEachGesture {
                                 val down = awaitFirstDown()
+                                if (!currentPillFrame.merged && (down.position.x < currentPillFrame.start.toPx() || down.position.x > size.width - currentPillFrame.end.toPx())) {
+                                    return@awaitEachGesture
+                                }
                                 if (state.isExpandedOrExpanding || state.isDismissed || state.progress > 0.35f) return@awaitEachGesture
                                 down.consume()
                                 val up = waitForUpOrCancellation() ?: return@awaitEachGesture

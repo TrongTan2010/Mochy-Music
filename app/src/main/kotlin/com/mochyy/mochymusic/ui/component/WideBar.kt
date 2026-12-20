@@ -65,7 +65,7 @@ class MiniPillFrame(
 )
 
 // the phone's mini player: the full width less 24dp each side, in its own glass
-val PhoneMiniPill = MiniPillFrame(start = 24.dp, end = 24.dp, merged = false, withPrevious = false)
+val PhoneMiniPill = MiniPillFrame(start = 84.dp, end = 84.dp, merged = false, withPrevious = false, height = com.mochyy.mochymusic.constants.MiniPlayerHeight)
 
 val LocalMiniPillFrame = staticCompositionLocalOf { PhoneMiniPill }
 
