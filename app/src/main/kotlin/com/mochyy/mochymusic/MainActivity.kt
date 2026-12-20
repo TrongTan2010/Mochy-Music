@@ -236,6 +236,7 @@ import androidx.datastore.preferences.core.edit
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -927,8 +928,9 @@ class MainActivity : ComponentActivity() {
                 val chromeScrollCollapse = remember { com.mochyy.mochymusic.ui.component.ChromeScrollCollapseState() }
                 val activeModuleBar = com.mochyy.mochymusic.modules.skin.ActiveSkin.bar
                 val builtInCompactBar = activeModuleBar == null && wideBar == null
+                val hasActiveMiniPlayer = !playerBottomSheetState.isDismissed
                 val collapseDensity = LocalDensity.current
-                LaunchedEffect(activeModuleBar, wideBar, collapseDensity) {
+                LaunchedEffect(activeModuleBar, wideBar, hasActiveMiniPlayer, collapseDensity) {
                     val cfg = activeModuleBar?.bar?.collapse?.takeIf { it.onScroll && it.condition?.holdsFor(activeModuleBar.values) != false }
                     when {
                         cfg != null -> {
@@ -938,8 +940,14 @@ class MainActivity : ComponentActivity() {
                         }
                         builtInCompactBar -> {
                             chromeScrollCollapse.enabled = true
-                            chromeScrollCollapse.mergesMini = false
                             chromeScrollCollapse.thresholdPx = with(collapseDensity) { 48.dp.toPx() }
+                            if (chromeScrollCollapse.mergesMini != hasActiveMiniPlayer) {
+                                if (chromeScrollCollapse.collapsed || chromeScrollCollapse.fold.value > 0.01f) {
+                                    chromeScrollCollapse.expand()
+                                    snapshotFlow { chromeScrollCollapse.fold.value <= 0.01f }.first { it }
+                                }
+                                chromeScrollCollapse.mergesMini = hasActiveMiniPlayer
+                            }
                         }
                         else -> {
                             chromeScrollCollapse.enabled = false
@@ -953,10 +961,14 @@ class MainActivity : ComponentActivity() {
                         val target = if (builtInCompactBar && chromeScrollCollapse.collapsed) 1f else 0f
                         chromeScrollCollapse.fold.animateTo(
                             targetValue = target,
-                            animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioMediumBouncy,
-                                stiffness = 280f,
-                            ),
+                            animationSpec = if (chromeScrollCollapse.mergesMini) {
+                                spring(dampingRatio = 0.80f, stiffness = 310f)
+                            } else {
+                                spring(
+                                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                                    stiffness = 280f,
+                                )
+                            },
                         )
                     }
                 }
@@ -1285,7 +1297,11 @@ class MainActivity : ComponentActivity() {
                                                             foldsMini -> Modifier.graphicsLayer {
                                                                 val folded = if (chromeScrollCollapse.fold.value > 0.001f) 1f else 0f
                                                                 val opening = (playerBottomSheetState.progress / 0.04f).coerceIn(0f, 1f)
-                                                                alpha = 1f - folded * (1f - opening)
+                                                                val hide = folded * (1f - opening)
+                                                                alpha = 1f - hide
+                                                                if (hide >= 0.999f && playerBottomSheetState.progress <= 0.001f) {
+                                                                    translationY = size.height
+                                                                }
                                                             }
                                                             builtInCompact -> Modifier.graphicsLayer {
                                                                 val fold = chromeScrollCollapse.fold.value.coerceIn(0f, 1.2f)
@@ -1333,19 +1349,21 @@ class MainActivity : ComponentActivity() {
                                                 }
                                                 val currentModulePage = navEntry?.takeIf { it.destination.route == com.mochyy.mochymusic.ui.screens.settings.modules.ModulePageRoutePattern }
                                                     ?.arguments?.let { "${it.getString("id")}/${it.getString("page")}" }
-                                                AppNavigationBar(
-                                                    navigationItems = navigationItems,
-                                                    currentRoute = currentRoute,
-                                                    selectedTabRoute = selectedTabRoute,
-                                                    onItemClick = onNavItemClick,
-                                                    pureBlack = pureBlack,
-                                                    slimNav = slimNav,
-                                                    onSearchDoubleTap = onSearchDoubleTap,
-                                                    currentPage = currentModulePage,
-                                                    onOpenRoute = onOpenRoute,
-                                                    obscured = chromeObscured,
-                                                    modifier = barMotion,
-                                                )
+                                                CompositionLocalProvider(com.mochyy.mochymusic.ui.component.LocalMiniPillFrame provides miniPill) {
+                                                    AppNavigationBar(
+                                                        navigationItems = navigationItems,
+                                                        currentRoute = currentRoute,
+                                                        selectedTabRoute = selectedTabRoute,
+                                                        onItemClick = onNavItemClick,
+                                                        pureBlack = pureBlack,
+                                                        slimNav = slimNav,
+                                                        onSearchDoubleTap = onSearchDoubleTap,
+                                                        currentPage = currentModulePage,
+                                                        onOpenRoute = onOpenRoute,
+                                                        obscured = chromeObscured,
+                                                        modifier = barMotion,
+                                                    )
+                                                }
                                             }
                                         }
                                         }

@@ -87,4 +87,106 @@ class ColorOs17ChromePhysicsTest {
         assertFalse(state.collapsed)
         assertEquals(0f, state.squeeze, 0.0001f)
     }
+
+    @Test
+    fun colorOs17CollapsedLayoutInterpolatesFromMiniPillToSingleRow() {
+        val rowWidth = 360f
+        val rowHeight = 64f
+        val orb = 52f
+        val gap = 10f
+        val miniTop = -68f
+        val miniHeight = 60f
+
+        val open = computeColorOs17CollapsedLayout(
+            fold = 0f,
+            rowWidth = rowWidth,
+            rowHeight = rowHeight,
+            orbSize = orb,
+            gap = gap,
+            miniFromLeft = 0f,
+            miniFromRight = 0f,
+            miniFromTop = miniTop,
+            miniFromHeight = miniHeight,
+            hasRightOrb = true,
+        )
+        assertEquals(0f, open.capsuleLeft, 0.001f)
+        assertEquals(rowWidth, open.capsuleWidth, 0.001f)
+        assertEquals(miniTop, open.capsuleTop, 0.001f)
+        assertEquals(miniHeight, open.capsuleHeight, 0.001f)
+        assertEquals(0f, open.rightOrbWidth, 0.001f)
+        assertEquals(0f, open.rightOrbAlpha, 0.001f)
+
+        val mid = computeColorOs17CollapsedLayout(
+            fold = 0.5f,
+            rowWidth = rowWidth,
+            rowHeight = rowHeight,
+            orbSize = orb,
+            gap = gap,
+            miniFromLeft = 0f,
+            miniFromRight = 0f,
+            miniFromTop = miniTop,
+            miniFromHeight = miniHeight,
+            hasRightOrb = true,
+        )
+        assertTrue(mid.capsuleLeft > 0f && mid.capsuleLeft < orb + gap)
+        assertTrue(mid.capsuleTop > miniTop && mid.capsuleTop < 6f)
+        assertTrue(mid.capsuleHeight < miniHeight && mid.capsuleHeight > orb)
+        assertTrue(mid.rightOrbWidth > 0f && mid.rightOrbWidth < orb)
+        assertTrue(mid.rightOrbAlpha > 0f && mid.rightOrbAlpha < 1f)
+
+        val closedWithOrb = computeColorOs17CollapsedLayout(
+            fold = 1f,
+            rowWidth = rowWidth,
+            rowHeight = rowHeight,
+            orbSize = orb,
+            gap = gap,
+            miniFromLeft = 0f,
+            miniFromRight = 0f,
+            miniFromTop = miniTop,
+            miniFromHeight = miniHeight,
+            hasRightOrb = true,
+        )
+        assertEquals(6f, closedWithOrb.leftOrbTop, 0.001f)
+        assertEquals(orb + gap, closedWithOrb.capsuleLeft, 0.001f)
+        assertEquals(6f, closedWithOrb.capsuleTop, 0.001f)
+        assertEquals(orb, closedWithOrb.capsuleHeight, 0.001f)
+        assertEquals(rowWidth - (orb + gap) * 2f, closedWithOrb.capsuleWidth, 0.001f)
+        assertEquals(orb, closedWithOrb.rightOrbWidth, 0.001f)
+        assertEquals(1f, closedWithOrb.rightOrbScale, 0.001f)
+        assertEquals(1f, closedWithOrb.rightOrbAlpha, 0.001f)
+        assertEquals(rowWidth - orb, closedWithOrb.rightOrbLeft, 0.001f)
+
+        val closedNoOrb = computeColorOs17CollapsedLayout(
+            fold = 1.4f,
+            rowWidth = rowWidth,
+            rowHeight = rowHeight,
+            orbSize = orb,
+            gap = gap,
+            miniFromLeft = 0f,
+            miniFromRight = 0f,
+            miniFromTop = miniTop,
+            miniFromHeight = miniHeight,
+            hasRightOrb = false,
+        )
+        assertEquals(orb + gap, closedNoOrb.capsuleLeft, 0.001f)
+        assertEquals(rowWidth - orb - gap, closedNoOrb.capsuleWidth, 0.001f)
+        assertEquals(0f, closedNoOrb.rightOrbWidth, 0.001f)
+        assertEquals(0f, closedNoOrb.rightOrbAlpha, 0.001f)
+
+        val negativeSafe = computeColorOs17CollapsedLayout(
+            fold = -0.5f,
+            rowWidth = rowWidth,
+            rowHeight = rowHeight,
+            orbSize = orb,
+            gap = gap,
+            miniFromLeft = 0f,
+            miniFromRight = 0f,
+            miniFromTop = miniTop,
+            miniFromHeight = miniHeight,
+            hasRightOrb = true,
+        )
+        assertEquals(0f, negativeSafe.capsuleLeft, 0.001f)
+        assertEquals(miniTop, negativeSafe.capsuleTop, 0.001f)
+        assertEquals(0f, negativeSafe.rightOrbWidth, 0.001f)
+    }
 }

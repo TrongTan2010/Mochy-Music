@@ -128,17 +128,17 @@ jobs:
           set -euo pipefail
           mkdir -p release-assets
           ARM64_APK=$(ls app/build/outputs/apk/arm64Foss/release/*.apk | head -n 1)
-          cp "$ARM64_APK" release-assets/MochyMusic-v1.3.2_arm64-v8a.apk
+          cp "$ARM64_APK" release-assets/MochyMusic-v1.4.0_arm64-v8a.apk
           cp apk-generated/packs/mochy-spotify.mochypck release-assets/mochy-spotify.mochypck
           cp apk-generated/packs/mochy-soundcloud.mochypck release-assets/mochy-soundcloud.mochypck
-          TAG="v1.3.2"
-          TITLE="Mochy Music v1.3.2"
-          NOTES="Mochy Music v1.3.2 (${GITHUB_SHA::8}) — Hiệu chỉnh kính Liquid Glass trong suốt quang học kiểu ColorOS 17 + thu gọn giọt nước khi cuộn (bao gồm bản vá lỗi cập nhật MIUI từ v1.3.1).
+          TAG="v1.4.0"
+          TITLE="Mochy Music v1.4.0"
+          NOTES="Mochy Music v1.4.0 (${GITHUB_SHA::8}) — Thu gọn kép kiểu ColorOS 17: Live Capsule khi có nhạc & giọt nước Dock khi không bật nhạc.
 
-          • Liquid Glass quang học trong suốt: Giảm mờ/tint đục, tăng độ khúc xạ cạnh (bevel=22, strength=21, spread=0.075), thêm viền phản quang kép (dual-lobe specular rim) và cải thiện pill lens + fallback Android 10–12.
-          • Thanh điều hướng thu gọn kiểu giọt nước khi cuộn: Cuộn xuống tự thu gọn pill (64dp→52dp, lề 12dp→28dp), phóng nhẹ icon và ẩn mượt nhãn; Mini Player tự trượt theo để giữ nguyên khoảng cách 8dp.
-          • Dễ đọc hơn trên nền kính trong: Thêm bóng chữ nhẹ sắc nét cho nhãn tab và tiêu đề/ca sĩ trên Mini Player; làm dịu quầng màu nội tại trong pill.
-          • Bao gồm toàn bộ bản vá v1.3.1: Trình cài đặt PackageInstaller.Session, lưu APK tại filesDir/updates, báo đúng lỗi cài đặt và hỗ trợ keystore cố định trên CI."
+          • Khi đang có nhạc và cuộn xuống (ColorOS 17 Live Capsule): Dock thu mượt sang trái thành nút tròn 52dp (tab hiện tại), Mini Player trượt xuống giữa thành viên thuốc gọn (ảnh bìa 36dp, tên/ca sĩ bóng chữ dễ đọc, nút Play/Pause kính tròn, thanh tiến trình 1.8dp, vuốt ngang chuyển bài, vuốt lên mở Full Player, vuốt xuống/chạm nút tròn mở lại Dock) và nút Tìm kiếm tròn 52dp tách ra bên phải (tự ẩn khi đang ở tab Tìm kiếm).
+          • Khi không bật nhạc và cuộn xuống: Dock tự thu gọn thành giọt nước chỉ icon (64dp→52dp, lề 12dp→28dp) mượt mà như bản v1.3.2.
+          • Chuyển đổi chế độ không giật: Nếu trạng thái phát nhạc đổi lúc đang thu gọn, thanh sẽ mở lại về 0 trước khi đổi chế độ Live Capsule ↔ giọt nước.
+          • Ký bằng keystore cố định — cập nhật đè mượt trực tiếp lên v1.3.2."
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \
             --title "$TITLE" \
             --notes "$NOTES"

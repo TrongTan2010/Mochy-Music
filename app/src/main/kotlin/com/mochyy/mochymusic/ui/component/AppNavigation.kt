@@ -26,7 +26,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
+import kotlin.math.roundToInt
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.dropShadow
@@ -184,7 +186,7 @@ internal val NavBarShape by squarable { RoundedCornerShape(50) }
 private const val UnlitIconAlpha = 0.50f
 
 /** Crisp dark halo behind labels so text stays legible over crystal-clear Liquid Glass. */
-private val ChromeTextLegibilityShadow = Shadow(
+internal val ChromeTextLegibilityShadow = Shadow(
     color = Color.Black.copy(alpha = 0.48f),
     offset = Offset(0f, 1.5f),
     blurRadius = 5f,
@@ -238,79 +240,152 @@ fun AppNavigationBar(
         { bar: Size -> pill.forGlass(bar, with(density) { NavRowPadding.toPx() }, tabCount, density) }
     }
     val scrollCollapse = LocalChromeScrollCollapse.current
+    val mergesMini = scrollCollapse?.mergesMini == true
+    val miniFrame = LocalMiniPillFrame.current
     val compactFold: () -> Float = remember(scrollCollapse) { { scrollCollapse?.fold?.value ?: 0f } }
     val scrollSqueeze: () -> Float = remember(scrollCollapse) { { scrollCollapse?.squeeze ?: 0f } }
+    val showLiveCapsuleRow by remember(mergesMini, scrollCollapse) {
+        derivedStateOf { mergesMini && compactFold() > 0.001f }
+    }
+    val showFullDockPill by remember(mergesMini, scrollCollapse) {
+        derivedStateOf { !mergesMini || compactFold() < 0.999f }
+    }
+    val liveGlassPill = remember(glassPill, mergesMini, scrollCollapse) {
+        { bar: Size -> if (mergesMini && compactFold() > 0.01f) null else glassPill(bar) }
+    }
     val expandedBarHeight = if (slimNav) 60.dp else NavBarHeight
+    val collapsedOrbSize = 52.dp
+    val barSidePadding = 12.dp
+    val fullBarWidth = remember { IntArray(1) }
+    val rowPaddingPx = with(density) { NavRowPadding.toPx() }
+    val miniOrigin = with(density) {
+        ColorOs17MiniOrigin(
+            left = (miniFrame.start - barSidePadding).toPx(),
+            right = (miniFrame.end - barSidePadding).toPx(),
+            top = -(8.dp + miniFrame.height).toPx(),
+            height = miniFrame.height.toPx(),
+        )
+    }
 
     Box(modifier = modifier) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Horizontal))
-                .padding(vertical = 8.dp)
+                .padding(horizontal = barSidePadding, vertical = 8.dp)
                 .height(expandedBarHeight)
                 .align(Alignment.TopCenter),
             contentAlignment = Alignment.BottomCenter,
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .layout { measurable, constraints ->
-                        val fold = compactFold().coerceIn(0f, 1.2f)
-                        val sidePx = lerp(12.dp, 28.dp, fold).roundToPx().coerceAtLeast(0)
-                        val barH = lerp(expandedBarHeight, 52.dp, fold).roundToPx().coerceAtLeast(44.dp.roundToPx())
-                        val maxW = (constraints.maxWidth - sidePx * 2).coerceAtLeast(0)
-                        val placeable = measurable.measure(Constraints.fixed(maxW, barH))
-                        val slotH = constraints.maxHeight.coerceAtLeast(barH)
-                        layout(constraints.maxWidth, slotH) {
-                            placeable.place(sidePx, slotH - barH)
+            if (showFullDockPill) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .layout { measurable, constraints ->
+                            if (mergesMini) {
+                                val c = compactFold().coerceIn(0f, 1f)
+                                if (constraints.hasBoundedWidth && c <= 0.001f) {
+                                    fullBarWidth[0] = constraints.maxWidth
+                                }
+                                val e = c * c * (3f - 2f * c)
+                                val orbPx = collapsedOrbSize.toPx()
+                                val w = (constraints.maxWidth + (orbPx - constraints.maxWidth) * e).roundToInt().coerceAtLeast(1)
+                                val h = (constraints.maxHeight + (orbPx - constraints.maxHeight) * e).roundToInt().coerceAtLeast(1)
+                                val placeable = measurable.measure(Constraints.fixed(w, h))
+                                val slotH = constraints.maxHeight.coerceAtLeast(h)
+                                layout(constraints.maxWidth, slotH) {
+                                    placeable.place(0, ((slotH - h) / 2f).roundToInt())
+                                }
+                            } else {
+                                val fold = compactFold().coerceIn(0f, 1.2f)
+                                val sideInsetPx = lerp(0.dp, 16.dp, fold).roundToPx().coerceAtLeast(0)
+                                val barH = lerp(expandedBarHeight, collapsedOrbSize, fold).roundToPx().coerceAtLeast(44.dp.roundToPx())
+                                val maxW = (constraints.maxWidth - sideInsetPx * 2).coerceAtLeast(0)
+                                val placeable = measurable.measure(Constraints.fixed(maxW, barH))
+                                val slotH = constraints.maxHeight.coerceAtLeast(barH)
+                                layout(constraints.maxWidth, slotH) {
+                                    placeable.place(sideInsetPx, slotH - barH)
+                                }
+                            }
+                        }
+                        .graphicsLayer {
+                            val squeeze = scrollSqueeze() * (1f - compactFold().coerceIn(0f, 1f))
+                            val s = 1f - ChromeSqueezeAmount * squeeze
+                            scaleX = s
+                            scaleY = s
+                        }
+                        .press3D(maxTilt = 3.5f, pressedScale = 0.95f)
+                        .then(if (moduleGlass?.shadow == false) Modifier else Modifier.dropShadow(NavBarShape, ChromeShadow))
+                        .clip(NavBarShape)
+                        .drawWithContent {
+                            drawContent()
+                            if (moduleGlass?.outline != false) drawChromeOutline(Offset.Zero, size, cornerRadius = size.height / 2f)
+                        }
+                ) {
+                    FrostedChromeGlass(
+                        state = glassState,
+                        pureBlack = pureBlack,
+                        accentWash = accentWash,
+                        modifier = Modifier.fillMaxSize(),
+                        pill = liveGlassPill,
+                        obscured = obscured,
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .then(
+                                if (mergesMini) {
+                                    Modifier.keepBuiltInTabsCentered(
+                                        fold = compactFold,
+                                        fullWidth = fullBarWidth,
+                                        litIndex = selectedIndex,
+                                        tabCount = tabCount,
+                                        rowPaddingPx = rowPaddingPx,
+                                    )
+                                } else Modifier
+                            )
+                            .fillMaxSize()
+                            .padding(horizontal = NavRowPadding)
+                            .navHighlight(pill, tabCount) { moduleGlass?.drawsPill != true && !(mergesMini && compactFold() > 0.01f) }
+                            .navPillDrag(pill, tabCount, selectedIndex) { index ->
+                                navigationItems.getOrNull(index)?.let { onItemClick(it, index == selectedIndex) }
+                            },
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        navigationItems.forEachIndexed { index, screen ->
+                            // lit is the tab this page belongs to, what a tap on it does is the caller's call
+                            NavTab(
+                                screen = screen,
+                                isSelected = screen.route == selectedTabRoute,
+                                onItemClick = onItemClick,
+                                onDoubleTap = onSearchDoubleTap.takeIf { screen == Screens.Search },
+                                hoverWeight = { pill.hoverOver(index) },
+                                compactFold = compactFold,
+                                unselectedFade = { if (mergesMini) (1f - compactFold() * 2.2f).coerceIn(0f, 1f) else 1f },
+                            )
                         }
                     }
-                    .graphicsLayer {
-                        val squeeze = scrollSqueeze() * (1f - compactFold().coerceIn(0f, 1f))
-                        val s = 1f - ChromeSqueezeAmount * squeeze
-                        scaleX = s
-                        scaleY = s
-                    }
-                    .press3D(maxTilt = 3.5f, pressedScale = 0.95f)
-                    .then(if (moduleGlass?.shadow == false) Modifier else Modifier.dropShadow(NavBarShape, ChromeShadow))
-                    .clip(NavBarShape)
-                    .drawWithContent {
-                        drawContent()
-                        if (moduleGlass?.outline != false) drawChromeOutline(Offset.Zero, size, cornerRadius = size.height / 2f)
-                    }
-            ) {
-                FrostedChromeGlass(
-                    state = glassState,
-                    pureBlack = pureBlack,
-                    accentWash = accentWash,
-                    modifier = Modifier.fillMaxSize(),
-                    pill = glassPill,
-                    obscured = obscured,
-                )
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = NavRowPadding)
-                        .navHighlight(pill, tabCount) { moduleGlass?.drawsPill != true }
-                        .navPillDrag(pill, tabCount, selectedIndex) { index ->
-                            navigationItems.getOrNull(index)?.let { onItemClick(it, index == selectedIndex) }
-                        },
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    navigationItems.forEachIndexed { index, screen ->
-                        // lit is the tab this page belongs to, what a tap on it does is the caller's call
-                        NavTab(
-                            screen = screen,
-                            isSelected = screen.route == selectedTabRoute,
-                            onItemClick = onItemClick,
-                            onDoubleTap = onSearchDoubleTap.takeIf { screen == Screens.Search },
-                            hoverWeight = { pill.hoverOver(index) },
-                            compactFold = compactFold,
-                        )
-                    }
                 }
+            }
+
+            if (showLiveCapsuleRow) {
+                ColorOs17CollapsedLiveRow(
+                    fold = compactFold,
+                    rowHeight = expandedBarHeight,
+                    orbSize = collapsedOrbSize,
+                    gap = 10.dp,
+                    miniOrigin = miniOrigin,
+                    activeScreen = navigationItems.getOrNull(selectedIndex) ?: navigationItems.firstOrNull(),
+                    rightOrbScreen = navigationItems.firstOrNull { it == Screens.Search }?.takeIf { selectedTabRoute != Screens.Search.route },
+                    glassState = glassState,
+                    accentWash = accentWash,
+                    pureBlack = pureBlack,
+                    obscured = obscured,
+                    onExpand = { scrollCollapse?.expand() },
+                    onRightOrbTap = { screen -> onItemClick(screen, false) },
+                    onSearchDoubleTap = onSearchDoubleTap,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
     }
@@ -345,6 +420,7 @@ internal fun RowScope.NavTab(
     onDoubleTap: (() -> Unit)?,
     hoverWeight: () -> Float = { 0f },
     compactFold: () -> Float = { 0f },
+    unselectedFade: () -> Float = { 1f },
 ) {
     val viewConfiguration = LocalViewConfiguration.current
     val haptics = LocalMochyHaptics.current
@@ -366,6 +442,10 @@ internal fun RowScope.NavTab(
         modifier = Modifier
             .weight(1f)
             .fillMaxHeight()
+            .graphicsLayer {
+                alpha = if (isSelected) 1f else unselectedFade()
+                compositingStrategy = CompositingStrategy.ModulateAlpha
+            }
             .pressBounce(interactionSource, pressedScale = 0.92f)
             .clickable(
                 interactionSource = interactionSource,
