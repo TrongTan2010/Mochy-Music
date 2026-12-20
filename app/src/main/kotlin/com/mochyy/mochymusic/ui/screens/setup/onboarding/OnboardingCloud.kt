@@ -54,7 +54,10 @@ internal fun rememberOnboardingCloud(onRestored: () -> Unit): OnboardingCloud {
     // the cloud picked here and sent to the browser, so its account showing up opens its backups
     var wanted by remember { mutableStateOf<CloudKind?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
-    val driveAvailable = GoogleDriveSignIn.available(context)
+    val googleDriveCustom by cloud.googleDriveCustomCredentials.collectAsState()
+    val driveOAuthConfigured = (googleDriveCustom?.isConfigured == true) || cloud.hasBuildConfigGoogleDrive
+    val playServicesDriveAvailable = GoogleDriveSignIn.available(context)
+    val driveAvailable = playServicesDriveAvailable || driveOAuthConfigured
 
     fun openRestore() {
         cloud.loadBackups()
@@ -102,7 +105,7 @@ internal fun rememberOnboardingCloud(onRestored: () -> Unit): OnboardingCloud {
 
     fun pick(kind: CloudKind) {
         problem = null
-        if (kind == CloudKind.GoogleDrive && driveAvailable) {
+        if (kind == CloudKind.GoogleDrive && !driveOAuthConfigured && playServicesDriveAvailable) {
             wanted = null
             signInToDrive()
             return

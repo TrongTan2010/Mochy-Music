@@ -34,8 +34,8 @@ extensions.configure<ApplicationExtension> {
         applicationId = "com.mochy.mochymusic"
         minSdk = 24
         targetSdk = 37
-        versionCode = 10100
-        versionName = "1.1.0"
+        versionCode = 10200
+        versionName = "1.2.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
@@ -131,11 +131,17 @@ extensions.configure<ApplicationExtension> {
         manifestPlaceholders["discordRedirectScheme"] =
             if (discordClientId.isNotBlank()) "discord-$discordClientId" else "mochy-discord-unset"
 
-        // the dropbox and microsoft apps cloud backups sign in through (setup in docs/notes/backup.md), a blank one shows "not set up"
+        // the dropbox, microsoft and google apps cloud backups sign in through (setup in docs/notes/backup.md), a blank one shows "not set up"
         val dropboxAppKey = localProperties.getProperty("DROPBOX_APP_KEY") ?: System.getenv("DROPBOX_APP_KEY") ?: ""
         val oneDriveClientId = localProperties.getProperty("ONEDRIVE_CLIENT_ID") ?: System.getenv("ONEDRIVE_CLIENT_ID") ?: ""
+        val googleDriveClientId = (localProperties.getProperty("GOOGLE_DRIVE_CLIENT_ID")
+            ?: System.getenv("GOOGLE_DRIVE_CLIENT_ID") ?: "").trim().replace("\"", "\\\"")
+        val googleDriveClientSecret = (localProperties.getProperty("GOOGLE_DRIVE_CLIENT_SECRET")
+            ?: System.getenv("GOOGLE_DRIVE_CLIENT_SECRET") ?: "").trim().replace("\"", "\\\"")
         buildConfigField("String", "DROPBOX_APP_KEY", "\"$dropboxAppKey\"")
         buildConfigField("String", "ONEDRIVE_CLIENT_ID", "\"$oneDriveClientId\"")
+        buildConfigField("String", "GOOGLE_DRIVE_CLIENT_ID", "\"$googleDriveClientId\"")
+        buildConfigField("String", "GOOGLE_DRIVE_CLIENT_SECRET", "\"$googleDriveClientSecret\"")
 
 //add nightly build label support
         val isNightly = project.hasProperty("nightly") && project.property("nightly") == "true"

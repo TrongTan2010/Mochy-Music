@@ -51,6 +51,7 @@ enum class BackupOutcome { Done, Skipped, Retry, Stopped }
 class CloudBackupManager @Inject constructor(
     @ApplicationContext private val context: Context,
     private val accounts: CloudAccountStore,
+    private val googleDriveConfig: GoogleDriveOAuthConfig,
     private val exporter: TransferExporter,
     private val importer: TransferImporter,
 ) {
@@ -256,7 +257,11 @@ class CloudBackupManager @Inject constructor(
         CloudKind.Dropbox -> DropboxCloud(OAuthSession(OAuthApp.Dropbox, accounts))
         CloudKind.OneDrive -> OneDriveCloud(OAuthSession(OAuthApp.OneDrive, accounts))
         CloudKind.WebDav -> WebDavCloud(account)
-        CloudKind.GoogleDrive -> GoogleDriveCloud(context, account.name)
+        CloudKind.GoogleDrive -> if (account.refreshToken.isNotBlank() || account.accessToken.isNotBlank()) {
+            GoogleDriveCloud(OAuthSession(OAuthApp.GoogleDrive, accounts) { googleDriveConfig.awaitEffectiveCredentials() })
+        } else {
+            GoogleDriveCloud.fromPlayServices(context, account.name)
+        }
     }
 
     suspend fun connectGoogleDrive(email: String) {
@@ -266,10 +271,12 @@ class CloudBackupManager @Inject constructor(
         accounts.save(CloudAccount(kind = CloudKind.GoogleDrive, name = email))
     }
 
-    // a browser login being replaced is told to forget its token, so it doesn't linger on dropbox's side
+    // a browser login being replaced is told to forget its token, so it doesn't linger on the provider's side
     private suspend fun forgetOldLogin() {
         val old = accounts.current() ?: return
-        OAuthApp.of(old.kind)?.revoke(old.accessToken)
+        val app = OAuthApp.of(old.kind) ?: return
+        val token = if (app == OAuthApp.GoogleDrive) old.refreshToken.ifEmpty { old.accessToken } else old.accessToken
+        app.revoke(token)
     }
 
     private fun workDir(): File = File(context.cacheDir, "cloud_backup").apply { mkdirs() }

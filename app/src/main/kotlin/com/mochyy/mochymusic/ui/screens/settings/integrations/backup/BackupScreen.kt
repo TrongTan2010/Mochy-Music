@@ -51,7 +51,7 @@ import kotlinx.coroutines.launch
 const val BackupRoute = "integrations_settings/backup"
 
 // onedrive stays off the page until its microsoft app is registered, the code behind it is ready
-private val ShownClouds = listOf(CloudKind.Dropbox, CloudKind.WebDav)
+private val ShownClouds = listOf(CloudKind.GoogleDrive, CloudKind.Dropbox, CloudKind.WebDav)
 
 @Composable
 fun BackupScreen(
@@ -64,7 +64,10 @@ fun BackupScreen(
     val account by viewModel.account.collectAsState()
     val login by viewModel.login.collectAsState()
     val step by viewModel.step.collectAsState()
+    val googleDriveCustom by viewModel.googleDriveCustomCredentials.collectAsState()
+    val hasPendingDriveLogin by viewModel.hasPendingGoogleDriveLogin.collectAsState()
     val driveAvailable = GoogleDriveSignIn.available(context)
+    val driveOAuthConfigured = (googleDriveCustom?.isConfigured == true) || viewModel.hasBuildConfigGoogleDrive
     val signInToDrive = rememberGoogleDriveLogin(
         onAuthorized = viewModel::connectGoogleDrive,
         onProblem = { problem ->
@@ -99,6 +102,36 @@ fun BackupScreen(
         }
     }
 
+    fun launchBrowserLogin(kind: CloudKind) {
+        scope.launch {
+            val uri = viewModel.loginUri(kind)
+            try {
+                context.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            } catch (e: ActivityNotFoundException) {
+                viewModel.cancelWaiting()
+                Toast.makeText(context, context.getString(R.string.backup_no_browser), Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    fun openGoogleDriveConfig() {
+        var sheet: PopupSheetHandle? = null
+        sheet = overlay.showWithHandle {
+            GoogleDriveConfigContent(
+                viewModel = viewModel,
+                customCredentials = googleDriveCustom,
+                hasPendingLogin = hasPendingDriveLogin,
+                onSavedAndStartSignIn = {
+                    sheet?.dismiss()
+                    launchBrowserLogin(CloudKind.GoogleDrive)
+                },
+                onRedirectSubmitted = {
+                    sheet?.dismiss()
+                },
+            )
+        }
+    }
+
     fun openWebDav() {
         var sheet: PopupSheetHandle? = null
         sheet = overlay.showWithHandle {
@@ -115,22 +148,18 @@ fun BackupScreen(
 
     fun signIn(kind: CloudKind) {
         if (kind == CloudKind.GoogleDrive) {
-            signInToDrive()
+            when {
+                driveOAuthConfigured -> launchBrowserLogin(CloudKind.GoogleDrive)
+                driveAvailable -> signInToDrive()
+                else -> openGoogleDriveConfig()
+            }
             return
         }
         if (kind == CloudKind.WebDav) {
             openWebDav()
             return
         }
-        scope.launch {
-            val uri = viewModel.loginUri(kind)
-            try {
-                context.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            } catch (e: ActivityNotFoundException) {
-                viewModel.cancelWaiting()
-                Toast.makeText(context, context.getString(R.string.backup_no_browser), Toast.LENGTH_LONG).show()
-            }
-        }
+        launchBrowserLogin(kind)
     }
 
     fun openRestore() {
@@ -147,11 +176,16 @@ fun BackupScreen(
         CloudGroup(
             account = account,
             login = login,
-            showDrive = driveAvailable || account?.kind == CloudKind.GoogleDrive,
+            driveOAuthConfigured = driveOAuthConfigured,
+            driveAvailable = driveAvailable,
+            usingCustomDriveCredentials = googleDriveCustom?.isConfigured == true,
+            hasBuildConfigDriveCredentials = viewModel.hasBuildConfigGoogleDrive,
+            hasPendingDriveLogin = hasPendingDriveLogin,
             isConfigured = { kind ->
-                if (kind == CloudKind.GoogleDrive) driveAvailable else viewModel.isConfigured(kind)
+                if (kind == CloudKind.GoogleDrive) true else viewModel.isConfigured(kind)
             },
             onSignIn = ::signIn,
+            onConfigureDrive = ::openGoogleDriveConfig,
             onDisconnect = viewModel::disconnect,
         )
         Spacer(Modifier.height(16.dp))
@@ -174,13 +208,17 @@ fun BackupScreen(
 private fun CloudGroup(
     account: CloudAccount?,
     login: CloudLogin,
-    showDrive: Boolean,
+    driveOAuthConfigured: Boolean,
+    driveAvailable: Boolean,
+    usingCustomDriveCredentials: Boolean,
+    hasBuildConfigDriveCredentials: Boolean,
+    hasPendingDriveLogin: Boolean,
     isConfigured: (CloudKind) -> Boolean,
     onSignIn: (CloudKind) -> Unit,
+    onConfigureDrive: () -> Unit,
     onDisconnect: () -> Unit,
 ) {
-    val providers = if (showDrive) ShownClouds + CloudKind.GoogleDrive else ShownClouds
-    val clouds = providers.map { kind ->
+    val clouds = ShownClouds.map { kind ->
         val connected = account?.kind == kind
         val configured = isConfigured(kind)
         SettingsItem(
@@ -192,6 +230,7 @@ private fun CloudGroup(
                 login is CloudLogin.Finishing && login.kind == kind -> stringResource(R.string.backup_finishing_sign_in)
                 connected && kind == CloudKind.WebDav -> stringResource(R.string.backup_webdav_connected, account?.name.orEmpty())
                 connected -> stringResource(R.string.backup_signed_in_as, account?.name.orEmpty())
+                kind == CloudKind.GoogleDrive && !driveOAuthConfigured && !driveAvailable -> stringResource(R.string.gdrive_tap_to_configure)
                 !configured -> stringResource(R.string.backup_not_set_up)
                 else -> null
             },
@@ -207,6 +246,19 @@ private fun CloudGroup(
             },
         )
     }
+    val configureDrive = SettingsItem(
+        title = { Text(stringResource(R.string.gdrive_oauth_settings)) },
+        highlightKey = stringResource(R.string.gdrive_oauth_settings),
+        descriptionText = when {
+            hasPendingDriveLogin -> stringResource(R.string.gdrive_pending_paste_hint)
+            usingCustomDriveCredentials -> stringResource(R.string.gdrive_using_custom)
+            hasBuildConfigDriveCredentials -> stringResource(R.string.gdrive_using_builtin)
+            else -> stringResource(R.string.gdrive_not_configured_hint)
+        },
+        icon = painterResource(R.drawable.key),
+        iconShape = CircleShape,
+        onClick = onConfigureDrive,
+    )
     val disconnect = account?.let {
         SettingsItem(
             title = { Text(stringResource(R.string.backup_disconnect)) },
@@ -218,7 +270,7 @@ private fun CloudGroup(
     SettingsGroup(
         title = stringResource(R.string.backup_group_where),
         style = SettingsGroupStyle.Grouped,
-        items = clouds + listOfNotNull(disconnect),
+        items = clouds + configureDrive + listOfNotNull(disconnect),
     )
     // dropbox's app is still in development mode, so new sign-ins can stop; someone already connected keeps working
     if (account?.kind != CloudKind.Dropbox && isConfigured(CloudKind.Dropbox)) {

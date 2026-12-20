@@ -15,6 +15,7 @@ import com.mochyy.mochymusic.backup.CloudKind
 import com.mochyy.mochymusic.backup.CloudLogin
 import com.mochyy.mochymusic.backup.CloudProblem
 import com.mochyy.mochymusic.backup.CloudSignIn
+import com.mochyy.mochymusic.backup.OAuthCredentials
 import com.mochyy.mochymusic.constants.CloudBackupAutoKey
 import com.mochyy.mochymusic.constants.CloudBackupEveryMinutesKey
 import com.mochyy.mochymusic.importer.transfer.TransferRestore
@@ -51,6 +52,9 @@ class CloudBackupViewModel @Inject constructor(
     val account: StateFlow<CloudAccount?> = manager.account
     val step: StateFlow<CloudBackupStep> = manager.step
     val login: StateFlow<CloudLogin> = signIn.login
+    val googleDriveCustomCredentials: StateFlow<OAuthCredentials?> = signIn.googleDriveCustomCredentials
+    val hasBuildConfigGoogleDrive: Boolean get() = signIn.hasBuildConfigGoogleDrive
+    val hasPendingGoogleDriveLogin: StateFlow<Boolean> = signIn.hasPendingGoogleDriveLogin
 
     private val _backups = MutableStateFlow<CloudBackupList>(CloudBackupList.Loading)
     val backups: StateFlow<CloudBackupList> = _backups.asStateFlow()
@@ -75,6 +79,15 @@ class CloudBackupViewModel @Inject constructor(
     suspend fun loginUri(kind: CloudKind): Uri = signIn.loginUri(kind)
 
     suspend fun connectGoogleDrive(email: String) = manager.connectGoogleDrive(email)
+
+    suspend fun saveGoogleDriveCredentials(clientId: String, clientSecret: String): Boolean =
+        signIn.saveGoogleDriveCredentials(clientId, clientSecret)
+
+    fun clearGoogleDriveCredentials() {
+        viewModelScope.launch { signIn.clearGoogleDriveCredentials() }
+    }
+
+    fun submitGoogleDriveRedirect(rawUrl: String): Boolean = signIn.handleRedirectUrl(rawUrl)
 
     fun cancelWaiting() = signIn.cancelWaiting()
 

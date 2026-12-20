@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- integrations: the backup row and its page -->
+    <string name="integration_backup_name">Sao lưu</string>
+    <string name="integration_backup_desc">Giữ an toàn thư viện và thống kê của bạn trên đám mây riêng</string>
+    <string name="backup_page_subtitle">Danh sách phát, lượt thích, thống kê nghe nhạc, tóm tắt, hồ sơ và cài đặt được lưu trên đám mây của bạn. Nhạc tải xuống không đi kèm để bản sao lưu luôn gọn nhẹ.</string>
+
+    <!-- where backups go -->
+    <string name="backup_group_where">Sao lưu đến</string>
+    <string name="backup_not_set_up">Chưa được cấu hình trong bản dựng này</string>
+    <string name="backup_signed_in_as">Đã đăng nhập bằng %1$s</string>
+    <string name="backup_webdav_connected">Đang sao lưu đến %1$s</string>
+    <string name="backup_waiting_browser">Hoàn tất đăng nhập trong trình duyệt</string>
+    <string name="backup_finishing_sign_in">Đang đăng nhập…</string>
+    <string name="backup_no_browser">Điện thoại này không có trình duyệt để đăng nhập.</string>
+    <string name="backup_dropbox_notice">Sao lưu Dropbox vẫn đang thử nghiệm. Chỉ 500 người đầu tiên kết nối được và Dropbox có thể khóa đăng nhập mới sớm hơn cho đến khi duyệt Mochy. Nếu gặp lỗi, bạn có thể dùng Google Drive hoặc WebDAV không giới hạn.</string>
+    <string name="backup_disconnect">Ngắt kết nối</string>
+    <string name="backup_connected_toast">Đã kết nối. Bản sao lưu sẽ được gửi đến %1$s.</string>
+
+    <!-- backing up and restoring -->
+    <string name="backup_group_backups">Bản sao lưu</string>
+    <string name="backup_now">Sao lưu ngay</string>
+    <string name="backup_last">Lần sao lưu gần nhất %1$s · %2$s</string>
+    <string name="backup_never">Chưa có bản sao lưu nào</string>
+    <string name="backup_connect_first">Hãy kết nối một đám mây ở trên trước</string>
+    <string name="backup_packing">Đang đóng gói… %1$d%%</string>
+    <string name="backup_uploading">Đang tải lên… %1$d%%</string>
+    <string name="backup_downloading">Đang tải xuống… %1$d%%</string>
+    <string name="backup_unpacking">Đang giải nén… %1$d%%</string>
+    <string name="backup_restored">Đã khôi phục. Mochy đang khởi động lại…</string>
+    <string name="backup_done_toast">Đã sao lưu đến %1$s</string>
+    <string name="backup_last_failed">Lần sao lưu tự động gần nhất không thành công. %1$s</string>
+    <string name="backup_restore_title">Khôi phục bản sao lưu</string>
+
+    <!-- the schedule -->
+    <string name="backup_auto_title">Tự động sao lưu</string>
+    <string name="backup_auto_desc">Chạy nền mỗi khi có mạng và bỏ qua nếu không có gì thay đổi</string>
+    <string name="backup_every">Tần suất</string>
+    <string name="backup_keep">Giữ lại trên đám mây</string>
+    <string name="backup_keep_note">Sau mỗi lần sao lưu, các bản cũ nhất của điện thoại này sẽ bị xóa để chỉ giữ lại số lượng đã chọn. Bản sao lưu của thiết bị khác sẽ được giữ nguyên.</string>
+    <plurals name="backup_every_minutes">
+        <item quantity="other">Mỗi %d phút</item>
+    </plurals>
+    <plurals name="backup_every_hours">
+        <item quantity="other">Mỗi %d giờ</item>
+    </plurals>
+    <plurals name="backup_every_days">
+        <item quantity="other">Mỗi %d ngày</item>
+    </plurals>
+    <plurals name="backup_every_weeks">
+        <item quantity="other">Mỗi %d tuần</item>
+    </plurals>
+    <plurals name="backup_keep_count">
+        <item quantity="other">%d bản sao lưu</item>
+    </plurals>
+
+    <!-- the restore sheet -->
+    <string name="backup_restore_body">Chọn một bản. Thư viện, thống kê và cài đặt sẽ được thay bằng bản đó, sau đó Mochy sẽ khởi động lại. Nhạc đã tải vẫn giữ nguyên.</string>
+    <string name="backup_restore_loading">Đang tìm trên đám mây…</string>
+    <string name="backup_restore_empty">Chưa có bản sao lưu nào ở đó.</string>
+    <string name="backup_restore_item">%1$s · %2$s</string>
+    <string name="backup_restore_this">Khôi phục và khởi động lại</string>
+    <string name="backup_try_again">Thử lại</string>
+
+    <!-- the webdav sheet -->
+    <string name="webdav_title">Kết nối máy chủ WebDAV</string>
+    <string name="webdav_body">Bản sao lưu được lưu trong thư mục Mochy Backups tại địa chỉ này. Mật khẩu chỉ nằm trên máy bạn và không bao giờ đi vào bản sao lưu.</string>
+    <string name="webdav_address">Địa chỉ máy chủ</string>
+    <string name="webdav_address_hint">https://cloud.example.com/remote.php/dav/files/ban/</string>
+    <string name="webdav_username_hint">Tên đăng nhập của bạn</string>
+    <string name="webdav_password_hint">Mật khẩu hoặc mật khẩu ứng dụng</string>
+    <string name="webdav_connect">Kết nối</string>
+    <string name="webdav_connecting">Đang kiểm tra…</string>
+
+    <!-- google drive oauth setup -->
+    <string name="gdrive_tap_to_configure">Chạm để cấu hình Google OAuth Client ID</string>
+    <string name="gdrive_oauth_settings">Cấu hình Google Drive OAuth</string>
+    <string name="gdrive_using_custom">Đang dùng Google OAuth Client ID tùy chỉnh</string>
+    <string name="gdrive_using_builtin">Đang dùng thông tin Google OAuth tích hợp sẵn</string>
+    <string name="gdrive_not_configured_hint">Nhập OAuth Client ID và Secret loại Desktop app</string>
+    <string name="gdrive_pending_paste_hint">Đang chờ URL chuyển hướng — chạm để dán thủ công nếu trình duyệt không tự quay lại</string>
+    <string name="gdrive_config_title">Cấu hình Google Drive OAuth</string>
+    <string name="gdrive_config_body">Nhập OAuth Client ID và Client Secret loại Desktop app đã bật Google Drive API. Thông tin được mã hóa ngay trên máy và không bao giờ đi vào bản sao lưu.</string>
+    <string name="gdrive_client_id">Client ID</string>
+    <string name="gdrive_client_id_hint">1234567890-xxxx.apps.googleusercontent.com</string>
+    <string name="gdrive_client_secret">Client Secret</string>
+    <string name="gdrive_client_secret_hint">GOCSPX-…</string>
+    <string name="gdrive_save_and_sign_in">Lưu &amp; đăng nhập</string>
+    <string name="gdrive_clear_custom">Xóa thông tin tùy chỉnh</string>
+    <string name="gdrive_invalid_client_id">Hãy nhập Google OAuth Client ID hợp lệ kết thúc bằng .apps.googleusercontent.com.</string>
+    <string name="gdrive_paste_redirect_title">Trình duyệt không tự quay lại? Dán URL chuyển hướng</string>
+    <string name="gdrive_paste_redirect_hint">http://127.0.0.1:…/oauth2redirect?state=…&amp;code=…</string>
+    <string name="gdrive_finish_redirect">Hoàn tất đăng nhập</string>
+    <string name="gdrive_invalid_redirect_url">URL này không giống URL chuyển hướng Google OAuth hợp lệ.</string>
+
+    <!-- what went wrong -->
+    <string name="cloud_problem_offline">Không thể kết nối đám mây. Hãy kiểm tra mạng và thử lại.</string>
+    <string name="cloud_problem_signed_out">Mochy không còn đăng nhập nữa. Hãy đăng nhập lại để tiếp tục sao lưu.</string>
+    <string name="cloud_problem_wrong_login">Máy chủ từ chối tên đăng nhập hoặc mật khẩu đó.</string>
+    <string name="cloud_problem_bad_address">Địa chỉ đó không giống địa chỉ máy chủ hợp lệ.</string>
+    <string name="cloud_problem_not_found">Không tìm thấy thư mục đó trên máy chủ. Hãy kiểm tra lại địa chỉ.</string>
+    <string name="cloud_problem_not_webdav">Địa chỉ đó không phản hồi như máy chủ WebDAV. Hãy kiểm tra và thử lại.</string>
+    <string name="cloud_problem_full">Đám mây của bạn đã đầy. Hãy giải phóng dung lượng rồi thử lại.</string>
+    <string name="cloud_problem_no_room">Không thể đóng gói bản sao lưu. Hãy kiểm tra dung lượng trống trên máy và thử lại.</string>
+    <string name="cloud_problem_busy">Đám mây đang bận. Hãy thử lại sau ít phút.</string>
+    <string name="cloud_problem_denied">Bạn đã từ chối ở trang đăng nhập nên chưa kết nối được.</string>
+    <string name="cloud_problem_expired">Liên kết đăng nhập đã hết hạn. Hãy thử đăng nhập lại.</string>
+</resources>

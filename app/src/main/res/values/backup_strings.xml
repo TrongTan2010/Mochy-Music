@@ -77,6 +77,27 @@
     <string name="webdav_connect">Connect</string>
     <string name="webdav_connecting">Checking…</string>
 
+    <!-- google drive oauth setup -->
+    <string name="gdrive_tap_to_configure">Tap to configure Google OAuth Client ID</string>
+    <string name="gdrive_oauth_settings">Google Drive OAuth settings</string>
+    <string name="gdrive_using_custom">Using your custom Google OAuth Client ID</string>
+    <string name="gdrive_using_builtin">Using built-in Google OAuth credentials</string>
+    <string name="gdrive_not_configured_hint">Add a Desktop app OAuth Client ID and Secret</string>
+    <string name="gdrive_pending_paste_hint">Waiting for redirect URL — tap to paste manually if the browser didn\'t return</string>
+    <string name="gdrive_config_title">Configure Google Drive OAuth</string>
+    <string name="gdrive_config_body">Enter a Google Cloud Desktop app OAuth Client ID and Client Secret with Google Drive API enabled. Credentials stay encrypted on this phone and never go into a backup.</string>
+    <string name="gdrive_client_id">Client ID</string>
+    <string name="gdrive_client_id_hint">1234567890-xxxx.apps.googleusercontent.com</string>
+    <string name="gdrive_client_secret">Client Secret</string>
+    <string name="gdrive_client_secret_hint">GOCSPX-…</string>
+    <string name="gdrive_save_and_sign_in">Save &amp; sign in</string>
+    <string name="gdrive_clear_custom">Clear custom credentials</string>
+    <string name="gdrive_invalid_client_id">Enter a valid Google OAuth Client ID ending in .apps.googleusercontent.com.</string>
+    <string name="gdrive_paste_redirect_title">Browser didn\'t return? Paste the redirect URL</string>
+    <string name="gdrive_paste_redirect_hint">http://127.0.0.1:…/oauth2redirect?state=…&amp;code=…</string>
+    <string name="gdrive_finish_redirect">Finish sign-in</string>
+    <string name="gdrive_invalid_redirect_url">That doesn\'t look like a valid Google OAuth redirect URL.</string>
+
     <!-- what went wrong -->
     <string name="cloud_problem_offline">Couldn\'t reach the cloud. Check your connection and try again.</string>
     <string name="cloud_problem_signed_out">Mochy isn\'t signed in there anymore. Sign in again to keep backing up.</string>

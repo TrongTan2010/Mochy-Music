@@ -8,7 +8,16 @@ import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
 
-internal class GoogleDriveCloud(private val context: Context, private val email: String) : BackupCloud {
+internal class GoogleDriveCloud internal constructor(
+    private val fetchToken: suspend () -> String,
+    private val renewToken: (suspend (rejectedToken: String) -> String)?,
+    private val driveFactory: (accessToken: () -> String) -> GoogleDriveBackup = { GoogleDriveBackup(it) },
+) : BackupCloud {
+    constructor(session: OAuthSession) : this(
+        fetchToken = session::accessToken,
+        renewToken = session::renewAfterUnauthorized,
+    )
+
     override suspend fun upload(file: File, name: String, onProgress: (Float) -> Unit) {
         withDrive { upload(file, name, onProgress) }
     }
@@ -27,11 +36,41 @@ internal class GoogleDriveCloud(private val context: Context, private val email:
 
     private fun CloudBackupFile.driveFile() = GoogleDriveBackupFile(id, name, bytes, modifiedAt)
 
-    private suspend fun <T> withDrive(action: GoogleDriveBackup.() -> T): T {
-        val token = GoogleDriveSignIn.token(context, email)
-        try {
-            return runInterruptible(Dispatchers.IO) { GoogleDriveBackup { token }.action() }
-        } catch (e: GoogleDriveBackupException) {
+    private suspend fun <T> withDrive(action: GoogleDriveBackup.() -> T): T =
+        executeWithDriveRetry(fetchToken, renewToken) { token ->
+            runInterruptible(Dispatchers.IO) { driveFactory { token }.action() }
+        }
+
+    companion object {
+        fun fromPlayServices(context: Context, email: String): GoogleDriveCloud =
+            GoogleDriveCloud(
+                fetchToken = { GoogleDriveSignIn.token(context, email) },
+                renewToken = null,
+            )
+
+        internal suspend fun <T> executeWithDriveRetry(
+            fetchToken: suspend () -> String,
+            renewToken: (suspend (rejectedToken: String) -> String)?,
+            run: suspend (token: String) -> T,
+        ): T {
+            val token = fetchToken()
+            return try {
+                run(token)
+            } catch (e: GoogleDriveBackupException) {
+                if (e.statusCode == 401 && renewToken != null) {
+                    val fresh = renewToken(token)
+                    try {
+                        run(fresh)
+                    } catch (retryError: GoogleDriveBackupException) {
+                        throw mapException(retryError)
+                    }
+                } else {
+                    throw mapException(e)
+                }
+            }
+        }
+
+        internal fun mapException(e: GoogleDriveBackupException): CloudException {
             val problem = when (e.statusCode) {
                 401 -> CloudProblem.SignedOut
                 403 -> when (e.reason) {
@@ -43,7 +82,7 @@ internal class GoogleDriveCloud(private val context: Context, private val email:
                 408, 429, in 500..599 -> CloudProblem.Busy
                 else -> CloudProblem.Denied
             }
-            throw CloudException(problem, e)
+            return CloudException(problem, e)
         }
     }
 }
