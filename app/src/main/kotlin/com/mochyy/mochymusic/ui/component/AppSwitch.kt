@@ -2,7 +2,7 @@
 
 package com.mochyy.mochymusic.ui.component
 
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -15,6 +15,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -31,7 +32,7 @@ private val TrackHeight = 32.dp
 private val ThumbSize = 24.dp
 private val ThumbInset = (TrackHeight - ThumbSize) / 2
 private val Grey = Color(0xFF8E8E93)
-private val SwitchSpec = tween<Float>(150)
+private val SwitchSpec = spring<Float>(dampingRatio = 0.72f, stiffness = 460f)
 
 @Composable
 fun AppSwitch(
@@ -51,14 +52,10 @@ fun AppSwitch(
     // one lazy float animation read only in draw and layer blocks, so mounting 30 switches spawns zero coroutines and toggling never recomposes
     val progress = animateFloatOnChange(if (checked) 1f else 0f, SwitchSpec)
 
-    val trackOff = if (line != null) line.copy(alpha = 0f) else Grey.copy(alpha = 0f)
-    val trackOn = if (line != null) line.copy(alpha = 0.18f * alpha) else Grey.copy(alpha = alpha)
-    val borderOff = if (line != null) line.copy(alpha = alpha) else Grey.copy(alpha = 0.45f * alpha)
-    val borderOn = when {
-        line != null -> line.copy(alpha = alpha)
-        !enabled -> Grey.copy(alpha = 0f)
-        else -> Grey.copy(alpha = 0.45f * alpha)
-    }
+    val trackOff = if (line != null) line.copy(alpha = 0f) else Color.White.copy(alpha = 0.12f * alpha)
+    val trackOn = if (line != null) line.copy(alpha = 0.18f * alpha) else Color(0xFF30D158).copy(alpha = 0.90f * alpha)
+    val borderOff = if (line != null) line.copy(alpha = alpha) else Color.White.copy(alpha = 0.22f * alpha)
+    val borderOn = if (line != null) line.copy(alpha = alpha) else Color.White.copy(alpha = 0.28f * alpha)
     val thumbOff = if (line != null) line.copy(alpha = 0.4f * alpha) else Grey.copy(alpha = alpha)
     val thumbOn = if (line != null) line.copy(alpha = alpha) else Color.White.copy(alpha = alpha)
 
@@ -87,13 +84,49 @@ fun AppSwitch(
                 }
                 val insetPx = ThumbInset.toPx()
                 val thumbPx = ThumbSize.toPx()
-                val thumbLeft = lerp(insetPx, size.width - thumbPx - insetPx, t)
-                val thumbColor = lerpColor(thumbOff, thumbOn, t)
-                drawCircle(
-                    color = thumbColor,
-                    radius = thumbPx / 2f,
-                    center = Offset(thumbLeft + thumbPx / 2f, size.height / 2f),
-                )
+                if (line != null) {
+                    val thumbLeft = lerp(insetPx, size.width - thumbPx - insetPx, t)
+                    val thumbColor = lerpColor(thumbOff, thumbOn, t)
+                    drawCircle(
+                        color = thumbColor,
+                        radius = thumbPx / 2f,
+                        center = Offset(thumbLeft + thumbPx / 2f, size.height / 2f),
+                    )
+                } else {
+                    val mid = (4f * t * (1f - t)).coerceIn(0f, 1f)
+                    val thumbW = thumbPx * (1f + 0.26f * mid)
+                    val centerX = lerp(insetPx + thumbPx / 2f, size.width - insetPx - thumbPx / 2f, t)
+                    val thumbLeft = centerX - thumbW / 2f
+                    val thumbCorner = CornerRadius(thumbPx / 2f)
+                    drawRoundRect(
+                        color = Color.Black.copy(alpha = 0.22f * alpha),
+                        topLeft = Offset(thumbLeft, insetPx + 1.dp.toPx()),
+                        size = Size(thumbW, thumbPx),
+                        cornerRadius = thumbCorner,
+                    )
+                    drawRoundRect(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = alpha),
+                                Color(0xFFE6E6EC).copy(alpha = alpha),
+                            ),
+                            startY = insetPx,
+                            endY = insetPx + thumbPx,
+                        ),
+                        topLeft = Offset(thumbLeft, insetPx),
+                        size = Size(thumbW, thumbPx),
+                        cornerRadius = thumbCorner,
+                    )
+                    val rimPx = 0.8.dp.toPx()
+                    val rimHalf = rimPx / 2f
+                    drawRoundRect(
+                        color = Color.White.copy(alpha = 0.65f * alpha),
+                        topLeft = Offset(thumbLeft + rimHalf, insetPx + rimHalf),
+                        size = Size(thumbW - rimPx, thumbPx - rimPx),
+                        cornerRadius = CornerRadius((thumbPx / 2f - rimHalf).coerceAtLeast(0f)),
+                        style = Stroke(rimPx),
+                    )
+                }
             }
             .toggleable(
                 value = checked,

@@ -997,6 +997,7 @@ private fun PlayerSheet(
                     onArtBoundsChanged = { rects.cover = it },
                     onVideoShowingChange = { videoShowing = it },
                     ambient = if (isFlagship || backgroundStyle == PlayerBackgroundStyle.AMBIENT) ambient else null,
+                    miniAmbient = ambient,
                     frostedCover = isFlagship,
                     isDismissedProvider = remember(state) { { state.isDismissed } },
                 )

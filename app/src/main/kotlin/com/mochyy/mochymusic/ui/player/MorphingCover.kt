@@ -5,6 +5,7 @@ package com.mochyy.mochymusic.ui.player
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -18,12 +19,17 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.graphics.asComposeRenderEffect
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.nativeCanvas
@@ -55,6 +61,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
@@ -102,9 +109,11 @@ import com.mochyy.mochymusic.ui.utils.pointerInputSharedWithSiblings
 import com.mochyy.mochymusic.ui.utils.resize
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import com.mochyy.mochymusic.ui.component.BlurEffectCache
 import com.mochyy.mochymusic.ui.component.DownscaledBlur
 import com.mochyy.mochymusic.ui.component.rememberCoverBlurAvailable
@@ -136,6 +145,7 @@ import com.mochyy.mochymusic.ui.player.flagship.AmbientColors
 import com.mochyy.mochymusic.ui.player.flagship.BlurredCoverPicture
 import com.mochyy.mochymusic.ui.player.flagship.CoverVeil
 import com.mochyy.mochymusic.ui.player.flagship.FollowPicture
+import com.mochyy.mochymusic.ui.player.flagship.ToneAccent
 import com.mochyy.mochymusic.ui.player.customize.coverArtBox
 import com.mochyy.mochymusic.ui.player.customize.coverArtBoxF
 import com.mochyy.mochymusic.ui.player.customize.usesBoxedStage
@@ -498,6 +508,8 @@ fun MorphingCover(
     onVideoShowingChange: (Boolean) -> Unit = {},
     // the new flagship's moving colours, fed from the picture, the video or the animated cover, and the backdrop when it's set to ambient
     ambient: AmbientColors? = null,
+    // album colours kept alive while collapsed for the ColorOS 17 mini player underglow & comet progress bar
+    miniAmbient: AmbientColors? = ambient,
     // the new flagship's cover frosts into the backdrop by itself, so nothing is mirrored under it
     frostedCover: Boolean = false,
     // a module player draws its own cover, and the mini player's flies into it once that cover was seen in an open player
@@ -549,8 +561,10 @@ fun MorphingCover(
     val mirrorsOff = ambientBackdrop && !frostedCover
     val feedsAmbient = ambient != null && !alternateStyle
     if (feedsAmbient && ambient != null) {
-        FollowPicture(ambient, trackInfo.thumbnailUrl, animateWhenVisible = { progressProvider() > 0.001f })
+        FollowPicture(ambient, trackInfo.thumbnailUrl, animateWhenVisible = { true })
         LaunchedEffect(isVideoActive) { if (!isVideoActive) ambient.endLive() }
+    } else if (miniAmbient != null) {
+        FollowPicture(miniAmbient, trackInfo.thumbnailUrl, animateWhenVisible = { true })
     }
     val currentOnVideoShowing by androidx.compose.runtime.rememberUpdatedState(onVideoShowingChange)
     LaunchedEffect(isVideoActive) { currentOnVideoShowing(isVideoActive) }
@@ -764,10 +778,19 @@ fun MorphingCover(
             pureBlack = pureBlack,
             glassBlur = glassBlur,
             isDismissedProvider = isDismissedProvider,
+            miniAmbient = miniAmbient ?: ambient,
         )
 
         // a look's own mini player draws in the pill in place of mochy's words and buttons; the cover stays mochy's, so it still grows into the player
         val moduleMini = com.mochyy.mochymusic.modules.skin.ActiveSkin.mini?.takeIf { !pillFrame.merged }
+        if (moduleMini == null) {
+            ColorOs17MiniProgressBar(
+                progressProvider = progressProvider,
+                trackMediaId = trackInfo.mediaId,
+                isPlaying = isPlaying,
+                miniAmbient = miniAmbient ?: ambient,
+            )
+        }
         if (moduleMini != null) {
             val miniTextStartDp = with(density) { endpointsPx.miniTextXPx().toDp() }
             com.mochyy.mochymusic.ui.player.styles.ModuleMiniPlayer(
@@ -849,7 +872,8 @@ fun MorphingCover(
                     coverStyle == PlayerCoverStyle.SQUARED -> SquaredCoverCornerRadius
                     else -> 0.dp
                 }
-                val base = lerp(ThumbnailCornerRadius, expandedRadius, coverGrowth(p, endpointsPx.growLate && !intoModule))
+                val collapsedCoverRadius = if (com.mochyy.mochymusic.ui.theme.LookShapes.square) 0.dp else 15.dp
+                val base = lerp(collapsedCoverRadius, expandedRadius, coverGrowth(p, endpointsPx.growLate && !intoModule))
                 val radiusPx = with(density) { lerp(base, LyricsHeaderCornerRadius, lp).toPx() }
                 val localW = (artW / uScale).coerceAtMost(side)
                 val localH = (artH / uScale).coerceAtMost(side)
@@ -1409,6 +1433,7 @@ fun MorphingCover(
                 val miniHaptics = LocalMochyHaptics.current
                 MiniPlayerButton(
                     progressProvider = progressProvider,
+                    luminousBackdrop = true,
                     onClick = {
                         miniHaptics.play(if (isPlaying && playbackState != Player.STATE_ENDED) HapticCue.PAUSE else HapticCue.PLAY)
                         playerConnection?.togglePlayPause()
@@ -1525,6 +1550,7 @@ private val MiniIconSwap = (fadeIn(tween(160)) + scaleIn(tween(220, easing = Fas
 private fun MiniPlayerButton(
     progressProvider: () -> Float,
     onClick: () -> Unit,
+    luminousBackdrop: Boolean = false,
     icon: @Composable () -> Unit,
 ) {
     val interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
@@ -1533,6 +1559,22 @@ private fun MiniPlayerButton(
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .then(
+                if (luminousBackdrop) {
+                    Modifier.drawBehind {
+                        val r = size.minDimension / 2f
+                        drawCircle(color = Color.White.copy(alpha = 0.14f), radius = r)
+                        val strokePx = 0.9.dp.toPx()
+                        drawCircle(
+                            color = Color.White.copy(alpha = 0.28f),
+                            radius = (r - strokePx / 2f).coerceAtLeast(0f),
+                            style = Stroke(strokePx),
+                        )
+                    }
+                } else {
+                    Modifier
+                }
+            )
             .pressBounce(interactionSource)
             .clickable(
                 interactionSource = interactionSource,
@@ -2095,6 +2137,7 @@ private fun SheetPillGlass(
     pureBlack: Boolean,
     glassBlur: Boolean,
     isDismissedProvider: () -> Boolean = { false },
+    miniAmbient: AmbientColors? = null,
 ) {
     val glassState = LocalGlassState.current ?: remember { GlassState() }
     val accentWash = com.mochyy.mochymusic.ui.component.rememberChromeAccentWash()
@@ -2153,7 +2196,177 @@ private fun SheetPillGlass(
             surface = com.mochyy.mochymusic.ui.component.ChromeSurface.MiniPlayer,
             obscured = if (fixedFrost) remember(covered) { { covered.value } } else null,
         )
+        Spacer(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawBehind {
+                    val p = progressProvider().coerceIn(0f, 1f)
+                    val pillAlpha = (1f - p / 0.10f).coerceIn(0f, 1f)
+                    if (pillAlpha <= 0.005f || com.mochyy.mochymusic.ui.theme.LookTheme.noBlur) return@drawBehind
+                    val accent = miniAmbient?.tone(ToneAccent) ?: Color(0xFF64B5F6)
+                    val seam = miniAmbient?.seam() ?: accent
+                    drawRect(
+                        brush = Brush.radialGradient(
+                            0f to accent.copy(alpha = 0.36f * pillAlpha),
+                            0.45f to seam.copy(alpha = 0.14f * pillAlpha),
+                            1f to Color.Transparent,
+                            center = Offset(36.dp.toPx(), size.height * 0.5f),
+                            radius = (size.height * 1.65f).coerceAtLeast(1f),
+                        ),
+                    )
+                    drawRect(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                seam.copy(alpha = 0.14f * pillAlpha),
+                                Color.Transparent,
+                            ),
+                            center = Offset(size.width * 0.85f, size.height * 0.5f),
+                            radius = (size.height * 1.4f).coerceAtLeast(1f),
+                        ),
+                    )
+                    val rimH = 1.dp.toPx()
+                    val rimTint = androidx.compose.ui.graphics.lerp(Color.White, accent, 0.35f)
+                    drawRect(
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                rimTint.copy(alpha = 0.38f * pillAlpha),
+                                Color.Transparent,
+                            ),
+                            startX = size.width * 0.06f,
+                            endX = size.width * 0.94f,
+                        ),
+                        topLeft = Offset.Zero,
+                        size = Size(size.width, rimH),
+                    )
+                },
+        )
     }
+}
+
+// ColorOS 17 Living Flow integrated comet-trail progress bar with track-switch/toggle light pulse
+@Composable
+private fun ColorOs17MiniProgressBar(
+    progressProvider: () -> Float,
+    trackMediaId: String,
+    isPlaying: Boolean,
+    miniAmbient: AmbientColors?,
+) {
+    val visible by remember(progressProvider) { derivedStateOf { progressProvider() < 0.14f } }
+    if (!visible) return
+    val pillFrame = com.mochyy.mochymusic.ui.component.LocalMiniPillFrame.current
+    val playerConnection = LocalPlayerConnection.current
+    val clock = remember(playerConnection) { PlaybackClock(playerConnection) }
+    val fractionState = remember { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(clock, playerConnection, trackMediaId) {
+        while (isActive) {
+            val dur = playerConnection?.effectiveDurationMs ?: 0L
+            fractionState.floatValue = if (dur > 0L) (clock().toFloat() / dur.toFloat()).coerceIn(0f, 1f) else 0f
+            val playingNow = playerConnection?.isEffectivelyPlayingNow == true
+            if (playerConnection != null && !playingNow) {
+                clock.awaitIfPaused()
+            } else {
+                withFrameNanos { }
+            }
+        }
+    }
+
+    val pulse = remember { Animatable(0f) }
+    LaunchedEffect(trackMediaId, isPlaying) {
+        pulse.snapTo(0f)
+        pulse.animateTo(1f, tween(760, easing = FastOutSlowInEasing))
+    }
+
+    Spacer(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(pillFrame.height)
+            .drawBehind {
+                val p = progressProvider().coerceIn(0f, 1f)
+                val a = (1f - p / 0.10f).coerceIn(0f, 1f)
+                if (a <= 0.005f) return@drawBehind
+                val insetH = 26.dp.toPx()
+                val left = pillFrame.start.toPx() + insetH
+                val right = (size.width - pillFrame.end.toPx() - insetH).coerceAtLeast(left + 1f)
+                val trackW = right - left
+                val barH = 2.5.dp.toPx()
+                val barY = size.height - 4.5.dp.toPx()
+                val radius = CornerRadius(barH / 2f)
+
+                val accent = miniAmbient?.tone(ToneAccent) ?: Color.White
+                val brightAccent = androidx.compose.ui.graphics.lerp(accent, Color.White, 0.45f)
+                val hotTip = androidx.compose.ui.graphics.lerp(accent, Color.White, 0.85f)
+
+                drawRoundRect(
+                    color = Color.White.copy(alpha = 0.14f * a),
+                    topLeft = Offset(left, barY),
+                    size = Size(trackW, barH),
+                    cornerRadius = radius,
+                )
+
+                val frac = fractionState.floatValue.coerceIn(0f, 1f)
+                if (frac > 0.002f) {
+                    val fillW = (trackW * frac).coerceAtLeast(barH)
+                    drawRoundRect(
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(
+                                brightAccent.copy(alpha = 0.85f * a),
+                                hotTip.copy(alpha = 0.96f * a),
+                            ),
+                            startX = left,
+                            endX = left + fillW,
+                        ),
+                        topLeft = Offset(left, barY),
+                        size = Size(fillW, barH),
+                        cornerRadius = radius,
+                    )
+                }
+
+                val headX = left + trackW * frac
+                val headY = barY + barH / 2f
+                val haloRadius = 9.dp.toPx()
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            hotTip.copy(alpha = 0.58f * a),
+                            brightAccent.copy(alpha = 0.22f * a),
+                            Color.Transparent,
+                        ),
+                        center = Offset(headX, headY),
+                        radius = haloRadius,
+                    ),
+                    radius = haloRadius,
+                    center = Offset(headX, headY),
+                )
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.96f * a),
+                    radius = 2.2.dp.toPx(),
+                    center = Offset(headX, headY),
+                )
+
+                val pv = pulse.value
+                if (pv in 0.001f..0.999f) {
+                    val beamW = trackW * 0.28f
+                    val beamX = left + (trackW + beamW) * pv - beamW
+                    clipRect(left = left, top = barY, right = right, bottom = barY + barH) {
+                        drawRect(
+                            brush = Brush.horizontalGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    Color.White.copy(alpha = (1f - pv) * 0.72f * a),
+                                    Color.Transparent,
+                                ),
+                                startX = beamX,
+                                endX = beamX + beamW,
+                            ),
+                            topLeft = Offset(beamX, barY),
+                            size = Size(beamW, barH),
+                        )
+                    }
+                }
+            },
+    )
 }
 
 // the open player's backdrop growing with the sheet, solid over the pill's glass so the opening plyer is never see through

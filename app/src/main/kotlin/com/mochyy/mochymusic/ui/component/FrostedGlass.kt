@@ -16,6 +16,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageShader
 import androidx.compose.ui.graphics.ShaderBrush
@@ -44,7 +45,7 @@ private val ChromeOutlineColor = Color.White.copy(alpha = 0.05f)
 private val ChromeOutlineStroke = Stroke(ChromeOutlineWidthPx)
 
 /** Lifts the chrome off a light page without looking like a dark halo on a black one. */
-val ChromeShadow = Shadow(radius = 6.3.dp, color = Color.Black.copy(alpha = 0.12f), spread = 2.dp)
+val ChromeShadow = Shadow(radius = 12.dp, color = Color.Black.copy(alpha = 0.28f), spread = 1.dp)
 
 /** The lit tab's pill in the nav bar, and the round press behind the mini player's buttons. */
 val ChromeHighlightColor: Color get() = if (LookTheme.pureOutline || LookTheme.noGrey) Color.Transparent else Color.White.copy(alpha = 0.1f)
@@ -128,16 +129,38 @@ fun FrostedChromeGlass(
     val color = if (pureBlack) Color.Black else GlassChromeColor
     // the grain only matters on the finer, high quality glass
     val grain = LocalBlurQuality.current == com.mochyy.mochymusic.constants.BlurQuality.HIGH
+    val tintAlpha = if (surface == ChromeSurface.MiniPlayer) 0.52f else 0.58f
     Box(
         modifier = modifier.drawWithContent {
             drawContent()
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.14f),
+                        Color.White.copy(alpha = 0.03f),
+                        Color.Transparent,
+                    ),
+                    startY = 0f,
+                    endY = size.height * 0.52f,
+                ),
+            )
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        Color.White.copy(alpha = 0.05f),
+                    ),
+                    startY = size.height * 0.78f,
+                    endY = size.height,
+                ),
+            )
             if (grain) drawRect(brush = FrostGrainBrush, alpha = FrostGrainAlpha)
         }
     ) {
         GlassPillBackground(
             state = state,
             blurRadius = { GlassChromeBlurRadius },
-            tint = color.copy(alpha = FrostTintAlpha),
+            tint = color.copy(alpha = tintAlpha),
             foundationColor = color,
             accentWash = accentWash,
             // Only reaches the margin's outer edge now, too far out to show.
@@ -177,14 +200,37 @@ fun DrawScope.drawChromeOutline(
 ) {
     // a theme that draws things as lines puts its own line round the bars, square when its corners are
     val line = LookTheme.line?.takeIf { LookTheme.outline > 0.dp }
-    val width = if (line != null) LookTheme.outline.toPx() else ChromeOutlineWidthPx
+    if (line != null) {
+        val width = LookTheme.outline.toPx()
+        val half = width / 2f
+        drawRoundRect(
+            color = line,
+            topLeft = Offset(topLeft.x + half, topLeft.y + half),
+            size = Size(size.width - width, size.height - width),
+            cornerRadius = CornerRadius(if (LookShapes.square) 0f else (cornerRadius - half).coerceAtLeast(0f)),
+            style = Stroke(width),
+            alpha = alpha,
+        )
+        return
+    }
+    val a = alpha.coerceIn(0f, 1f)
+    if (a <= 0.001f) return
+    val width = 1.15.dp.toPx()
     val half = width / 2f
     drawRoundRect(
-        color = line ?: ChromeOutlineColor,
+        brush = Brush.linearGradient(
+            colors = listOf(
+                Color.White.copy(alpha = 0.36f * a),
+                Color.White.copy(alpha = 0.11f * a),
+                Color.White.copy(alpha = 0.06f * a),
+                Color.White.copy(alpha = 0.22f * a),
+            ),
+            start = topLeft,
+            end = Offset(topLeft.x + size.width, topLeft.y + size.height),
+        ),
         topLeft = Offset(topLeft.x + half, topLeft.y + half),
         size = Size(size.width - width, size.height - width),
         cornerRadius = CornerRadius(if (LookShapes.square) 0f else (cornerRadius - half).coerceAtLeast(0f)),
-        style = if (line != null) Stroke(width) else ChromeOutlineStroke,
-        alpha = alpha,
+        style = Stroke(width),
     )
 }

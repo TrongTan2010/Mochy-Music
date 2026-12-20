@@ -12,7 +12,7 @@ on:
       - '.github/**/*.md'
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build_debug:
@@ -64,12 +64,31 @@ jobs:
           DROPBOX_APP_KEY: ${{ secrets.DROPBOX_APP_KEY }}
           ONEDRIVE_CLIENT_ID: ${{ secrets.ONEDRIVE_CLIENT_ID }}
         run: |
-          ./gradlew assembleUniversalFossDebug --no-configuration-cache --console=plain --warning-mode summary
+          ./gradlew assembleArm64FossDebug assembleUniversalFossDebug --no-configuration-cache --console=plain --warning-mode summary
 
       - name: Upload Debug APK
         uses: actions/upload-artifact@v6
         with:
-          name: app-universal-foss-debug
-          path: app/build/outputs/apk/universalFoss/debug/*.apk
+          name: app-foss-debug
+          path: |
+            app/build/outputs/apk/arm64Foss/debug/*.apk
+            app/build/outputs/apk/universalFoss/debug/*.apk
           # a debug apk is only for trying the build, after a week it's just eating actions storage
           retention-days: 7
+
+      - name: Publish Fork Release
+        if: github.ref == 'refs/heads/main' && github.repository == 'TrongTan2010/Mochy-Music'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p release-apks
+          ARM64_APK=$(ls app/build/outputs/apk/arm64Foss/debug/*.apk | head -n 1)
+          UNIV_APK=$(ls app/build/outputs/apk/universalFoss/debug/*.apk | head -n 1)
+          cp "$ARM64_APK" release-apks/MochyMusic-v10.4.0-coloros-glass_arm64-v8a.apk
+          cp "$UNIV_APK" release-apks/MochyMusic-v10.4.0-coloros-glass_universal.apk
+          TAG="v10.4.0-coloros-glass"
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \
+            --title "Mochy Music v10.4.0 — ColorOS 17 + iOS 27 Glass" \
+            --notes "Custom UI fork build from \`main\` (${GITHUB_SHA::8}): ColorOS 17 Living Flow mini player, iOS 27 Liquid Glass surfaces, and Apple Music lyrics glow & 3D recession."
+          gh release upload "$TAG" release-apks/*.apk --clobber

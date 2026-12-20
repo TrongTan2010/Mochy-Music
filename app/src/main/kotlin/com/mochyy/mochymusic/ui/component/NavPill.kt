@@ -19,6 +19,8 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -137,12 +139,38 @@ internal fun Modifier.navHighlight(pill: NavPillState, tabCount: Int, drawn: () 
         )
         return@drawBehind
     }
+    val shown = pill.shown.value.coerceIn(0f, 1f)
+    if (shown <= 0.001f) return@drawBehind
+    val pillTopLeft = Offset(rect.left - grow, rect.top - grow)
+    val pillSize = Size(rect.width + grow * 2f, rect.height + grow * 2f)
     drawRoundRect(
-        color = ChromeHighlightColor.copy(alpha = ChromeHighlightColor.alpha * (1f + 0.7f * lift)),
-        topLeft = Offset(rect.left - grow, rect.top - grow),
-        size = Size(rect.width + grow * 2f, rect.height + grow * 2f),
+        brush = Brush.verticalGradient(
+            colors = listOf(
+                Color.White.copy(alpha = (0.20f + 0.12f * lift) * shown),
+                Color.White.copy(alpha = (0.09f + 0.08f * lift) * shown),
+            ),
+            startY = pillTopLeft.y,
+            endY = pillTopLeft.y + pillSize.height,
+        ),
+        topLeft = pillTopLeft,
+        size = pillSize,
         cornerRadius = CornerRadius(corner),
-        alpha = pill.shown.value,
+    )
+    val strokePx = 1.dp.toPx()
+    val half = strokePx / 2f
+    drawRoundRect(
+        brush = Brush.verticalGradient(
+            colors = listOf(
+                Color.White.copy(alpha = (0.40f + 0.18f * lift) * shown),
+                Color.White.copy(alpha = (0.08f + 0.08f * lift) * shown),
+            ),
+            startY = pillTopLeft.y,
+            endY = pillTopLeft.y + pillSize.height,
+        ),
+        topLeft = Offset(pillTopLeft.x + half, pillTopLeft.y + half),
+        size = Size(pillSize.width - strokePx, pillSize.height - strokePx),
+        cornerRadius = CornerRadius((corner - half).coerceAtLeast(0f)),
+        style = Stroke(strokePx),
     )
 }
 

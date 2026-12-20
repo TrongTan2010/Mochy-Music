@@ -91,7 +91,7 @@ private val LyricsWaitingDrop = 3.dp
 private val LyricsFontSize = 32.sp
 private val LyricsLineHeight = 40.sp
 
-private val BlurStageRadii = floatArrayOf(0f, 5f, 12f)
+private val BlurStageRadii = floatArrayOf(0f, 6.5f, 15f)
 
 private const val BlurQuantStepPx = 0.5f
 private val BlurEffectCache: Array<androidx.compose.ui.graphics.RenderEffect?> =
@@ -111,9 +111,9 @@ internal fun blurEffectForRadius(radius: Float): androidx.compose.ui.graphics.Re
         .also { BlurEffectCache[step] = it }
 }
 
-private const val UpcomingAlpha = 0.5f
-private const val PastAlpha = 0.24f
-private const val DefaultAlpha = 0.38f
+private const val UpcomingAlpha = 0.42f
+private const val PastAlpha = 0.22f
+private const val DefaultAlpha = 0.34f
 
 /** How bright a line rests in [state]. The lyrics share starts its flying copy from here too. */
 internal fun restingAlphaOf(state: LyricsLineState): Float = when (state) {
@@ -766,11 +766,11 @@ private const val SpaceTimeWeight = 0.4f
 private const val BloomCutoff = 0.01f
 
 /** Style 1 without AGSL (API < 33): a soft light behind a held word stands in for the bloom. */
-private const val FakeGlowAlpha = 0.16f
+private const val FakeGlowAlpha = 0.34f
 
-private const val BloomRadiusPx = 2.6f
+private const val BloomRadiusPx = 4.2f
 
-private const val BloomStrength = 1.6f
+private const val BloomStrength = 2.15f
 
 private const val BloomLagChars = 1.6f
 private const val BloomSpanChars = 3.5f

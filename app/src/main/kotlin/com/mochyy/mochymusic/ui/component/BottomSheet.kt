@@ -122,7 +122,7 @@ private val PlayerSheetHorizontalAnimationSpec = spring<Float>(
 
 /** How far the mini player tilts and shrinks under a press. */
 private const val PillMaxTilt = 6f
-private const val PillPressedScale = 0.97f
+private const val PillPressedScale = 0.962f
 
 /** A press only tilts the sheet this close to collapsed: the mini player itself. */
 private const val PillPressMaxProgress = 0.02f
@@ -131,12 +131,12 @@ private const val PillPressMaxProgress = 0.02f
 private const val PillEdgeFadeEnd = 0.08f
 
 /** The collapsed sheet, the mini player: its corners; how tall it is and how far in from each side are the MiniPillFrame's. */
-private val PillCornerRadius = 20.dp
+private val PillCornerRadius = 32.dp
 private val PillShape by squarable { RoundedCornerShape(PillCornerRadius) }
 
 private val PillTiltSpring = spring<Float>(
-    dampingRatio = Spring.DampingRatioNoBouncy,
-    stiffness = 420f,
+    dampingRatio = 0.72f,
+    stiffness = 460f,
 )
 
 /** The mini player's press: how far in (0 to 1), and where it landed, -1 to 1 across the sheet. */

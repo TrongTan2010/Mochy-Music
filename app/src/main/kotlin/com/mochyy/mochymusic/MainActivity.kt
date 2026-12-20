@@ -1320,6 +1320,7 @@ class MainActivity : ComponentActivity() {
                                 .nestedScroll(topAppBarScrollBehavior.nestedScrollConnection)
                         ) {
                             Row(Modifier.fillMaxSize()) {
+                                val backgroundCardShape = remember { androidx.compose.foundation.shape.RoundedCornerShape(28.dp) }
                                 Box(
                                     Modifier
                                         .weight(1f)
@@ -1329,11 +1330,12 @@ class MainActivity : ComponentActivity() {
                                                 playerBottomSheetState.progress.coerceIn(0f, 1f)
                                             } else 0f
                                             if (p > 0.001f) {
-                                                val scale = 1f - 0.06f * p
+                                                val scale = 1f - 0.08f * p
                                                 scaleX = scale
                                                 scaleY = scale
-
-                                                alpha = ((1f - p) / 0.25f).coerceIn(0f, 1f)
+                                                shape = backgroundCardShape
+                                                clip = true
+                                                alpha = if (p >= 0.96f) 0f else (1f - 0.45f * p).coerceIn(0f, 1f)
                                                 // while the player slides over it the app behind doesn't change but the zoom redrew it in full every frame, kept in a layer it's drawn once and the zoom and fade move that, and at alpha 0 it isn't drawn at all
                                                 if (p < 0.999f) {
                                                     compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
