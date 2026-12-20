@@ -34,10 +34,15 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.lerp
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavController
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -178,6 +183,13 @@ internal val NavBarShape by squarable { RoundedCornerShape(50) }
 /** How bright an unlit tab's icon and label are. */
 private const val UnlitIconAlpha = 0.50f
 
+/** Crisp dark halo behind labels so text stays legible over crystal-clear Liquid Glass. */
+private val ChromeTextLegibilityShadow = Shadow(
+    color = Color.Black.copy(alpha = 0.48f),
+    offset = Offset(0f, 1.5f),
+    blurRadius = 5f,
+)
+
 @Composable
 fun AppNavigationBar(
     navigationItems: List<Screens>,
@@ -225,51 +237,79 @@ fun AppNavigationBar(
     val glassPill = remember(pill, tabCount, density) {
         { bar: Size -> pill.forGlass(bar, with(density) { NavRowPadding.toPx() }, tabCount, density) }
     }
+    val scrollCollapse = LocalChromeScrollCollapse.current
+    val compactFold: () -> Float = remember(scrollCollapse) { { scrollCollapse?.fold?.value ?: 0f } }
+    val scrollSqueeze: () -> Float = remember(scrollCollapse) { { scrollCollapse?.squeeze ?: 0f } }
+    val expandedBarHeight = if (slimNav) 60.dp else NavBarHeight
 
     Box(modifier = modifier) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Horizontal))
-                .padding(horizontal = 12.dp, vertical = 8.dp)
-                .align(Alignment.TopCenter)
-                .height(if (slimNav) 60.dp else NavBarHeight)
-                .press3D(maxTilt = 3.5f, pressedScale = 0.95f)
-                .then(if (moduleGlass?.shadow == false) Modifier else Modifier.dropShadow(NavBarShape, ChromeShadow))
-                .clip(NavBarShape)
-                .drawWithContent {
-                    drawContent()
-                    if (moduleGlass?.outline != false) drawChromeOutline(Offset.Zero, size, cornerRadius = size.height / 2f)
-                }
+                .padding(vertical = 8.dp)
+                .height(expandedBarHeight)
+                .align(Alignment.TopCenter),
+            contentAlignment = Alignment.BottomCenter,
         ) {
-            FrostedChromeGlass(
-                state = glassState,
-                pureBlack = pureBlack,
-                accentWash = accentWash,
-                modifier = Modifier.fillMaxSize(),
-                pill = glassPill,
-                obscured = obscured,
-            )
-
-            Row(
+            Box(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = NavRowPadding)
-                    .navHighlight(pill, tabCount) { moduleGlass?.drawsPill != true }
-                    .navPillDrag(pill, tabCount, selectedIndex) { index ->
-                        navigationItems.getOrNull(index)?.let { onItemClick(it, index == selectedIndex) }
-                    },
-                verticalAlignment = Alignment.CenterVertically
+                    .fillMaxWidth()
+                    .layout { measurable, constraints ->
+                        val fold = compactFold().coerceIn(0f, 1.2f)
+                        val sidePx = lerp(12.dp, 28.dp, fold).roundToPx().coerceAtLeast(0)
+                        val barH = lerp(expandedBarHeight, 52.dp, fold).roundToPx().coerceAtLeast(44.dp.roundToPx())
+                        val maxW = (constraints.maxWidth - sidePx * 2).coerceAtLeast(0)
+                        val placeable = measurable.measure(Constraints.fixed(maxW, barH))
+                        val slotH = constraints.maxHeight.coerceAtLeast(barH)
+                        layout(constraints.maxWidth, slotH) {
+                            placeable.place(sidePx, slotH - barH)
+                        }
+                    }
+                    .graphicsLayer {
+                        val squeeze = scrollSqueeze() * (1f - compactFold().coerceIn(0f, 1f))
+                        val s = 1f - ChromeSqueezeAmount * squeeze
+                        scaleX = s
+                        scaleY = s
+                    }
+                    .press3D(maxTilt = 3.5f, pressedScale = 0.95f)
+                    .then(if (moduleGlass?.shadow == false) Modifier else Modifier.dropShadow(NavBarShape, ChromeShadow))
+                    .clip(NavBarShape)
+                    .drawWithContent {
+                        drawContent()
+                        if (moduleGlass?.outline != false) drawChromeOutline(Offset.Zero, size, cornerRadius = size.height / 2f)
+                    }
             ) {
-                navigationItems.forEachIndexed { index, screen ->
-                    // lit is the tab this page belongs to, what a tap on it does is the caller's call
-                    NavTab(
-                        screen = screen,
-                        isSelected = screen.route == selectedTabRoute,
-                        onItemClick = onItemClick,
-                        onDoubleTap = onSearchDoubleTap.takeIf { screen == Screens.Search },
-                        hoverWeight = { pill.hoverOver(index) },
-                    )
+                FrostedChromeGlass(
+                    state = glassState,
+                    pureBlack = pureBlack,
+                    accentWash = accentWash,
+                    modifier = Modifier.fillMaxSize(),
+                    pill = glassPill,
+                    obscured = obscured,
+                )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = NavRowPadding)
+                        .navHighlight(pill, tabCount) { moduleGlass?.drawsPill != true }
+                        .navPillDrag(pill, tabCount, selectedIndex) { index ->
+                            navigationItems.getOrNull(index)?.let { onItemClick(it, index == selectedIndex) }
+                        },
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    navigationItems.forEachIndexed { index, screen ->
+                        // lit is the tab this page belongs to, what a tap on it does is the caller's call
+                        NavTab(
+                            screen = screen,
+                            isSelected = screen.route == selectedTabRoute,
+                            onItemClick = onItemClick,
+                            onDoubleTap = onSearchDoubleTap.takeIf { screen == Screens.Search },
+                            hoverWeight = { pill.hoverOver(index) },
+                            compactFold = compactFold,
+                        )
+                    }
                 }
             }
         }
@@ -304,6 +344,7 @@ internal fun RowScope.NavTab(
     onItemClick: (Screens, Boolean) -> Unit,
     onDoubleTap: (() -> Unit)?,
     hoverWeight: () -> Float = { 0f },
+    compactFold: () -> Float = { 0f },
 ) {
     val viewConfiguration = LocalViewConfiguration.current
     val haptics = LocalMochyHaptics.current
@@ -342,26 +383,53 @@ internal fun RowScope.NavTab(
             verticalArrangement = Arrangement.Center,
             modifier = Modifier.padding(horizontal = 4.dp),
         ) {
-            if (screen == Screens.Library) {
-                LibraryDownloadIcon { TabIcons(screen, unlitIcon, litIcon, iconSize, effectiveLit) }
-            } else {
-                TabIcons(screen, unlitIcon, litIcon, iconSize, effectiveLit)
-            }
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = stringResource(screen.navLabelId),
-                color = Color.White,
-                fontSize = 10.5.sp,
-                lineHeight = 12.sp,
-                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
+            Box(
                 modifier = Modifier.graphicsLayer {
-                    alpha = UnlitIconAlpha + (1f - UnlitIconAlpha) * effectiveLit()
-                    compositingStrategy = CompositingStrategy.ModulateAlpha
+                    val s = 1f + 0.10f * compactFold().coerceIn(0f, 1f)
+                    scaleX = s
+                    scaleY = s
                 },
-            )
+            ) {
+                if (screen == Screens.Library) {
+                    LibraryDownloadIcon { TabIcons(screen, unlitIcon, litIcon, iconSize, effectiveLit) }
+                } else {
+                    TabIcons(screen, unlitIcon, litIcon, iconSize, effectiveLit)
+                }
+            }
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .layout { measurable, constraints ->
+                        val lp = (1f - compactFold() * 1.6f).coerceIn(0f, 1f)
+                        val placeable = measurable.measure(constraints)
+                        val h = (placeable.height * lp).toInt()
+                        layout(placeable.width, h) {
+                            placeable.place(0, 0)
+                        }
+                    }
+                    .graphicsLayer {
+                        val lp = (1f - compactFold() * 1.6f).coerceIn(0f, 1f)
+                        alpha = lp
+                        compositingStrategy = CompositingStrategy.ModulateAlpha
+                    },
+            ) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = stringResource(screen.navLabelId),
+                    color = Color.White,
+                    fontSize = 10.5.sp,
+                    lineHeight = 12.sp,
+                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                    style = TextStyle(shadow = ChromeTextLegibilityShadow),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.graphicsLayer {
+                        alpha = UnlitIconAlpha + (1f - UnlitIconAlpha) * effectiveLit()
+                        compositingStrategy = CompositingStrategy.ModulateAlpha
+                    },
+                )
+            }
         }
     }
 }

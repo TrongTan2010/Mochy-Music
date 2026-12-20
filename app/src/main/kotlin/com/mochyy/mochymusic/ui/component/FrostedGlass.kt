@@ -44,6 +44,9 @@ private const val ChromeOutlineWidthPx = 2f
 private val ChromeOutlineColor = Color.White.copy(alpha = 0.05f)
 private val ChromeOutlineStroke = Stroke(ChromeOutlineWidthPx)
 
+/** Blur radius for the static/non-AGSL fallback chrome glass so it still reads as crystal liquid glass. */
+private const val CrystalFallbackBlurRadius = 22f
+
 /** Lifts the chrome off a light page without looking like a dark halo on a black one. */
 val ChromeShadow = Shadow(
     radius = 22.dp,
@@ -134,15 +137,15 @@ fun FrostedChromeGlass(
     val color = if (pureBlack) Color.Black else GlassChromeColor
     // the grain only matters on the finer, high quality glass
     val grain = LocalBlurQuality.current == com.mochyy.mochymusic.constants.BlurQuality.HIGH
-    val tintAlpha = if (surface == ChromeSurface.MiniPlayer) 0.62f else 0.66f
+    val tintAlpha = if (surface == ChromeSurface.MiniPlayer) 0.36f else 0.40f
     Box(
         modifier = modifier.drawWithContent {
             drawContent()
             drawRect(
                 brush = Brush.verticalGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = 0.11f),
-                        Color.White.copy(alpha = 0.02f),
+                        Color.White.copy(alpha = 0.20f),
+                        Color.White.copy(alpha = 0.04f),
                         Color.Transparent,
                     ),
                     startY = 0f,
@@ -153,7 +156,7 @@ fun FrostedChromeGlass(
                 brush = Brush.verticalGradient(
                     colors = listOf(
                         Color.Transparent,
-                        Color.White.copy(alpha = 0.04f),
+                        Color.White.copy(alpha = 0.08f),
                     ),
                     startY = size.height * 0.78f,
                     endY = size.height,
@@ -164,7 +167,7 @@ fun FrostedChromeGlass(
     ) {
         GlassPillBackground(
             state = state,
-            blurRadius = { GlassChromeBlurRadius },
+            blurRadius = { CrystalFallbackBlurRadius },
             tint = color.copy(alpha = tintAlpha),
             foundationColor = color,
             accentWash = accentWash,
@@ -240,7 +243,7 @@ half4 main(float2 p) {
                 roundedBox(pl + float2(1.0, 0.0), pb, pr) - roundedBox(pl - float2(1.0, 0.0), pb, pr),
                 roundedBox(pl + float2(0.0, 1.0), pb, pr) - roundedBox(pl - float2(0.0, 1.0), pb, pr));
             pn = pn / max(length(pn), 0.0001);
-            float2 mag = -pl * (0.06 + 0.09 * pillLift) * pillMask;
+            float2 mag = -pl * (0.07 + 0.10 * pillLift) * pillMask;
             offset += mag + pn * pBend * (9.0 + 8.0 * pillLift) * density * pillMask;
             pillEdge = (1.0 - smoothstep(0.0, 1.4 * density, -pd)) * pillMask;
             pillFacing = clamp(dot(pn, normalize(float2(-1.0, -1.2))) * 0.5 + 0.5, 0.0, 1.0);
@@ -263,19 +266,21 @@ half4 main(float2 p) {
     color.rgb = mix(float3(luma), color.rgb, saturation);
 
     float4 tint = float4(chrome);
-    float deeper = (tint.r + tint.g + tint.b) < 0.01 ? 0.08 : 0.0;
+    float deeper = (tint.r + tint.g + tint.b) < 0.01 ? 0.10 : 0.0;
     color.rgb = mix(color.rgb, tint.rgb * color.a, clamp(tintAlpha + deeper, 0.0, 0.90));
 
-    float edge = 1.0 - smoothstep(0.0, 1.5 * density, -d);
-    float facing = clamp(dot(n, normalize(float2(-1.0, -1.2))) * 0.5 + 0.5, 0.0, 1.0);
-    float lit = clamp(edge * rimAlpha * mix(0.28, 1.0, facing), 0.0, 1.0);
+    float edge = 1.0 - smoothstep(0.0, 1.6 * density, -d);
+    float topLeft = clamp(dot(n, normalize(float2(-0.85, -1.0))) * 0.5 + 0.5, 0.0, 1.0);
+    float botRight = clamp(dot(n, normalize(float2(0.85, 1.0))) * 0.5 + 0.5, 0.0, 1.0);
+    float rimLight = clamp(0.28 + 0.72 * pow(max(topLeft, 0.0001), 1.6) + 0.42 * pow(max(botRight, 0.0001), 2.0), 0.0, 1.0);
+    float lit = clamp(edge * rimAlpha * rimLight, 0.0, 1.0);
     float down = (local.y + box.y) / max(box.y * 2.0, 1.0);
     float glow = sheen * (1.0 - smoothstep(0.0, 0.48, down));
     color.rgb = mix(color.rgb, float3(color.a), lit) + glow * color.a;
 
     if (pillMask > 0.001) {
-        float pillBody = (0.14 + 0.08 * pillLift) * pillMask;
-        float pillRim = clamp(pillEdge * (0.28 + 0.18 * pillLift) * mix(0.45, 1.0, pillFacing), 0.0, 1.0);
+        float pillBody = (0.16 + 0.12 * pillLift) * pillMask;
+        float pillRim = clamp(pillEdge * (0.68 + 0.25 * pillLift) * mix(0.38, 1.0, pillFacing), 0.0, 1.0);
         color.rgb = mix(color.rgb, float3(color.a), pillBody);
         color.rgb = mix(color.rgb, float3(color.a), pillRim);
     }
@@ -295,18 +300,18 @@ private val BuiltInLiquidGlass: com.mochyy.mochymusic.modules.skin.ActiveGlass b
     com.mochyy.mochymusic.modules.skin.ActiveGlass(
         moduleId = "builtin-liquid-glass",
         shader = compiled,
-        blurDp = 14f,
-        marginDp = 16f,
+        blurDp = 3.8f,
+        marginDp = 22f,
         uniforms = mapOf(
-            "tintAlpha" to 0.50f,
-            "bevel" to 16f,
-            "strength" to 11f,
-            "spread" to 0.035f,
-            "saturation" to 1.80f,
-            "rimAlpha" to 0.14f,
-            "sheen" to 0.08f,
+            "tintAlpha" to 0.16f,
+            "bevel" to 22f,
+            "strength" to 21f,
+            "spread" to 0.075f,
+            "saturation" to 1.60f,
+            "rimAlpha" to 0.88f,
+            "sheen" to 0.14f,
         ),
-        outline = true,
+        outline = false,
         shadow = true,
         drawsPill = true,
         isNative = native,
@@ -358,15 +363,15 @@ fun DrawScope.drawChromeOutline(
     }
     val a = alpha.coerceIn(0f, 1f)
     if (a <= 0.001f) return
-    val width = 1.dp.toPx()
+    val width = 1.15.dp.toPx()
     val half = width / 2f
     drawRoundRect(
         brush = Brush.linearGradient(
             colors = listOf(
-                Color.White.copy(alpha = 0.18f * a),
-                Color.White.copy(alpha = 0.12f * a),
-                Color.White.copy(alpha = 0.08f * a),
+                Color.White.copy(alpha = 0.48f * a),
+                Color.White.copy(alpha = 0.16f * a),
                 Color.White.copy(alpha = 0.14f * a),
+                Color.White.copy(alpha = 0.34f * a),
             ),
             start = topLeft,
             end = Offset(topLeft.x + size.width, topLeft.y + size.height),

@@ -74,6 +74,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import com.mochyy.mochymusic.ui.component.lookScreen
@@ -925,13 +926,39 @@ class MainActivity : ComponentActivity() {
 
                 val chromeScrollCollapse = remember { com.mochyy.mochymusic.ui.component.ChromeScrollCollapseState() }
                 val activeModuleBar = com.mochyy.mochymusic.modules.skin.ActiveSkin.bar
+                val builtInCompactBar = activeModuleBar == null && wideBar == null
                 val collapseDensity = LocalDensity.current
-                LaunchedEffect(activeModuleBar, collapseDensity) {
+                LaunchedEffect(activeModuleBar, wideBar, collapseDensity) {
                     val cfg = activeModuleBar?.bar?.collapse?.takeIf { it.onScroll && it.condition?.holdsFor(activeModuleBar.values) != false }
-                    chromeScrollCollapse.enabled = cfg != null
-                    chromeScrollCollapse.mergesMini = cfg?.mergeMini == true
-                    chromeScrollCollapse.thresholdPx = with(collapseDensity) { (cfg?.thresholdDp ?: 50.dp).toPx() }
-                    if (cfg == null) chromeScrollCollapse.expand()
+                    when {
+                        cfg != null -> {
+                            chromeScrollCollapse.enabled = true
+                            chromeScrollCollapse.mergesMini = cfg.mergeMini
+                            chromeScrollCollapse.thresholdPx = with(collapseDensity) { cfg.thresholdDp.toPx() }
+                        }
+                        builtInCompactBar -> {
+                            chromeScrollCollapse.enabled = true
+                            chromeScrollCollapse.mergesMini = false
+                            chromeScrollCollapse.thresholdPx = with(collapseDensity) { 48.dp.toPx() }
+                        }
+                        else -> {
+                            chromeScrollCollapse.enabled = false
+                            chromeScrollCollapse.mergesMini = false
+                            chromeScrollCollapse.expand()
+                        }
+                    }
+                }
+                LaunchedEffect(chromeScrollCollapse.collapsed, activeModuleBar, wideBar) {
+                    if (activeModuleBar == null) {
+                        val target = if (builtInCompactBar && chromeScrollCollapse.collapsed) 1f else 0f
+                        chromeScrollCollapse.fold.animateTo(
+                            targetValue = target,
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                stiffness = 280f,
+                            ),
+                        )
+                    }
                 }
                 // watch route changes off composition so navigating never recomposes the root shell
                 LaunchedEffect(navController, navigationItems, tabOwnership, topAppBarScrollBehavior, chromeScrollCollapse) {
@@ -1234,6 +1261,7 @@ class MainActivity : ComponentActivity() {
 
                                         // folding into a module bar, the bar's capsule takes this pill's exact place on the fold's first frame and reshapes from there, so this one steps aside instead of fading
                                         val foldsMini = wideBar == null && chromeScrollCollapse.mergesMini
+                                        val builtInCompact = wideBar == null && activeModuleBar == null
                                         CompositionLocalProvider(com.mochyy.mochymusic.ui.component.LocalMiniPillFrame provides miniPill) {
                                         // the whole player comes in front, its chevron menu and sheets with it; on the sheet alone it covered them and the chevron's menu opened unseen behind it
                                         Box(
@@ -1253,13 +1281,20 @@ class MainActivity : ComponentActivity() {
                                                 modifier = Modifier
                                                     .launchRise(order = 3)
                                                     .then(
-                                                        if (foldsMini) {
-                                                            Modifier.graphicsLayer {
+                                                        when {
+                                                            foldsMini -> Modifier.graphicsLayer {
                                                                 val folded = if (chromeScrollCollapse.fold.value > 0.001f) 1f else 0f
                                                                 val opening = (playerBottomSheetState.progress / 0.04f).coerceIn(0f, 1f)
                                                                 alpha = 1f - folded * (1f - opening)
                                                             }
-                                                        } else Modifier
+                                                            builtInCompact -> Modifier.graphicsLayer {
+                                                                val fold = chromeScrollCollapse.fold.value.coerceIn(0f, 1.2f)
+                                                                val collapsedWeight = (1f - playerBottomSheetState.progress.coerceIn(0f, 1f) / 0.12f).coerceIn(0f, 1f)
+                                                                val dropPx = (if (slimNav) 8.dp else 12.dp).toPx()
+                                                                translationY = dropPx * fold * collapsedWeight
+                                                            }
+                                                            else -> Modifier
+                                                        }
                                                     ),
                                             )
                                         }

@@ -72,6 +72,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -80,6 +81,7 @@ import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.input.pointer.util.addPointerInputChange
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
@@ -1710,6 +1712,12 @@ private fun MiniSongInfo(
     }
 }
 
+private val MiniTextLegibilityShadow = Shadow(
+    color = Color.Black.copy(alpha = 0.48f),
+    offset = Offset(0f, 1.5f),
+    blurRadius = 5f,
+)
+
 @Composable
 private fun MiniSongLines(title: String, artist: String, album: String, modifier: Modifier) {
     Column(
@@ -1724,6 +1732,7 @@ private fun MiniSongLines(title: String, artist: String, album: String, modifier
             lineHeight = 17.sp,
             fontWeight = FontWeight.Bold,
             color = Color.White,
+            style = TextStyle(shadow = MiniTextLegibilityShadow),
             maxLines = 1,
             softWrap = false,
             overflow = TextOverflow.Ellipsis,
@@ -1735,7 +1744,8 @@ private fun MiniSongLines(title: String, artist: String, album: String, modifier
                 fontSize = 12.sp,
                 lineHeight = 15.sp,
                 fontWeight = FontWeight.Normal,
-                color = Color.White.copy(alpha = 0.65f),
+                color = Color.White.copy(alpha = 0.78f),
+                style = TextStyle(shadow = MiniTextLegibilityShadow),
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis,
@@ -2277,8 +2287,8 @@ private fun SheetPillGlass(
                     val seam = miniAmbient?.seam() ?: accent
                     drawRect(
                         brush = Brush.radialGradient(
-                            0f to accent.copy(alpha = 0.14f * pillAlpha),
-                            0.48f to seam.copy(alpha = 0.06f * pillAlpha),
+                            0f to accent.copy(alpha = 0.10f * pillAlpha),
+                            0.48f to seam.copy(alpha = 0.04f * pillAlpha),
                             1f to Color.Transparent,
                             center = Offset(32.dp.toPx(), size.height * 0.5f),
                             radius = (size.height * 1.55f).coerceAtLeast(1f),
@@ -2287,7 +2297,7 @@ private fun SheetPillGlass(
                     drawRect(
                         brush = Brush.radialGradient(
                             colors = listOf(
-                                accent.copy(alpha = 0.06f * pillAlpha),
+                                accent.copy(alpha = 0.04f * pillAlpha),
                                 Color.Transparent,
                             ),
                             center = Offset(size.width * 0.86f, size.height * 0.5f),
@@ -2358,7 +2368,7 @@ private fun MiniPlayerBottomProgressBar(
             val start = Offset(insetPx, y)
             val end = Offset(insetPx + trackW, y)
             drawLine(
-                color = Color.White.copy(alpha = 0.14f * pillAlpha),
+                color = Color.White.copy(alpha = 0.18f * pillAlpha),
                 start = start,
                 end = end,
                 strokeWidth = strokePx,
@@ -2369,7 +2379,7 @@ private fun MiniPlayerBottomProgressBar(
                 val accent = miniAmbient?.tone(ToneAccent) ?: Color.White
                 val fillTint = androidx.compose.ui.graphics.lerp(Color.White, accent, 0.25f)
                 drawLine(
-                    color = fillTint.copy(alpha = 0.92f * pillAlpha),
+                    color = fillTint.copy(alpha = 0.95f * pillAlpha),
                     start = start,
                     end = Offset(insetPx + trackW * frac, y),
                     strokeWidth = strokePx,

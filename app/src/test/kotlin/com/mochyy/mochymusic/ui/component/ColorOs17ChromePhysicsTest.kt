@@ -1,6 +1,7 @@
 package com.mochyy.mochymusic.ui.component
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.abs
@@ -52,5 +53,38 @@ class ColorOs17ChromePhysicsTest {
         assertTrue(rightOver > 3f && rightOver - 3f < 0.24f)
 
         assertEquals(0f, rubberBandTabPosition(2f, 1), 0.0001f)
+    }
+
+    @Test
+    fun chromeScrollCollapseTracksDownScrollThresholdAndResets() {
+        val state = ChromeScrollCollapseState().apply {
+            enabled = true
+            thresholdPx = 100f
+        }
+
+        // scrolling down builds squeeze before collapsing
+        state.onVerticalDelta(-50f)
+        assertFalse(state.collapsed)
+        assertEquals(0.5f, state.squeeze, 0.0001f)
+
+        // crossing the threshold collapses the bar into its compact droplet form
+        state.onVerticalDelta(-60f)
+        assertTrue(state.collapsed)
+        assertEquals(1f, state.squeeze, 0.0001f)
+
+        // a small upward flick does not expand yet
+        state.onVerticalDelta(30f)
+        assertTrue(state.collapsed)
+
+        // scrolling up past 55% of the threshold expands again
+        state.onVerticalDelta(30f)
+        assertFalse(state.collapsed)
+
+        // expand() always resets both collapsed and squeeze
+        state.onVerticalDelta(-120f)
+        assertTrue(state.collapsed)
+        state.expand()
+        assertFalse(state.collapsed)
+        assertEquals(0f, state.squeeze, 0.0001f)
     }
 }
