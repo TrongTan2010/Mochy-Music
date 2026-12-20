@@ -10,6 +10,7 @@ import com.mochyy.mochymusic.module.IntegrationCapability
 import com.mochyy.mochymusic.module.IntegrationPlaylist
 import com.mochyy.mochymusic.module.IntegrationProfile
 import com.mochyy.mochymusic.module.IntegrationSearchResult
+import com.mochyy.mochymusic.module.IntegrationShelf
 import com.mochyy.mochymusic.module.IntegrationTrack
 import com.mochyy.mochymusic.module.LyricsModule
 import com.mochyy.mochymusic.module.ModuleFeature
@@ -51,8 +52,8 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
     override val info = ModuleInfo(
         id = Id,
         name = "Spotify",
-        version = "3.1",
-        description = "Import Spotify playlists, liked songs and albums, search Spotify, use Spotify canvas, and fetch Spotify synced lyrics",
+        version = "3.2",
+        description = "Import Spotify playlists, liked songs and albums, browse Spotify home shelves, search Spotify, use Spotify canvas, and fetch Spotify synced lyrics",
     )
 
     override val adds: Set<ModuleFeature> = setOf(ModuleFeature.Integration, ModuleFeature.Lyrics)
@@ -66,6 +67,7 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
         IntegrationCapability.Playlists,
         IntegrationCapability.Albums,
         IntegrationCapability.LikedSongs,
+        IntegrationCapability.MadeForYou,
         IntegrationCapability.Search,
         IntegrationCapability.LinkCopy,
         IntegrationCapability.LinkResolve,
@@ -451,6 +453,46 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
             artists = artists,
             playlists = playlists,
         )
+    }
+
+    override suspend fun personalizedShelves(): List<IntegrationShelf> {
+        if (ensureToken() == null) return emptyList()
+        val shelves = mutableListOf<IntegrationShelf>()
+        val playlists = playlists(limit = 20)
+        val liked = playlists.firstOrNull { it.isLiked }
+        if (liked != null) {
+            val likedTracks = runCatching { playlistTracks(liked).take(15) }.getOrDefault(emptyList())
+            if (likedTracks.isNotEmpty()) {
+                shelves += IntegrationShelf(
+                    id = "spotify_liked",
+                    title = "Spotify Liked Songs",
+                    subtitle = "Your saved favorites",
+                    kind = "tracks",
+                    tracks = likedTracks,
+                )
+            }
+        }
+        val userPlaylists = playlists.filterNot { it.isLiked }
+        if (userPlaylists.isNotEmpty()) {
+            shelves += IntegrationShelf(
+                id = "spotify_playlists",
+                title = "Your Spotify Playlists",
+                subtitle = "Ready to browse or import",
+                kind = "playlists",
+                playlists = userPlaylists,
+            )
+        }
+        val albums = runCatching { savedAlbums(limit = 16) }.getOrDefault(emptyList())
+        if (albums.isNotEmpty()) {
+            shelves += IntegrationShelf(
+                id = "spotify_albums",
+                title = "Saved Spotify Albums",
+                subtitle = "Albums from your library",
+                kind = "albums",
+                albums = albums,
+            )
+        }
+        return shelves
     }
 
     override suspend fun lyrics(track: TrackQuery): String? {

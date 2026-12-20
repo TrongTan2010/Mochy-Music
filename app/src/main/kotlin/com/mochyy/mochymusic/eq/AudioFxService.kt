@@ -5,6 +5,7 @@ import com.mochyy.mochymusic.eq.audio.LoudnessParams
 import com.mochyy.mochymusic.eq.audio.ReplayGainParams
 import com.mochyy.mochymusic.eq.audio.ReverbParams
 import com.mochyy.mochymusic.eq.audio.SpatialParams
+import com.mochyy.mochymusic.eq.audio.StudioFxParams
 import com.mochyy.mochymusic.eq.audio.VolumeCurve
 import com.mochyy.mochymusic.eq.stage.StageNative
 import com.mochyy.mochymusic.eq.stage.StageParams
@@ -25,6 +26,9 @@ class AudioFxService @Inject constructor() {
 
     @Volatile
     var spatial: SpatialParams = SpatialParams()
+
+    @Volatile
+    var studioFx: StudioFxParams = StudioFxParams()
 
     /** 3d sims as the native room reads it; while it plays, spatial's own stereo modes step aside */
     @Volatile

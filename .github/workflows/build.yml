@@ -63,6 +63,16 @@ jobs:
           cp apk-generated/packs/mochy-spotify.mochypck app/src/main/assets/packs/
           cp apk-generated/packs/mochy-soundcloud.mochypck app/src/main/assets/packs/
 
+      - name: Run Targeted App Unit Tests
+        run: |
+          ./gradlew :app:testArm64FossReleaseUnitTest \
+            --tests "com.mochyy.mochymusic.eq.StudioFxAudioProcessorTest" \
+            --tests "com.mochyy.mochymusic.playback.BestPartDetectorTest" \
+            --tests "com.mochyy.mochymusic.playback.QualityAutoUpgradeTest" \
+            --tests "com.mochyy.mochymusic.i18n.LanguageResourcesTest" \
+            --tests "com.mochyy.mochymusic.security.AppSecurityHardeningTest" \
+            --no-configuration-cache --console=plain --warning-mode summary
+
       - name: Build Debug APK
         env:
           LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
@@ -95,18 +105,19 @@ jobs:
           set -euo pipefail
           mkdir -p release-assets
           ARM64_APK=$(ls app/build/outputs/apk/arm64Foss/release/*.apk | head -n 1)
-          cp "$ARM64_APK" release-assets/MochyMusic-v1.0.0_arm64-v8a.apk
+          cp "$ARM64_APK" release-assets/MochyMusic-v1.1.0_arm64-v8a.apk
           cp apk-generated/packs/mochy-spotify.mochypck release-assets/mochy-spotify.mochypck
           cp apk-generated/packs/mochy-soundcloud.mochypck release-assets/mochy-soundcloud.mochypck
-          TAG="v1.0.0"
-          TITLE="Mochy Music v1.0.0"
-          NOTES="Mochy Music v1.0.0 (${GITHUB_SHA::8}) — tách riêng cập nhật từ repo gốc (TrongTan2010/Mochy-Music).
+          TAG="v1.1.0"
+          TITLE="Mochy Music v1.1.0"
+          NOTES="Mochy Music v1.1.0 (${GITHUB_SHA::8}) — Nâng cấp chất lượng & đầy đủ tính năng từ BitChord.
 
-          • Giao diện: ColorOS 17 Living Flow mini player + iOS 27 Liquid Glass + Apple Music lyrics glow & 3D recession.
-          • Tính năng từ BitChord: mở rộng Lyrics Timing Offset ±120s kèm nút chỉnh nhanh (-5s / -500ms / 0 / +500ms / +5s), thêm sẵn 6 Quick FX Vibes (Club Bass, Concert Hall, Warm Vinyl, Vocal Studio, Night Mode, Dream 8D).
-          • Gói .mochypck cài sẵn & tải lẻ:
-            - mochy-spotify.mochypck (v3.1.0): Import playlist/album/Liked Songs, Search, Canvas và Spotify Color Lyrics (đồng bộ LRC).
-            - mochy-soundcloud.mochypck (v1.0.0): Nghe nhạc SoundCloud không cần đăng nhập (MP3/HLS), Search, Trending Charts, Related Radio và resolve link."
+          • Nâng cấp chất lượng đa tầng: Tự động bật Monochrome FLAC Lossless mặc định, chuyển mượt theo tầng Opus → AAC 320 → FLAC CD → Hi-Res FLAC, hỗ trợ pass thứ hai lên Lossless khi bắt đầu bằng lossy, gom nút Hi-Res Output & Hi-Fi Resampler ngay trong Audio Quality.
+          • Studio Audio FX Suite (5 DSP mới + UI card sống động): Bass Boost & Sub-Bass Exciter, Vocal Clarity & Air, Tube Warmth, Stereo Widener (Bass Mono Lock <120Hz), Stereo/Ping-Pong Echo Delay; cập nhật 6 Quick FX Vibes tận dụng đầy đủ Studio FX.
+          • Best Part (Đoạn hay nhất): Tự tìm điệp khúc từ heatmap YouTube hoặc lời bài hát đồng bộ, hiển thị chấm vàng trên thanh tua và nút nhảy nhanh ✦ Đoạn hay nhất.
+          • Đồng bộ lời bài hát toàn diện (±120s): Mở rộng LyricsAutoSync lên ±120s và căn chỉnh mọi nguồn lời studio (kể cả Spotify) theo phụ đề video gốc.
+          • Home Switcher 3 nguồn: Nút chuyển nhanh YT Music | SoundCloud | Spotify ngay trên Trang chủ với cache theo tài khoản.
+          • Packs cập nhật: mochy-spotify.mochypck (v3.2.0 — thêm Home shelves) & mochy-soundcloud.mochypck (v1.0.0)."
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \
             --title "$TITLE" \
             --notes "$NOTES"

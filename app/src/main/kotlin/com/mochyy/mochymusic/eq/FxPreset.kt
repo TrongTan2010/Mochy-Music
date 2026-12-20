@@ -14,6 +14,7 @@ data class FxPreset(
     val spatial: SpatialSettings = SpatialSettings(),
     val playback: PlaybackSettings = PlaybackSettings(),
     val volume: VolumeSettings = VolumeSettings(),
+    val studioFx: StudioFxSettings = StudioFxSettings(),
     // saved without the outputs you marked as speakers, those belong to the phone and stay when a preset is picked
     val stage: StageSettings = StageSettings(),
 )

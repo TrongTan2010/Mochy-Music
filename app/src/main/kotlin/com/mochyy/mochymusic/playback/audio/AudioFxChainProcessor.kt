@@ -19,6 +19,7 @@ import java.nio.ByteOrder
 @Suppress("DEPRECATION")
 class AudioFxChainProcessor(
     private val eq: CustomEqualizerAudioProcessor,
+    private val studioFx: com.mochyy.mochymusic.eq.audio.StudioFxAudioProcessor,
     private val mixer: MixerAudioProcessor,
     private val stage: StageAudioProcessor,
     private val spatial: SpatialAudioProcessor,
@@ -55,6 +56,7 @@ class AudioFxChainProcessor(
         }
 
         tryConfigure(BitEq, eq)
+        tryConfigure(BitStudioFx, studioFx)
         tryConfigure(BitMixer, mixer)
         tryConfigure(BitStage, stage)
         tryConfigure(BitSpatial, spatial)
@@ -119,6 +121,11 @@ class AudioFxChainProcessor(
         var cur = start
         var owned = ownedStart
 
+        if ((activeMask and BitStudioFx) != 0 && !studioFx.canBypass()) {
+            studioFx.queueInput(cur)
+            cur = studioFx.getOutput()
+            owned = true
+        }
         if ((activeMask and BitMixer) != 0 && !mixer.canBypass()) {
             mixer.queueInput(cur)
             cur = mixer.getOutput()
@@ -189,6 +196,7 @@ class AudioFxChainProcessor(
         if (inputEnded) return
         inputEnded = true
         if ((activeMask and BitEq) != 0) eq.queueEndOfStream()
+        if ((activeMask and BitStudioFx) != 0) studioFx.queueEndOfStream()
         if ((activeMask and BitMixer) != 0) mixer.queueEndOfStream()
         if ((activeMask and BitStage) != 0) stage.queueEndOfStream()
         if ((activeMask and BitSpatial) != 0) spatial.queueEndOfStream()
@@ -216,6 +224,7 @@ class AudioFxChainProcessor(
         inputEnded = false
         activeMask = pendingMask
         if ((activeMask and BitEq) != 0) eq.flush()
+        if ((activeMask and BitStudioFx) != 0) studioFx.flush()
         if ((activeMask and BitMixer) != 0) mixer.flush()
         if ((activeMask and BitStage) != 0) stage.flush()
         if ((activeMask and BitSpatial) != 0) spatial.flush()
@@ -235,6 +244,7 @@ class AudioFxChainProcessor(
         pendingMask = 0
         configuredOutput = AudioProcessor.AudioFormat.NOT_SET
         eq.reset()
+        studioFx.reset()
         mixer.reset()
         stage.reset()
         spatial.reset()
@@ -260,5 +270,6 @@ class AudioFxChainProcessor(
         private const val BitHaptic = 1 shl 8
         private const val BitCrossmix = 1 shl 9
         private const val BitSeat = 1 shl 10
+        private const val BitStudioFx = 1 shl 11
     }
 }

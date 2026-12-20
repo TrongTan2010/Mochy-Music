@@ -65,6 +65,7 @@ class AudioLabViewModel @Inject constructor(
     val loudness = store.loudness
     val spatial = store.spatial
     val eightD = store.eightD
+    val studioFx = store.studioFx
     val playback = store.playback
     val volume = store.volume
     val normalize = store.normalize
@@ -243,6 +244,9 @@ class AudioLabViewModel @Inject constructor(
 
     fun updateEightD(transform: (com.mochyy.mochymusic.eq.EightDSettings) -> com.mochyy.mochymusic.eq.EightDSettings) =
         store.updateEightD(transform)
+
+    fun updateStudioFx(transform: (com.mochyy.mochymusic.eq.StudioFxSettings) -> com.mochyy.mochymusic.eq.StudioFxSettings) =
+        store.updateStudioFx(transform)
 
     fun updatePlayback(transform: (com.mochyy.mochymusic.eq.PlaybackSettings) -> com.mochyy.mochymusic.eq.PlaybackSettings) =
         store.updatePlayback(transform)

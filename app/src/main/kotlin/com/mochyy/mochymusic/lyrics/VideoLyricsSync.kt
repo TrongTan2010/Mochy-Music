@@ -30,10 +30,11 @@ object VideoLyricsSync {
         entity: LyricsEntity,
         matchAudio: suspend (albumSongId: String) -> SongVideoMap?,
     ) {
-        if (!metadata.isVideoSong || metadata.id != entity.id || OfflineMode.isOn) return
+        if (metadata.id != entity.id || OfflineMode.isOn) return
         val raw = entity.lyrics
         if (raw.isBlank() || raw == LyricsEntity.LYRICS_NOT_FOUND || entity.provider in VideoTimedProviders) return
         if (context.dataStore.data.first()[SyncLyricsToVideoKey] == false) return
+        if (com.mochyy.mochymusic.utils.youtubeIdOrNull(entity.id) == null) return
         val key = "${entity.id}|${raw.hashCode()}"
         if (checked.get(key) != null) return
         // a shift set by hand (or by auto offset) already says where these lyrics belong
@@ -42,8 +43,12 @@ object VideoLyricsSync {
         val lines = withContext(Dispatchers.Default) { LyricsUtils.parseLyrics(raw) }
         if (lines.size < 4 || LyricsUtils.isUnsynced(lines)) return
 
-        // captions line the video up first without downloading a second audio stream; listening only runs when captions have nothing
-        val albumSongId = SongVersions.songVersionId(metadata.title, metadata.artists.joinToString { it.name })
+        // captions line EVERY studio lyrics source (Spotify, LRCLIB, KuGou, etc.) up to the playing video/upload first; audio matching only runs for music videos
+        val albumSongId = if (metadata.isVideoSong) {
+            SongVersions.songVersionId(metadata.title, metadata.artists.joinToString { it.name })
+        } else {
+            null
+        }
         val map = captionMap(entity.id, lines)
             ?: albumSongId?.let { matchAudio(it) }
         checked.put(key, true)
@@ -128,8 +133,10 @@ object VideoLyricsSync {
     private val InlineTag = Regex("""<(\d{1,2}):(\d{2})\.(\d{2,3})>""")
 
     private val VideoTimedProviders = setOf(
+        "YouTube",
         "YouTubeCaptions",
         "YouTubeSubtitle",
+        "YouTube Transcript",
         com.mochyy.mochymusic.viewmodels.LyricsMenuViewModel.USER_EDITED,
     )
 

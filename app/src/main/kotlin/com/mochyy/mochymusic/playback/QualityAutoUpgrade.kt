@@ -44,6 +44,24 @@ internal object QualityAutoUpgrade {
     private const val ClearMargin = 0.08f
     private const val MinLevelFrames = 24
 
+    fun codecTier(codec: String, sampleRateHz: Int = 0): Int = when (codec.trim().uppercase()) {
+        "FLAC", "ALAC", "PCM" -> if (sampleRateHz > 48_000) 4 else 3
+        "AAC", "M4A", "MP4A", "ATMOS", "EAC3", "EC3" -> 2
+        else -> 1
+    }
+
+    fun isHigherTier(
+        fromCodec: String,
+        toCodec: String,
+        fromSampleRateHz: Int = 0,
+        toSampleRateHz: Int = 0,
+    ): Boolean = codecTier(toCodec, toSampleRateHz) > codecTier(fromCodec, fromSampleRateHz)
+
+    fun isUpgradeCandidate(module: SourceModule, picks: Map<String, String>): Boolean =
+        isLosslessConfigured(module, picks) ||
+            module.info.id == com.mochyy.mochymusic.module.jiosaavn.JioSaavnModule.Id ||
+            module.info.id == "soundcloud"
+
     fun isLosslessConfigured(module: SourceModule, picks: Map<String, String>): Boolean {
         if (module.info.id == MonochromeModule.Id) return true
         val quality = module.choices.firstOrNull { it.id == "quality" } ?: return false

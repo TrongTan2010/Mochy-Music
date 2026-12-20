@@ -193,6 +193,7 @@ class SpotifyModuleTest {
         val caps = integration.integrationCapabilities
         assertTrue(
             IntegrationCapability.Playlists in caps &&
+                IntegrationCapability.MadeForYou in caps &&
                 IntegrationCapability.Search in caps &&
                 IntegrationCapability.LinkCopy in caps &&
                 IntegrationCapability.Canvas in caps,

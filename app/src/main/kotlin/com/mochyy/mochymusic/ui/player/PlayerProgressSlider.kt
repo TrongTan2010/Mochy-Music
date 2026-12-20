@@ -15,12 +15,16 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -52,6 +56,9 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorProducer
 import androidx.compose.ui.graphics.TransformOrigin
@@ -60,10 +67,13 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import com.mochyy.mochymusic.LocalPlayerConnection
@@ -95,7 +105,10 @@ fun PlayerProgressSlider(
     horizontalPadding: androidx.compose.ui.unit.Dp = PlayerHorizontalPadding,
 ) {
     val playerConnection = LocalPlayerConnection.current ?: return
+    val context = LocalContext.current
     val haptics = com.mochyy.mochymusic.ui.component.LocalMochyHaptics.current
+    val currentMeta by playerConnection.mediaMetadata.collectAsState()
+    val currentLyrics by playerConnection.currentLyrics.collectAsState(initial = null)
     val lastScrubBucket = remember { intArrayOf(Int.MIN_VALUE) }
     val endTimestamp by com.mochyy.mochymusic.utils.rememberEnumPreference(
         com.mochyy.mochymusic.constants.PlayerEndTimestampKey,
@@ -219,6 +232,25 @@ fun PlayerProgressSlider(
         }
     }
 
+    var bestPart by remember { mutableStateOf<com.mochyy.mochymusic.playback.BestPartResult?>(null) }
+    val activeSongId = currentMeta?.id
+    val activeDurationMs = if (durationKnown) progress.value.duration else 0L
+    val activeRawLyrics = currentLyrics?.lyrics
+    LaunchedEffect(active, activeSongId, activeDurationMs, activeRawLyrics) {
+        if (!active || activeSongId == null || activeDurationMs < 60_000L) {
+            bestPart = null
+            return@LaunchedEffect
+        }
+        bestPart = runCatching {
+            com.mochyy.mochymusic.playback.BestPartDetector.resolve(
+                context = context,
+                songId = activeSongId,
+                durationMs = activeDurationMs,
+                rawLyrics = activeRawLyrics,
+            )
+        }.getOrNull()
+    }
+
     // the fill glides to wherever it's sent (a tap, a seek, a new song) and moves with the music every frame
     val clock = remember(playerConnection) { PlaybackClock(playerConnection) }
     val fill = remember { SeekFill() }
@@ -260,17 +292,44 @@ fun PlayerProgressSlider(
             interactionSource = trackInteractionSource,
             thumb = { Spacer(modifier = Modifier.size(0.dp)) },
             track = {
-                com.mochyy.mochymusic.ui.component.SeekBarTrack(
-                    style = seekBarStyle,
-                    fractionProvider = { fill.fraction },
-                    activeColor = barActiveColor,
-                    inactiveColor = Color.White.copy(alpha = 0.24f),
-                    animateWave = transportState.isPlaying,
-                    active = held,
-                    loading = showBuffering,
-                    clockRunning = active,
-                    expandProvider = { expand.value },
-                )
+                val markFraction = bestPart?.let { bp ->
+                    if (durationKnown && progress.value.duration > 0L) {
+                        (bp.startMs.toFloat() / progress.value.duration).coerceIn(0.02f, 0.98f)
+                    } else null
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .drawWithContent {
+                            drawContent()
+                            if (markFraction != null) {
+                                val x = size.width * markFraction
+                                val cy = size.height / 2f
+                                drawCircle(
+                                    color = Color(0xFFFFC14D).copy(alpha = 0.95f),
+                                    radius = 3.dp.toPx(),
+                                    center = Offset(x, cy),
+                                )
+                                drawCircle(
+                                    color = Color(0xFFFFC14D).copy(alpha = 0.35f),
+                                    radius = 6.dp.toPx(),
+                                    center = Offset(x, cy),
+                                )
+                            }
+                        },
+                ) {
+                    com.mochyy.mochymusic.ui.component.SeekBarTrack(
+                        style = seekBarStyle,
+                        fractionProvider = { fill.fraction },
+                        activeColor = barActiveColor,
+                        inactiveColor = Color.White.copy(alpha = 0.24f),
+                        animateWave = transportState.isPlaying,
+                        active = held,
+                        loading = showBuffering,
+                        clockRunning = active,
+                        expandProvider = { expand.value },
+                    )
+                }
             },
             modifier = Modifier
                 .fillMaxWidth()
@@ -312,6 +371,37 @@ fun PlayerProgressSlider(
                 )
             } else {
                 TimeText(text = elapsedText, style = timeStyle, color = timeColor)
+            }
+        }
+        val foundBestPart = bestPart
+        if (foundBestPart != null && durationKnown && !showLoading && failureLabel == null) {
+            val bestLabel = stringResource(R.string.player_best_part)
+            val bestTime = makeTimeString(foundBestPart.startMs)
+            Box(
+                modifier = Modifier
+                    .clip(com.mochyy.mochymusic.ui.theme.RoundedCornerShape(50))
+                    .background(Color.White.copy(alpha = 0.14f))
+                    .border(
+                        width = 0.5.dp,
+                        color = Color(0xFFFFC14D).copy(alpha = 0.45f),
+                        shape = com.mochyy.mochymusic.ui.theme.RoundedCornerShape(50),
+                    )
+                    .clickable {
+                        haptics.play(com.mochyy.mochymusic.ui.component.HapticCue.TAP)
+                        playerConnection.seekTo(foundBestPart.startMs)
+                        pendingSeek = foundBestPart.startMs
+                    }
+                    .padding(horizontal = 10.dp, vertical = 3.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "✦ $bestLabel · $bestTime",
+                    color = Color(0xFFFFD685),
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
         TimeText(

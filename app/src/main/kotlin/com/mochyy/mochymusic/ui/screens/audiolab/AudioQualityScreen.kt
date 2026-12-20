@@ -47,6 +47,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import com.mochyy.mochymusic.R
 import com.mochyy.mochymusic.constants.FastStartUpgradeKey
+import com.mochyy.mochymusic.constants.HiFiResamplerKey
+import com.mochyy.mochymusic.constants.HiResOutputKey
 import com.mochyy.mochymusic.constants.ProviderWaitDefaultSeconds
 import com.mochyy.mochymusic.constants.ProviderWaitKey
 import com.mochyy.mochymusic.constants.ProviderWaitMaxSeconds
@@ -90,6 +92,8 @@ fun AudioQualityScreen(
     var query by remember { mutableStateOf("") }
     val (studioOnly, setStudioOnly) = rememberPreference(StudioForVideosKey, defaultValue = false)
     val (fastStartUpgrade, setFastStartUpgrade) = rememberPreference(FastStartUpgradeKey, defaultValue = true)
+    val (hiResOutput, setHiResOutput) = rememberPreference(HiResOutputKey, defaultValue = false)
+    val (hiFiResampler, setHiFiResampler) = rememberPreference(HiFiResamplerKey, defaultValue = false)
     val (providerWait, setProviderWait) = rememberPreference(ProviderWaitKey, defaultValue = ProviderWaitDefaultSeconds)
 
     val entries by modules.entries.collectAsState()
@@ -176,6 +180,20 @@ fun AudioQualityScreen(
             },
             icon = painterResource(R.drawable.timer),
             iconShape = CircleShape,
+        ),
+        switchItem(
+            key = "Hi-Res float output",
+            title = stringResource(R.string.audiopass_hires),
+            icon = painterResource(R.drawable.music_note),
+            checked = hiResOutput,
+            onCheckedChange = setHiResOutput,
+        ),
+        switchItem(
+            key = "Hi-Fi resampler",
+            title = stringResource(R.string.audiopass_resampler),
+            icon = painterResource(R.drawable.speed),
+            checked = hiFiResampler,
+            onCheckedChange = setHiFiResampler,
         ),
     ).matching(query)
 

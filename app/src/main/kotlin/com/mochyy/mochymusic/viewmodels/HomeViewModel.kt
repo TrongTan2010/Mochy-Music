@@ -170,6 +170,70 @@ class HomeViewModel @Inject constructor(
     /** name of the installed service module currently replacing Home & algorithm (e.g. "Spotify", "Apple Music"), or null for default catalog */
     val activeHomeServiceName = MutableStateFlow<String?>(null)
 
+    enum class QuickHomeSource(val id: String, val label: String) {
+        YOUTUBE("youtube", "YT Music"),
+        SOUNDCLOUD("soundcloud", "SoundCloud"),
+        SPOTIFY("spotify", "Spotify"),
+    }
+
+    val quickHomeSource = MutableStateFlow(QuickHomeSource.YOUTUBE)
+    val quickSourceFeed = MutableStateFlow<ServiceHomeFeed?>(null)
+    val quickSourceLoading = MutableStateFlow(false)
+    val quickSourceNeedsSignIn = MutableStateFlow(false)
+    private val quickSourceCache = ConcurrentHashMap<String, Pair<String, ServiceHomeFeed>>()
+    private var quickSourceJob: kotlinx.coroutines.Job? = null
+
+    fun selectQuickHomeSource(source: QuickHomeSource, forceRefresh: Boolean = false) {
+        quickHomeSource.value = source
+        quickSourceJob?.cancel()
+        if (source == QuickHomeSource.YOUTUBE) {
+            quickSourceLoading.value = false
+            quickSourceNeedsSignIn.value = false
+            return
+        }
+        val module = ServiceIntegrationBackend.module(source.id)
+        if (module == null) {
+            quickSourceFeed.value = null
+            quickSourceLoading.value = false
+            quickSourceNeedsSignIn.value = source == QuickHomeSource.SPOTIFY
+            return
+        }
+        val state = runCatching { module.accountState() }.getOrNull()
+        if (source == QuickHomeSource.SPOTIFY && state !is com.mochyy.mochymusic.module.AccountState.SignedIn) {
+            quickSourceCache.remove(source.id)
+            quickSourceFeed.value = null
+            quickSourceLoading.value = false
+            quickSourceNeedsSignIn.value = true
+            return
+        }
+        quickSourceNeedsSignIn.value = false
+        val identity = when (state) {
+            is com.mochyy.mochymusic.module.AccountState.SignedIn -> "${source.id}:in:${state.label}"
+            else -> "${source.id}:anon"
+        }
+        val cached = quickSourceCache[source.id]
+        if (!forceRefresh && cached != null && cached.first == identity) {
+            quickSourceFeed.value = cached.second
+            quickSourceLoading.value = false
+            return
+        }
+        quickSourceFeed.value = if (cached != null && cached.first == identity) cached.second else null
+        quickSourceLoading.value = true
+        quickSourceJob = viewModelScope.launch(Dispatchers.IO) {
+            val hideExplicit = context.dataStore.get(HideExplicitKey, false)
+            val loaded = runCatching {
+                ServiceHomeProvider.loadHomeFeed(context, database, hideExplicit, module)
+            }.getOrNull()
+            if (loaded != null) {
+                quickSourceCache[source.id] = identity to loaded
+            }
+            if (quickHomeSource.value == source) {
+                quickSourceFeed.value = loaded ?: quickSourceCache[source.id]?.takeIf { it.first == identity }?.second
+                quickSourceLoading.value = false
+            }
+        }
+    }
+
     // keep video shelf flows lazy so offscreen home tabs stop holding active background combines
     val feedVideoKinds: StateFlow<Map<Int, FeedVideoKind>> = homePage
         .map { page ->
@@ -1473,6 +1537,10 @@ class HomeViewModel @Inject constructor(
                     lastStack = stack
                     clearOnlineHomeForProviderSwitch()
                     load()
+                }
+                val activeQuick = quickHomeSource.value
+                if (activeQuick != QuickHomeSource.YOUTUBE) {
+                    selectQuickHomeSource(activeQuick, forceRefresh = false)
                 }
             }
         }

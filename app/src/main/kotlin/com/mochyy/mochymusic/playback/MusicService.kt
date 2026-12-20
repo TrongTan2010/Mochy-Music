@@ -1803,6 +1803,7 @@ class MusicService :
         val reverbProcessor = ReverbAudioProcessor(audioFx)
         val loudnessProcessor = LoudnessAudioProcessor(audioFx, trackLevel)
         val eightDProcessor = EightDAudioProcessor(audioFx)
+        val studioFxProcessor = com.mochyy.mochymusic.eq.audio.StudioFxAudioProcessor(audioFx)
 
         val silenceProcessor = SilenceDetectorAudioProcessor { handleLongSilenceDetected() }
         val crossmixProcessor = CrossmixTransitionAudioProcessor()
@@ -1872,6 +1873,7 @@ class MusicService :
 
         val chainProcessor = com.mochyy.mochymusic.playback.audio.AudioFxChainProcessor(
             eq = eqProcessor,
+            studioFx = studioFxProcessor,
             mixer = mixerProcessor,
             stage = stageProcessor,
             spatial = spatialProcessor,
@@ -6311,7 +6313,7 @@ class MusicService :
         return sourceModules.order.value.takeWhile { it != youTube }.any { id ->
             val module = sourceModules.module(id)
             id !in skip && module != null && sourceModules.isUsableForStream(id) &&
-                QualityAutoUpgrade.isLosslessConfigured(module, sourceModules.playbackPicks(id, module))
+                QualityAutoUpgrade.isUpgradeCandidate(module, sourceModules.playbackPicks(id, module))
         }
     }
 
@@ -6321,7 +6323,7 @@ class MusicService :
         val module = sourceModules.module(found.providerId)
         val fresh = System.currentTimeMillis() - found.at < QualityAutoUpgrade.UpgradedMemoryMs
         if (!fresh || module == null || found.providerId in skip || !sourceModules.isUsableForStream(found.providerId) ||
-            !QualityAutoUpgrade.isLosslessConfigured(module, sourceModules.playbackPicks(found.providerId, module))) {
+            !QualityAutoUpgrade.isUpgradeCandidate(module, sourceModules.playbackPicks(found.providerId, module))) {
             upgradedStreams.remove(mediaId)
             return null
         }
@@ -6350,7 +6352,7 @@ class MusicService :
         val route = sourceModules.route(track, skip, startAtCd = true) as? com.mochyy.mochymusic.modules.SourceModules.Route.Module ?: return null
         val from = streamFacts.value[mediaId]?.codec ?: "OPUS"
         val to = QualityAutoUpgrade.codecOf(route.stream)
-        if (to.equals(from, ignoreCase = true) || from.uppercase() in setOf("ALAC", "FLAC", "PCM")) return null
+        if (!QualityAutoUpgrade.isHigherTier(from, to)) return null
         return QualityUpgradeDirector.Found(
             mediaId = mediaId,
             providerId = route.module.info.id,
@@ -6733,6 +6735,21 @@ class MusicService :
         override suspend fun find(mediaId: String): QualityUpgradeDirector.Found? = findBetterCopy(mediaId)
 
         override suspend fun higher(previous: QualityUpgradeDirector.Found): QualityUpgradeDirector.Found? {
+            if (QualityAutoUpgrade.codecTier(previous.toCodec) < 3) {
+                val track = trackQueryOf(previous.mediaId) ?: return null
+                val skip = recentFailures(previous.mediaId) + previous.providerId
+                val route = sourceModules.route(track, skip, startAtCd = true) as? com.mochyy.mochymusic.modules.SourceModules.Route.Module ?: return null
+                val to = QualityAutoUpgrade.codecOf(route.stream)
+                if (QualityAutoUpgrade.codecTier(to) < 3) return null
+                return QualityUpgradeDirector.Found(
+                    mediaId = previous.mediaId,
+                    providerId = route.module.info.id,
+                    providerName = route.module.info.name,
+                    stream = route.stream,
+                    fromCodec = QualityAutoUpgrade.spoken(previous.toCodec),
+                    toCodec = QualityAutoUpgrade.spoken(to),
+                )
+            }
             val id = previous.providerId
             val web = sourceModules.module(id) as? com.mochyy.mochymusic.modules.web.WebModule ?: return null
             if (!sourceModules.isUsableForStream(id) || !fastStartAllowed()) return null

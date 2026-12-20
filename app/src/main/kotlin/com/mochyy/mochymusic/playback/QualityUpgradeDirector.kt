@@ -136,8 +136,10 @@ internal class QualityUpgradeDirector(private val scope: () -> CoroutineScope, p
             why = "the decoded audio did not improve"
             val decoded = loading.audioFormat ?: return
             val codec = StreamFacts.codecOf(decoded.sampleMimeType) ?: return
-            if (codec !in setOf("FLAC", "ALAC", "PCM")) return
-            if (previous != null && decoded.sampleRate <= maxOf(48000, outgoing.audioFormat?.sampleRate ?: 0)) return
+            val outgoingFormat = outgoing.audioFormat
+            val outgoingCodec = StreamFacts.codecOf(outgoingFormat?.sampleMimeType) ?: found.fromCodec
+            val outgoingRate = outgoingFormat?.sampleRate ?: 0
+            if (!QualityAutoUpgrade.isHigherTier(outgoingCodec, codec, outgoingRate, decoded.sampleRate)) return
             if (host.currentPlayer !== outgoing || !host.canSwap() || !outgoing.isPlaying || !loading.isPlaying ||
                 outgoing.currentMediaItem?.mediaId != mediaId || loading.currentMediaItem?.mediaId != mediaId ||
                 abs(loading.currentPosition - outgoing.currentPosition - alignment.offsetMs) > 80L) return
@@ -155,7 +157,11 @@ internal class QualityUpgradeDirector(private val scope: () -> CoroutineScope, p
                 host.note(mediaId, "Stayed on ${found.fromCodec}: $why")
             }
         }
-        if (previous == null && found.providerId.startsWith("web.") && (host.currentPlayer.audioFormat?.sampleRate ?: 0) <= 48000) {
+        val currentCodec = host.currentPlayer.audioFormat?.let { StreamFacts.codecOf(it.sampleMimeType) } ?: found.toCodec
+        val currentRate = host.currentPlayer.audioFormat?.sampleRate ?: 0
+        val wantsLosslessFollowUp = QualityAutoUpgrade.codecTier(currentCodec, currentRate) < 3
+        val wantsHiResFollowUp = found.providerId.startsWith("web.") && currentRate <= 48_000
+        if (previous == null && (wantsLosslessFollowUp || wantsHiResFollowUp)) {
             delay(4500)
             val player = host.currentPlayer
             if (player === copy && player.currentMediaItem?.mediaId == mediaId && player.isPlaying && host.canSwap() &&

@@ -146,8 +146,8 @@ class LyricsAutoSync(
     }
 
     private companion object {
-        /** The same range the offset slider has. */
-        const val MaxOffsetMs = 10_000
+        /** The same range the offset slider has (±120 s for full MV intro/outro alignment). */
+        const val MaxOffsetMs = 120_000
         const val MaxSongUs = 15 * 60_000_000L
         const val TimeoutMs = 120_000L
         /** Below this the match is too unsure to save at all. */

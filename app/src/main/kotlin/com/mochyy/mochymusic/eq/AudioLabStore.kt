@@ -206,6 +206,9 @@ class AudioLabStore @Inject constructor(
     private val _eightD = MutableStateFlow((load("eight_d") ?: EightDSettings()).normalized())
     val eightD: StateFlow<EightDSettings> = _eightD.asStateFlow()
 
+    private val _studioFx = MutableStateFlow((load("studio_fx") ?: StudioFxSettings()).normalized())
+    val studioFx: StateFlow<StudioFxSettings> = _studioFx.asStateFlow()
+
     /** MusicService applies this to whichever player is playing */
     private val _playback = MutableStateFlow(load("playback") ?: PlaybackSettings())
     val playback: StateFlow<PlaybackSettings> = _playback.asStateFlow()
@@ -233,8 +236,9 @@ class AudioLabStore @Inject constructor(
         },
         stage,
         eightD,
+        studioFx,
         mixer.state.map { it.enabled },
-    ) { others, stage, eightD, mixerOn -> others || stage.enabled || eightD.enabled || mixerOn }.distinctUntilChanged()
+    ) { others, stage, eightD, sfx, mixerOn -> others || stage.enabled || eightD.enabled || sfx.hasAnyEnabled() || mixerOn }.distinctUntilChanged()
 
     init {
         migrateLegacyEqualizer()
@@ -273,6 +277,13 @@ class AudioLabStore @Inject constructor(
 
     fun updateEightD(transform: (EightDSettings) -> EightDSettings) {
         _eightD.update { transform(it).normalized() }
+        pushFx()
+        saveIntoFxPreset()
+        scheduleSave()
+    }
+
+    fun updateStudioFx(transform: (StudioFxSettings) -> StudioFxSettings) {
+        _studioFx.update { transform(it).normalized() }
         pushFx()
         saveIntoFxPreset()
         scheduleSave()
@@ -361,6 +372,7 @@ class AudioLabStore @Inject constructor(
         _spatial.value = preset.spatial
         _playback.value = preset.playback.let { it.copy(speed = it.speed.coerceIn(MinSpeed, MaxSpeed)) }
         _volume.value = preset.volume
+        _studioFx.value = preset.studioFx.normalized()
         _stage.value = preset.stage.copy(outputKinds = _stage.value.outputKinds)
         _fxPresetId.value = id
         pushFx()
@@ -395,6 +407,7 @@ class AudioLabStore @Inject constructor(
         spatial = _spatial.value,
         playback = _playback.value,
         volume = _volume.value,
+        studioFx = _studioFx.value,
         stage = _stage.value.copy(outputKinds = emptyMap()),
     )
 
@@ -464,6 +477,7 @@ class AudioLabStore @Inject constructor(
         audioFx.stage = stage.toParams(speaker = _stageOutput.value.isSpeaker(stage))
         if (stage.enabled) loadHrtf()
         audioFx.eightD = _eightD.value.toParams()
+        audioFx.studioFx = _studioFx.value.toParams()
         audioFx.replayGain = _normalize.value.toParams()
         val curve = _volume.value.toCurve()
         if (curve != audioFx.volumeCurve) audioFx.volumeCurve = curve
@@ -479,6 +493,7 @@ class AudioLabStore @Inject constructor(
                 putString("loudness", json.encodeToString(LoudnessSettings.serializer(), _loudness.value))
                 putString("spatial", json.encodeToString(SpatialSettings.serializer(), _spatial.value))
                 putString("eight_d", json.encodeToString(EightDSettings.serializer(), _eightD.value))
+                putString("studio_fx", json.encodeToString(StudioFxSettings.serializer(), _studioFx.value))
                 putString("playback", json.encodeToString(PlaybackSettings.serializer(), _playback.value))
                 putString("volume", json.encodeToString(VolumeSettings.serializer(), _volume.value))
                 putString("normalize", json.encodeToString(NormalizeSettings.serializer(), _normalize.value))
@@ -537,20 +552,20 @@ class AudioLabStore @Inject constructor(
         scheduleSave()
     }
 
-    /** seeds BitChord's quick FX vibes once on first run; users can rename, edit, or delete them freely afterwards */
+    /** seeds BitChord's quick FX vibes (with full Studio FX settings) once; users can rename, edit, or delete them freely afterwards */
     private fun seedDefaultFxVibes() {
-        if (prefs.getBoolean("fx_vibes_seeded_v1", false)) return
-        val existingIds = _fxPresets.value.map { it.id }.toSet()
-        val missing = defaultFxVibes().filterNot { it.id in existingIds }
-        if (missing.isNotEmpty()) {
-            _fxPresets.update { it + missing }
-        }
+        if (prefs.getBoolean("fx_vibes_seeded_v2", false)) return
+        val vibes = defaultFxVibes()
+        val vibeIds = vibes.map { it.id }.toSet()
+        val userPresets = _fxPresets.value.filterNot { it.id in vibeIds }
+        _fxPresets.value = userPresets + vibes
         prefs.edit {
             putString(
                 "fx_presets",
                 json.encodeToString(kotlinx.serialization.builtins.ListSerializer(FxPreset.serializer()), _fxPresets.value),
             )
             putBoolean("fx_vibes_seeded_v1", true)
+            putBoolean("fx_vibes_seeded_v2", true)
         }
     }
 
@@ -562,59 +577,69 @@ class AudioLabStore @Inject constructor(
             FxPreset(
                 id = "vibe_club_bass",
                 name = "Club Bass",
-                loudness = LoudnessSettings(enabled = true, boostDb = 5.5f, compression = 0.35f),
+                loudness = LoudnessSettings(enabled = true, boostDb = 4.5f, compression = 0.30f),
                 reverb = ReverbSettings(
                     enabled = true,
-                    mix = 0.28f,
+                    mix = 0.24f,
                     roomSize = 0.42f,
                     damping = 0.55f,
-                    wet = 0.35f,
+                    wet = 0.32f,
                     preDelayMs = 8f,
                     lowCutHz = 220f,
                     presetId = "room",
                 ),
-                spatial = SpatialSettings(enabled = true, mode = SpatialMode.Crossfeed, cutoffHz = 650f, feedDb = 4.0f, amount = 0.8f),
+                studioFx = StudioFxSettings(bassBoostEnabled = true, bassBoostDb = 6.5f, bassBoostFreqHz = 85f, bassPunch = 0.45f),
             ),
             FxPreset(
                 id = "vibe_concert_hall",
                 name = "Concert Hall",
                 reverb = ReverbSettings(enabled = true).withPreset(hallPreset),
                 spatial = SpatialSettings(enabled = true, mode = SpatialMode.Crossfeed, cutoffHz = 700f, feedDb = 4.5f, speakerAngle = 35f, amount = 1f),
+                studioFx = StudioFxSettings(stereoWidthEnabled = true, stereoWidth = 1.45f, bassMonoLock = true),
             ),
             FxPreset(
                 id = "vibe_warm_vinyl",
                 name = "Warm Vinyl",
                 reverb = ReverbSettings(
                     enabled = true,
-                    mix = 0.32f,
+                    mix = 0.28f,
                     roomSize = 0.35f,
                     damping = 0.72f,
-                    wet = 0.40f,
+                    wet = 0.38f,
                     preDelayMs = 6f,
                     lowCutHz = 260f,
                     presetId = "studio",
                 ),
-                loudness = LoudnessSettings(enabled = true, boostDb = 2.5f, compression = 0.25f),
-                spatial = SpatialSettings(enabled = true, mode = SpatialMode.Crossfeed, cutoffHz = 600f, feedDb = 5.0f, amount = 0.7f),
+                studioFx = StudioFxSettings(
+                    tubeWarmthEnabled = true,
+                    tubeDrive = 0.55f,
+                    tubeMix = 0.70f,
+                    bassBoostEnabled = true,
+                    bassBoostDb = 2.0f,
+                    bassBoostFreqHz = 90f,
+                    bassPunch = 0.15f,
+                ),
             ),
             FxPreset(
                 id = "vibe_vocal_studio",
                 name = "Vocal Studio",
-                reverb = ReverbSettings(enabled = true).withPreset(studioPreset).copy(mix = 0.26f, wet = 0.32f),
-                loudness = LoudnessSettings(enabled = true, boostDb = 3.0f, compression = 0.22f),
+                reverb = ReverbSettings(enabled = true).withPreset(studioPreset).copy(mix = 0.22f, wet = 0.28f),
+                loudness = LoudnessSettings(enabled = true, boostDb = 2.5f, compression = 0.22f),
+                studioFx = StudioFxSettings(vocalClarityEnabled = true, vocalFocus = 0.65f, vocalAir = 0.50f),
             ),
             FxPreset(
                 id = "vibe_night_mode",
                 name = "Night Mode",
                 loudness = LoudnessSettings(enabled = true, boostDb = 4.0f, compression = 0.55f),
                 volume = VolumeSettings(enabled = true, exponent = 1.6f, limit = 0.85f),
-                spatial = SpatialSettings(enabled = true, mode = SpatialMode.Crossfeed, cutoffHz = 700f, feedDb = 4.5f, amount = 0.75f),
+                studioFx = StudioFxSettings(vocalClarityEnabled = true, vocalFocus = 0.35f, vocalAir = 0.20f),
             ),
             FxPreset(
                 id = "vibe_dream_8d",
                 name = "Dream 8D",
-                eightD = EightDSettings(enabled = true, rotationSpeedHz = 0.14f, depth = 0.85f, reverbLevel = 0.48f),
-                reverb = ReverbSettings(enabled = true).withPreset(dreamPreset).copy(mix = 0.45f, wet = 0.55f),
+                eightD = EightDSettings(enabled = true, rotationSpeedHz = 0.14f, depth = 0.85f, reverbLevel = 0.45f),
+                reverb = ReverbSettings(enabled = true).withPreset(dreamPreset).copy(mix = 0.42f, wet = 0.52f),
+                studioFx = StudioFxSettings(echoEnabled = true, echoDelayMs = 280f, echoFeedback = 0.30f, echoMix = 0.22f, echoPingPong = true),
             ),
         )
     }

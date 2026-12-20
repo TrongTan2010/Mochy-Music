@@ -715,6 +715,10 @@ fun HomeScreen(
     val feedVideoRows by viewModel.feedVideoRows.collectAsStateWithLifecycle()
     val homeCategories by viewModel.homeCategories.collectAsStateWithLifecycle()
     val activeHomeServiceName by viewModel.activeHomeServiceName.collectAsStateWithLifecycle()
+    val quickHomeSource by viewModel.quickHomeSource.collectAsStateWithLifecycle()
+    val quickSourceFeed by viewModel.quickSourceFeed.collectAsStateWithLifecycle()
+    val quickSourceLoading by viewModel.quickSourceLoading.collectAsStateWithLifecycle()
+    val quickSourceNeedsSignIn by viewModel.quickSourceNeedsSignIn.collectAsStateWithLifecycle()
 
     val speedDialItems by viewModel.speedDialItems.collectAsStateWithLifecycle()
     val pinnedItems by viewModel.pinnedItems.collectAsStateWithLifecycle()
@@ -1361,6 +1365,112 @@ fun HomeScreen(
                             bottom = LocalPlayerAwareWindowInsets.current.asPaddingValues().calculateBottomPadding()
                         )
                     ) {
+                item(key = "quick_source_switcher", contentType = "sourceSwitcher") {
+                    QuickSourceSwitcherRow(
+                        selected = quickHomeSource,
+                        onSelect = { source -> viewModel.selectQuickHomeSource(source) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(
+                                top = WindowInsets.stableSystemBars.asPaddingValues().calculateTopPadding() + 72.dp,
+                                bottom = 10.dp,
+                                start = HomeContentInset,
+                                end = HomeContentInset,
+                            ),
+                    )
+                }
+
+                if (quickHomeSource != HomeViewModel.QuickHomeSource.YOUTUBE) {
+                    if (quickSourceNeedsSignIn) {
+                        item(key = "quick_source_signin", contentType = "sourceSignIn") {
+                            QuickSourceSignInCard(
+                                serviceName = quickHomeSource.label,
+                                onSignIn = {
+                                    navController.navigate(
+                                        com.mochyy.mochymusic.ui.screens.settings.modules.moduleRoute(quickHomeSource.id),
+                                    )
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = HomeContentInset, vertical = 12.dp),
+                            )
+                        }
+                    } else if (quickSourceLoading && quickSourceFeed == null) {
+                        item(key = "quick_source_loading", contentType = "sourceLoading") {
+                            BonesHost {
+                                HomeCompactTopBones(isHopIn = false)
+                            }
+                        }
+                    } else {
+                        val feed = quickSourceFeed
+                        val sections = feed?.homePage?.sections.orEmpty()
+                        val categories = feed?.categories.orEmpty()
+                        if (feed == null || (sections.isEmpty() && categories.isEmpty())) {
+                            item(key = "quick_source_empty", contentType = "sourceEmpty") {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = HomeContentInset, vertical = 48.dp),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.home_source_empty, quickHomeSource.label),
+                                        color = Color.White.copy(alpha = 0.72f),
+                                        fontSize = 15.sp,
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(50))
+                                            .background(Color.White.copy(alpha = 0.14f))
+                                            .clickable { viewModel.selectQuickHomeSource(quickHomeSource, forceRefresh = true) }
+                                            .padding(horizontal = 20.dp, vertical = 10.dp),
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.home_source_retry),
+                                            color = Color.White,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 14.sp,
+                                        )
+                                    }
+                                }
+                            }
+                        } else {
+                            sections.forEachIndexed { idx, section ->
+                                if (section.items.isNotEmpty()) {
+                                    item(key = "qs_sec_title_${quickHomeSource.id}_$idx", contentType = "title") {
+                                        HomeSectionTitle(title = section.title, label = feed.serviceName)
+                                    }
+                                    item(key = "qs_sec_row_${quickHomeSource.id}_$idx", contentType = "cardRow") {
+                                        HomeCardRow(
+                                            rowKey = "qs_${quickHomeSource.id}_$idx",
+                                            items = section.items,
+                                            revealSeen = revealSeen,
+                                            key = { it.id },
+                                            content = ytItemCard,
+                                        )
+                                    }
+                                }
+                            }
+                            categories.forEachIndexed { idx, category ->
+                                if (category.items.isNotEmpty()) {
+                                    item(key = "qs_cat_title_${quickHomeSource.id}_$idx", contentType = "title") {
+                                        HomeSectionTitle(title = category.title, label = category.label ?: feed.serviceName)
+                                    }
+                                    item(key = "qs_cat_row_${quickHomeSource.id}_$idx", contentType = "cardRow") {
+                                        HomeCardRow(
+                                            rowKey = "qsc_${quickHomeSource.id}_$idx",
+                                            items = category.items,
+                                            revealSeen = revealSeen,
+                                            key = { it.id },
+                                            content = ytItemCard,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
                 when (homeStyle) {
                     HomeStyle.MOCHYY -> {
                         item(key = "hero", contentType = "hero") {
@@ -1872,6 +1982,7 @@ fun HomeScreen(
                 item(key = "bottom_spacer", contentType = "spacer") {
                     Spacer(modifier = Modifier.height(30.dp))
                 }
+                } // end else (YOUTUBE quickHomeSource)
             }
             }
 
@@ -2050,5 +2161,91 @@ fun HomeScreen(
 
         }
     }
+    }
+}
+
+@Composable
+private fun QuickSourceSwitcherRow(
+    selected: HomeViewModel.QuickHomeSource,
+    onSelect: (HomeViewModel.QuickHomeSource) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier,
+    ) {
+        HomeViewModel.QuickHomeSource.entries.forEach { source ->
+            val active = source == selected
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(if (active) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.08f))
+                    .border(
+                        width = if (active) 1.dp else 0.6.dp,
+                        color = if (active) Color.White.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.20f),
+                        shape = RoundedCornerShape(50),
+                    )
+                    .clickable { onSelect(source) }
+                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = source.label,
+                    color = if (active) Color.White else Color.White.copy(alpha = 0.72f),
+                    fontFamily = InterFontFamily,
+                    fontSize = 12.sp,
+                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickSourceSignInCard(
+    serviceName: String,
+    onSignIn: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = modifier
+            .clip(RoundedCornerShape(24.dp))
+            .background(Color.White.copy(alpha = 0.09f))
+            .border(0.8.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(24.dp))
+            .padding(20.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.home_source_signin_title, serviceName),
+            color = Color.White,
+            fontFamily = InterFontFamily,
+            fontSize = 19.sp,
+            fontWeight = FontWeight.Bold,
+        )
+        Text(
+            text = stringResource(R.string.home_source_signin_body, serviceName),
+            color = Color.White.copy(alpha = 0.72f),
+            fontFamily = InterFontFamily,
+            fontSize = 13.sp,
+            lineHeight = 18.sp,
+        )
+        Spacer(Modifier.height(4.dp))
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(50))
+                .background(Color.White)
+                .clickable(onClick = onSignIn)
+                .padding(horizontal = 20.dp, vertical = 10.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.home_source_signin_button),
+                color = Color.Black,
+                fontFamily = InterFontFamily,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+            )
+        }
     }
 }
