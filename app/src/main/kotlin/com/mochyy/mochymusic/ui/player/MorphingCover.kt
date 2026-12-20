@@ -234,7 +234,7 @@ private class MorphEndpointsPx(
 ) {
     fun miniTextXPx(): Float = miniArtXPx + miniArtWidthProvider() + 12f * dpPx
 
-    fun miniTextWidthPx(): Float = (firstButtonXPx - 10f * dpPx - miniTextXPx()).coerceAtLeast(0f)
+    fun miniTextWidthPx(): Float = (firstButtonXPx - 36f * dpPx - miniTextXPx()).coerceAtLeast(0f)
 
     // writes the full size cover box into an existing array so frame loops allocate nothing
     fun fillFullArt(out: FloatArray) {
@@ -584,7 +584,7 @@ fun MorphingCover(
         val miniSkipSize = 36.dp * miniScale
         val miniSkipX = maxWidth - pillFrame.end - 12.dp - miniSkipSize
         val miniSkipY = (miniHeight - miniSkipSize) / 2
-        val miniPlayX = miniSkipX - 8.dp - miniPlaySize
+        val miniPlayX = miniSkipX - 10.dp - miniPlaySize
         val miniPlayY = (miniHeight - miniPlaySize) / 2
         val miniPrevX = miniPlayX - 8.dp - miniSkipSize
         val firstButtonX = if (pillFrame.withPrevious) miniPrevX else miniPlayX
@@ -767,6 +767,24 @@ fun MorphingCover(
                 (!editMode && coverStyle == PlayerCoverStyle.EDGE_TO_EDGE && glassBlur && lyricsProgressProvider() < 1f)
             )
     }
+    val miniDiscAngle = remember { mutableFloatStateOf(0f) }
+    val miniDiscSpinning by remember(progressProvider, isPlaying) {
+        derivedStateOf { isPlaying && progressProvider() < 0.15f }
+    }
+    LaunchedEffect(miniDiscSpinning) {
+        if (!miniDiscSpinning) return@LaunchedEffect
+        var lastNs = 0L
+        while (isActive) {
+            withFrameNanos { now ->
+                if (lastNs != 0L) {
+                    val dtSec = ((now - lastNs) / 1_000_000_000f).coerceIn(0f, 0.1f)
+                    miniDiscAngle.floatValue = (miniDiscAngle.floatValue + dtSec * 24f) % 360f
+                }
+                lastNs = now
+            }
+        }
+    }
+
     val captureVisible = remember { derivedStateOf { captureActive.value() } }
     Box(
         modifier = modifier.glassRoot(glassState, isActive = { captureVisible.value })
@@ -783,15 +801,6 @@ fun MorphingCover(
 
         // a look's own mini player draws in the pill in place of mochy's words and buttons; the cover stays mochy's, so it still grows into the player
         val moduleMini = com.mochyy.mochymusic.modules.skin.ActiveSkin.mini?.takeIf { !pillFrame.merged }
-        if (moduleMini == null) {
-            ColorOs17MiniProgressBar(
-                progressProvider = progressProvider,
-                endpointsPx = endpointsPx,
-                trackMediaId = trackInfo.mediaId,
-                isPlaying = isPlaying,
-                miniAmbient = miniAmbient ?: ambient,
-            )
-        }
         if (moduleMini != null) {
             val miniTextStartDp = with(density) { endpointsPx.miniTextXPx().toDp() }
             com.mochyy.mochymusic.ui.player.styles.ModuleMiniPlayer(
@@ -873,7 +882,7 @@ fun MorphingCover(
                     coverStyle == PlayerCoverStyle.SQUARED -> SquaredCoverCornerRadius
                     else -> 0.dp
                 }
-                val collapsedCoverRadius = if (com.mochyy.mochymusic.ui.theme.LookShapes.square) 0.dp else 15.dp
+                val collapsedCoverRadius = if (com.mochyy.mochymusic.ui.theme.LookShapes.square) 0.dp else (endpoints.miniArtHeight / 2)
                 val base = lerp(collapsedCoverRadius, expandedRadius, coverGrowth(p, endpointsPx.growLate && !intoModule))
                 val radiusPx = with(density) { lerp(base, LyricsHeaderCornerRadius, lp).toPx() }
                 val localW = (artW / uScale).coerceAtMost(side)
@@ -1043,6 +1052,13 @@ fun MorphingCover(
                         translationY = (artY + artH * 0.5f) - placedCenter[1]
                         scaleX = totalScale
                         scaleY = totalScale
+                        rotationZ = if (!isDiscStyle && p < 0.25f) {
+                            val angle = miniDiscAngle.floatValue % 360f
+                            val shortest = if (angle > 180f) angle - 360f else angle
+                            shortest * (1f - p / 0.25f)
+                        } else {
+                            0f
+                        }
 
                         // the moving fade mask already applies the pause filter on both the sheet and lyrics flights
                         val settled = (p <= 0.001f || p >= 0.999f) && (lp <= 0.001f || lp >= 0.999f)
@@ -1405,12 +1421,23 @@ fun MorphingCover(
         }
 
         if (moduleMini == null) {
+            ColorOs17MiniDiscOverlay(
+                progressProvider = progressProvider,
+                endpointsPx = endpointsPx,
+                miniAmbient = miniAmbient ?: ambient,
+            )
             MiniSongInfo(
                 carousel = carousel,
                 trackInfo = trackInfo,
                 progressProvider = progressProvider,
                 horizontalOffsetProvider = horizontalOffsetProvider,
                 endpointsPx = endpointsPx,
+            )
+            ColorOs17MiniWaveform(
+                progressProvider = progressProvider,
+                endpointsPx = endpointsPx,
+                isPlaying = isPlaying,
+                miniAmbient = miniAmbient ?: ambient,
             )
 
             if (pillFrame.withPrevious) {
@@ -1431,6 +1458,12 @@ fun MorphingCover(
                         alpha = (1f - (p / 0.5f)).coerceIn(0f, 1f)
                     }
             ) {
+                ColorOs17PlayProgressRing(
+                    progressProvider = progressProvider,
+                    trackMediaId = trackInfo.mediaId,
+                    isPlaying = isPlaying,
+                    miniAmbient = miniAmbient ?: ambient,
+                )
                 val miniHaptics = LocalMochyHaptics.current
                 MiniPlayerButton(
                     progressProvider = progressProvider,
@@ -1563,34 +1596,20 @@ private fun MiniPlayerButton(
             .then(
                 if (luminousBackdrop) {
                     Modifier.drawBehind {
-                        val r = size.minDimension / 2f + 2.dp.toPx()
+                        val r = size.minDimension / 2f
                         val cy = size.height / 2f
                         val cx = size.width / 2f
                         drawCircle(
                             brush = Brush.verticalGradient(
                                 colors = listOf(
-                                    Color.White.copy(alpha = 0.17f),
-                                    Color.White.copy(alpha = 0.07f),
+                                    Color.White.copy(alpha = 0.16f),
+                                    Color.White.copy(alpha = 0.06f),
                                 ),
                                 startY = cy - r,
                                 endY = cy + r,
                             ),
                             radius = r,
                             center = Offset(cx, cy),
-                        )
-                        val strokePx = 0.9.dp.toPx()
-                        drawCircle(
-                            brush = Brush.verticalGradient(
-                                colors = listOf(
-                                    Color.White.copy(alpha = 0.34f),
-                                    Color.White.copy(alpha = 0.10f),
-                                ),
-                                startY = cy - r,
-                                endY = cy + r,
-                            ),
-                            radius = (r - strokePx / 2f).coerceAtLeast(0f),
-                            center = Offset(cx, cy),
-                            style = Stroke(strokePx),
                         )
                     }
                 } else {
@@ -2229,8 +2248,8 @@ private fun SheetPillGlass(
                     val seam = miniAmbient?.seam() ?: accent
                     drawRect(
                         brush = Brush.radialGradient(
-                            0f to accent.copy(alpha = 0.36f * pillAlpha),
-                            0.45f to seam.copy(alpha = 0.14f * pillAlpha),
+                            0f to accent.copy(alpha = 0.44f * pillAlpha),
+                            0.48f to seam.copy(alpha = 0.18f * pillAlpha),
                             1f to Color.Transparent,
                             center = Offset(36.dp.toPx(), size.height * 0.5f),
                             radius = (size.height * 1.65f).coerceAtLeast(1f),
@@ -2239,45 +2258,159 @@ private fun SheetPillGlass(
                     drawRect(
                         brush = Brush.radialGradient(
                             colors = listOf(
-                                seam.copy(alpha = 0.14f * pillAlpha),
+                                accent.copy(alpha = 0.18f * pillAlpha),
                                 Color.Transparent,
                             ),
                             center = Offset(size.width * 0.85f, size.height * 0.5f),
                             radius = (size.height * 1.4f).coerceAtLeast(1f),
                         ),
                     )
-                    val rimH = 1.dp.toPx()
-                    val rimTint = androidx.compose.ui.graphics.lerp(Color.White, accent, 0.35f)
-                    drawRect(
-                        brush = Brush.horizontalGradient(
-                            colors = listOf(
-                                Color.Transparent,
-                                rimTint.copy(alpha = 0.38f * pillAlpha),
-                                Color.Transparent,
-                            ),
-                            startX = size.width * 0.06f,
-                            endX = size.width * 0.94f,
-                        ),
-                        topLeft = Offset.Zero,
-                        size = Size(size.width, rimH),
-                    )
                 },
         )
     }
 }
 
-// ColorOS 17 Living Flow integrated comet-trail progress bar with track-switch/toggle light pulse
+// ColorOS 17 Fluid Cloud vinyl disc halo rim & center spindle pin while collapsed
 @Composable
-private fun ColorOs17MiniProgressBar(
+private fun ColorOs17MiniDiscOverlay(
     progressProvider: () -> Float,
     endpointsPx: MorphEndpointsPx,
-    trackMediaId: String,
+    miniAmbient: AmbientColors?,
+) {
+    val visible by remember(progressProvider) { derivedStateOf { progressProvider() < 0.14f } }
+    if (!visible) return
+    val pillFrame = com.mochyy.mochymusic.ui.component.LocalMiniPillFrame.current
+    Spacer(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(pillFrame.height)
+            .drawBehind {
+                val p = progressProvider().coerceIn(0f, 1f)
+                val a = (1f - p / 0.10f).coerceIn(0f, 1f)
+                if (a <= 0.005f || com.mochyy.mochymusic.ui.theme.LookShapes.square) return@drawBehind
+                val r = endpointsPx.miniArtHeightPx * 0.5f
+                val cx = endpointsPx.miniArtXPx + r
+                val cy = endpointsPx.miniArtYPx + r
+                val accent = miniAmbient?.tone(ToneAccent) ?: Color.White
+                val rimStroke = 1.1.dp.toPx()
+                val rimTint = androidx.compose.ui.graphics.lerp(Color.White, accent, 0.35f)
+                drawCircle(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(
+                            rimTint.copy(alpha = 0.55f * a),
+                            rimTint.copy(alpha = 0.15f * a),
+                        ),
+                        startY = cy - r,
+                        endY = cy + r,
+                    ),
+                    radius = r,
+                    center = Offset(cx, cy),
+                    style = Stroke(rimStroke),
+                )
+                val hubR = 4.8.dp.toPx()
+                drawCircle(
+                    color = Color.Black.copy(alpha = 0.42f * a),
+                    radius = hubR,
+                    center = Offset(cx, cy),
+                )
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.50f * a),
+                    radius = hubR,
+                    center = Offset(cx, cy),
+                    style = Stroke(0.9.dp.toPx()),
+                )
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.72f * a),
+                    radius = 1.6.dp.toPx(),
+                    center = Offset(cx, cy),
+                )
+            },
+    )
+}
+
+// ColorOS 17 Fluid Cloud 4-bar live audio waveform between song info and Play/Pause progress ring
+@Composable
+private fun ColorOs17MiniWaveform(
+    progressProvider: () -> Float,
+    endpointsPx: MorphEndpointsPx,
     isPlaying: Boolean,
     miniAmbient: AmbientColors?,
 ) {
     val visible by remember(progressProvider) { derivedStateOf { progressProvider() < 0.14f } }
     if (!visible) return
     val pillFrame = com.mochyy.mochymusic.ui.component.LocalMiniPillFrame.current
+    val activity = animateFloatAsState(
+        targetValue = if (isPlaying) 1f else 0f,
+        animationSpec = tween(320, easing = FastOutSlowInEasing),
+        label = "miniWaveActivity",
+    )
+    val waveTime = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(isPlaying) {
+        if (!isPlaying) return@LaunchedEffect
+        var lastNs = 0L
+        while (isActive) {
+            withFrameNanos { now ->
+                if (lastNs != 0L) {
+                    val dt = ((now - lastNs) / 1_000_000_000f).coerceIn(0f, 0.1f)
+                    waveTime.floatValue += dt
+                }
+                lastNs = now
+            }
+        }
+    }
+    Spacer(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(pillFrame.height)
+            .drawBehind {
+                val p = progressProvider().coerceIn(0f, 1f)
+                val a = (1f - p / 0.10f).coerceIn(0f, 1f)
+                if (a <= 0.005f) return@drawBehind
+                val barW = 2.6.dp.toPx()
+                val gap = 2.6.dp.toPx()
+                val totalW = barW * 4f + gap * 3f
+                val startX = endpointsPx.firstButtonXPx - 10.dp.toPx() - totalW
+                if (startX < endpointsPx.miniTextXPx()) return@drawBehind
+                val centerY = size.height * 0.5f
+                val minH = 4.dp.toPx()
+                val maxH = 16.dp.toPx()
+                val t = waveTime.floatValue
+                val act = activity.value
+                val freqs = floatArrayOf(4.4f, 5.8f, 3.9f, 5.2f)
+                val phases = floatArrayOf(0f, 1.5f, 3.1f, 4.6f)
+                val accent = miniAmbient?.tone(ToneAccent) ?: Color.White
+                val topColor = androidx.compose.ui.graphics.lerp(accent, Color.White, 0.72f).copy(alpha = 0.95f * a)
+                val bottomColor = androidx.compose.ui.graphics.lerp(accent, Color.White, 0.35f).copy(alpha = 0.85f * a)
+                for (i in 0 until 4) {
+                    val wave = (kotlin.math.sin((t * freqs[i] + phases[i]).toDouble()).toFloat() * 0.5f + 0.5f)
+                    val h = minH + (maxH - minH) * wave * act
+                    val x = startX + i * (barW + gap)
+                    val y = centerY - h * 0.5f
+                    drawRoundRect(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(topColor, bottomColor),
+                            startY = y,
+                            endY = y + h,
+                        ),
+                        topLeft = Offset(x, y),
+                        size = Size(barW, h),
+                        cornerRadius = CornerRadius(barW * 0.5f),
+                    )
+                }
+            },
+    )
+}
+
+// ColorOS 17 Fluid Cloud glowing circular progress ring & pulse halo around Play/Pause
+@Composable
+private fun ColorOs17PlayProgressRing(
+    progressProvider: () -> Float,
+    trackMediaId: String,
+    isPlaying: Boolean,
+    miniAmbient: AmbientColors?,
+) {
+    val visible by remember(progressProvider) { derivedStateOf { progressProvider() < 0.5f } }
+    if (!visible) return
     val playerConnection = LocalPlayerConnection.current
     val clock = remember(playerConnection) { PlaybackClock(playerConnection) }
     val fractionState = remember { mutableFloatStateOf(0f) }
@@ -2300,97 +2433,84 @@ private fun ColorOs17MiniProgressBar(
     val pulse = remember { Animatable(0f) }
     LaunchedEffect(trackMediaId, isPlaying) {
         pulse.snapTo(0f)
-        pulse.animateTo(1f, tween(760, easing = FastOutSlowInEasing))
+        pulse.animateTo(1f, tween(560, easing = FastOutSlowInEasing))
     }
 
     Spacer(
         modifier = Modifier
-            .fillMaxWidth()
-            .height(pillFrame.height)
+            .fillMaxSize()
             .drawBehind {
-                val p = progressProvider().coerceIn(0f, 1f)
-                val a = (1f - p / 0.10f).coerceIn(0f, 1f)
-                if (a <= 0.005f) return@drawBehind
-                val left = endpointsPx.miniTextXPx()
-                val right = (size.width - pillFrame.end.toPx() - 28.dp.toPx()).coerceAtLeast(left + 1f)
-                val trackW = right - left
-                val barH = 2.5.dp.toPx()
-                val barY = size.height - 5.dp.toPx()
-                val radius = CornerRadius(barH / 2f)
+                val ringR = size.minDimension / 2f + 2.5.dp.toPx()
+                val cx = size.width / 2f
+                val cy = size.height / 2f
+                val arcTopLeft = Offset(cx - ringR, cy - ringR)
+                val arcSize = Size(ringR * 2f, ringR * 2f)
+                val strokePx = 2.3.dp.toPx()
 
                 val accent = miniAmbient?.tone(ToneAccent) ?: Color.White
                 val brightAccent = androidx.compose.ui.graphics.lerp(accent, Color.White, 0.45f)
                 val hotTip = androidx.compose.ui.graphics.lerp(accent, Color.White, 0.85f)
 
-                drawRoundRect(
-                    color = Color.White.copy(alpha = 0.14f * a),
-                    topLeft = Offset(left, barY),
-                    size = Size(trackW, barH),
-                    cornerRadius = radius,
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.20f),
+                    radius = ringR,
+                    center = Offset(cx, cy),
+                    style = Stroke(strokePx),
                 )
 
                 val frac = fractionState.floatValue.coerceIn(0f, 1f)
+                val sweep = 360f * frac
                 if (frac > 0.002f) {
-                    val fillW = (trackW * frac).coerceAtLeast(barH)
-                    drawRoundRect(
-                        brush = Brush.horizontalGradient(
-                            colors = listOf(
-                                brightAccent.copy(alpha = 0.85f * a),
-                                hotTip.copy(alpha = 0.96f * a),
-                            ),
-                            startX = left,
-                            endX = left + fillW,
-                        ),
-                        topLeft = Offset(left, barY),
-                        size = Size(fillW, barH),
-                        cornerRadius = radius,
+                    drawArc(
+                        color = brightAccent.copy(alpha = 0.34f),
+                        startAngle = -90f,
+                        sweepAngle = sweep,
+                        useCenter = false,
+                        topLeft = arcTopLeft,
+                        size = arcSize,
+                        style = Stroke(width = 5.5.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round),
                     )
-                }
-
-                val headAlpha = (frac / 0.015f).coerceIn(0f, 1f) * a
-                if (headAlpha > 0.01f) {
-                    val headX = left + trackW * frac
-                    val headY = barY + barH / 2f
-                    val haloRadius = 9.dp.toPx()
+                    drawArc(
+                        color = hotTip.copy(alpha = 0.96f),
+                        startAngle = -90f,
+                        sweepAngle = sweep,
+                        useCenter = false,
+                        topLeft = arcTopLeft,
+                        size = arcSize,
+                        style = Stroke(width = strokePx, cap = androidx.compose.ui.graphics.StrokeCap.Round),
+                    )
+                    val rad = Math.toRadians((-90.0 + sweep))
+                    val tipX = cx + (kotlin.math.cos(rad) * ringR).toFloat()
+                    val tipY = cy + (kotlin.math.sin(rad) * ringR).toFloat()
+                    val tipHalo = 4.5.dp.toPx()
                     drawCircle(
                         brush = Brush.radialGradient(
                             colors = listOf(
-                                hotTip.copy(alpha = 0.58f * headAlpha),
-                                brightAccent.copy(alpha = 0.22f * headAlpha),
+                                hotTip.copy(alpha = 0.65f),
+                                brightAccent.copy(alpha = 0.22f),
                                 Color.Transparent,
                             ),
-                            center = Offset(headX, headY),
-                            radius = haloRadius,
+                            center = Offset(tipX, tipY),
+                            radius = tipHalo,
                         ),
-                        radius = haloRadius,
-                        center = Offset(headX, headY),
+                        radius = tipHalo,
+                        center = Offset(tipX, tipY),
                     )
                     drawCircle(
-                        color = Color.White.copy(alpha = 0.96f * headAlpha),
-                        radius = 2.2.dp.toPx(),
-                        center = Offset(headX, headY),
+                        color = Color.White.copy(alpha = 0.96f),
+                        radius = 1.9.dp.toPx(),
+                        center = Offset(tipX, tipY),
                     )
                 }
 
                 val pv = pulse.value
                 if (pv in 0.001f..0.999f) {
-                    val beamW = trackW * 0.28f
-                    val beamX = left + (trackW + beamW) * pv - beamW
-                    clipRect(left = left, top = barY, right = right, bottom = barY + barH) {
-                        drawRect(
-                            brush = Brush.horizontalGradient(
-                                colors = listOf(
-                                    Color.Transparent,
-                                    Color.White.copy(alpha = (1f - pv) * 0.72f * a),
-                                    Color.Transparent,
-                                ),
-                                startX = beamX,
-                                endX = beamX + beamW,
-                            ),
-                            topLeft = Offset(beamX, barY),
-                            size = Size(beamW, barH),
-                        )
-                    }
+                    drawCircle(
+                        color = hotTip.copy(alpha = (1f - pv) * 0.55f),
+                        radius = ringR + pv * 7.dp.toPx(),
+                        center = Offset(cx, cy),
+                        style = Stroke(1.6.dp.toPx()),
+                    )
                 }
             },
     )
