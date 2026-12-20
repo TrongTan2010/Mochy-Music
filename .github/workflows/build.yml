@@ -65,13 +65,14 @@ jobs:
 
       - name: Run Targeted App Unit Tests
         run: |
-          ./gradlew :app:testArm64FossReleaseUnitTest \
+          ./gradlew :app:testArm64FossDebugUnitTest \
             --tests "com.mochyy.mochymusic.eq.StudioFxAudioProcessorTest" \
             --tests "com.mochyy.mochymusic.playback.BestPartDetectorTest" \
             --tests "com.mochyy.mochymusic.playback.QualityAutoUpgradeTest" \
             --tests "com.mochyy.mochymusic.i18n.LanguageResourcesTest" \
             --tests "com.mochyy.mochymusic.security.AppSecurityHardeningTest" \
             --no-configuration-cache --console=plain --warning-mode summary
+          ./gradlew --stop
 
       - name: Build Debug APK
         env:
