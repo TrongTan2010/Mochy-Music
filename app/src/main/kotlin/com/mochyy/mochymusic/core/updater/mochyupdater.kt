@@ -794,18 +794,41 @@ suspend fun checkForUpdate(
                     val formattedReleaseDate = formatGitHubDate(publishedAt)
                     val assets = targetRelease.getJSONArray("assets")
 
-                    var apkSizeInMB = ""
-                    var apkDownloadUrl = ""
+                    val appArch = runCatching { BuildConfig.ARCHITECTURE }.getOrDefault("universal")
+                    var selectedSize = 0L
+                    var selectedUrl = ""
+                    var universalSize = 0L
+                    var universalUrl = ""
+                    var fallbackSize = 0L
+                    var fallbackUrl = ""
                     for (j in 0 until assets.length()) {
                         val asset = assets.getJSONObject(j)
                         val assetName = asset.getString("name")
-                        if (assetName == "mochy.apk") {
-                            val apkSizeInBytes = asset.getLong("size")
-                            apkSizeInMB = String.format("%.1f", apkSizeInBytes / (1024.0 * 1024.0))
-                            apkDownloadUrl = asset.getString("browser_download_url")
-                            break
+                        if (!assetName.endsWith(".apk", ignoreCase = true)) continue
+                        val size = asset.getLong("size")
+                        val url = asset.getString("browser_download_url")
+                        when {
+                            assetName == "mochy.apk" || (appArch.isNotBlank() && appArch != "universal" && assetName.contains(appArch, ignoreCase = true)) -> {
+                                selectedSize = size
+                                selectedUrl = url
+                            }
+                            assetName.contains("universal", ignoreCase = true) -> {
+                                universalSize = size
+                                universalUrl = url
+                            }
+                            fallbackUrl.isEmpty() -> {
+                                fallbackSize = size
+                                fallbackUrl = url
+                            }
                         }
                     }
+                    val apkDownloadUrl = selectedUrl.ifEmpty { universalUrl }.ifEmpty { fallbackUrl }
+                    val apkSizeInBytes = when {
+                        selectedUrl.isNotEmpty() -> selectedSize
+                        universalUrl.isNotEmpty() -> universalSize
+                        else -> fallbackSize
+                    }
+                    val apkSizeInMB = if (apkSizeInBytes > 0L) String.format("%.1f", apkSizeInBytes / (1024.0 * 1024.0)) else ""
 
                     if (apkDownloadUrl.isNotEmpty()) {
                         withContext(Dispatchers.Main) {

@@ -45,7 +45,8 @@ import com.mochyy.mochymusic.R
 import com.mochyy.mochymusic.core.updater.GithubRelease
 import com.mochyy.mochymusic.core.updater.downloadApk
 import com.mochyy.mochymusic.core.updater.formatBytes
-import com.mochyy.mochymusic.core.updater.installApk
+import com.mochyy.mochymusic.core.updater.ApkInstallResult
+import com.mochyy.mochymusic.core.updater.installApkSuspend
 import com.mochyy.mochymusic.ui.player.menu.MenuRowSurface
 import com.mochyy.mochymusic.ui.player.menu.MenuSheetSurface
 import kotlinx.coroutines.launch
@@ -80,13 +81,36 @@ fun UpdatePromptSheet(
     val installPermissionMessage = stringResource(R.string.supplemental_install_permission)
     val downloadFailedMessage = stringResource(R.string.download_failed)
 
+    val fileMissingMessage = stringResource(R.string.update_file_missing)
+    val signatureMismatchMessage = stringResource(R.string.update_signature_mismatch)
+
     val startInstall: (java.io.File) -> Unit = { file ->
-        if (installApk(context, file)) {
-            needsPermission = false
-        } else {
-            needsPermission = true
-            readyToInstall = true
-            error = installPermissionMessage
+        scope.launch {
+            when (val result = installApkSuspend(context, file)) {
+                ApkInstallResult.Started -> {
+                    needsPermission = false
+                    error = null
+                }
+                ApkInstallResult.NeedsInstallPermission -> {
+                    needsPermission = true
+                    readyToInstall = true
+                    error = installPermissionMessage
+                }
+                ApkInstallResult.SignatureMismatch -> {
+                    needsPermission = false
+                    readyToInstall = false
+                    error = signatureMismatchMessage
+                }
+                ApkInstallResult.FileMissing -> {
+                    needsPermission = false
+                    readyToInstall = false
+                    error = fileMissingMessage
+                }
+                is ApkInstallResult.Failed -> {
+                    needsPermission = false
+                    error = result.message ?: downloadFailedMessage
+                }
+            }
         }
     }
 

@@ -1193,6 +1193,10 @@
             </intent-filter>
         </receiver>
 
+        <receiver
+            android:name=".core.updater.ApkInstallResultReceiver"
+            android:exported="false" />
+
         <service
             android:name=".playback.ExoDownloadService"
             android:exported="false"

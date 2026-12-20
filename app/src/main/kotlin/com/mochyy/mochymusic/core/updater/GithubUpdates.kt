@@ -1,13 +1,18 @@
 package com.mochyy.mochymusic.core.updater
 
+import android.app.PendingIntent
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInstaller
+import android.os.Build
 import androidx.core.content.FileProvider
 import com.mochyy.mochymusic.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
+import timber.log.Timber
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -257,6 +262,7 @@ suspend fun downloadApk(
             return@runCatching target
         }
         if (target.exists()) target.delete()
+        target.parentFile?.mkdirs()
 
         val temp = File(target.parentFile, "${target.name}.part")
         if (temp.exists()) temp.delete()
@@ -337,7 +343,99 @@ fun requestInstallPermission(context: Context) {
     }
 }
 
+sealed interface ApkInstallResult {
+    data object Started : ApkInstallResult
+    data object NeedsInstallPermission : ApkInstallResult
+    data object SignatureMismatch : ApkInstallResult
+    data object FileMissing : ApkInstallResult
+    data class Failed(val message: String?) : ApkInstallResult
+}
+
+suspend fun installApkSuspend(context: Context, apk: File): ApkInstallResult {
+    if (!apk.isFile || !apk.canRead() || apk.length() <= 0L) return ApkInstallResult.FileMissing
+    if (!ApkVerifier.verifyUpdateApk(context, apk)) {
+        runCatching { apk.delete() }
+        return ApkInstallResult.SignatureMismatch
+    }
+    if (!canInstallPackages(context)) {
+        withContext(Dispatchers.Main) { requestInstallPermission(context) }
+        return ApkInstallResult.NeedsInstallPermission
+    }
+    val sessionError = runCatching {
+        withContext(Dispatchers.IO) { installViaPackageInstallerSession(context, apk) }
+    }.exceptionOrNull()
+    if (sessionError == null) return ApkInstallResult.Started
+    Timber.w(sessionError, "PackageInstaller session failed; falling back to FileProvider ACTION_VIEW")
+    return withContext(Dispatchers.Main) {
+        installViaFileProvider(context, apk)
+    }
+}
+
+private fun installViaPackageInstallerSession(context: Context, apk: File) {
+    val size = apk.length()
+    require(size > 0L && apk.isFile && apk.canRead()) { "APK missing or unreadable" }
+    val packageInstaller = context.packageManager.packageInstaller
+    val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+        setSize(size)
+        setAppPackageName(context.packageName)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED)
+        }
+    }
+    val sessionId = packageInstaller.createSession(params)
+    val session = packageInstaller.openSession(sessionId)
+    try {
+        session.openWrite("base.apk", 0, size).use { out ->
+            apk.inputStream().use { input ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read == -1) break
+                    out.write(buffer, 0, read)
+                }
+            }
+            session.fsync(out)
+        }
+        val callbackIntent = Intent(context, ApkInstallResultReceiver::class.java)
+            .setAction(ApkInstallResultReceiver.ActionInstallResult)
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
+        val pendingIntent = PendingIntent.getBroadcast(context, sessionId, callbackIntent, flags)
+        session.commit(pendingIntent.intentSender)
+    } catch (e: Exception) {
+        runCatching { session.abandon() }
+        throw e
+    } finally {
+        session.close()
+    }
+}
+
+private fun installViaFileProvider(context: Context, apk: File): ApkInstallResult = try {
+    val uri = FileProvider.getUriForFile(context, "${context.packageName}.FileProvider", apk)
+    val intent = Intent(Intent.ACTION_VIEW).apply {
+        setDataAndType(uri, "application/vnd.android.package-archive")
+        clipData = ClipData.newRawUri(null, uri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    val targets = context.packageManager.queryIntentActivities(intent, 0)
+    for (resolveInfo in targets) {
+        runCatching {
+            context.grantUriPermission(
+                resolveInfo.activityInfo.packageName,
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION,
+            )
+        }
+    }
+    context.startActivity(intent)
+    ApkInstallResult.Started
+} catch (e: Exception) {
+    Timber.w(e, "FileProvider APK install intent failed")
+    ApkInstallResult.Failed(e.message)
+}
+
 fun installApk(context: Context, apk: File): Boolean {
+    if (!apk.isFile || !apk.canRead() || apk.length() <= 0L) return false
     if (!ApkVerifier.verifyUpdateApk(context, apk)) {
         runCatching { apk.delete() }
         return false
@@ -346,13 +444,7 @@ fun installApk(context: Context, apk: File): Boolean {
         requestInstallPermission(context)
         return false
     }
-    val uri = FileProvider.getUriForFile(context, "${context.packageName}.FileProvider", apk)
-    val intent = Intent(Intent.ACTION_VIEW).apply {
-        setDataAndType(uri, "application/vnd.android.package-archive")
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    }
-    return runCatching { context.startActivity(intent); true }.getOrDefault(false)
+    return installViaFileProvider(context, apk) is ApkInstallResult.Started
 }
 
 fun formatBytes(bytes: Long): String = when {

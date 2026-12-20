@@ -76,8 +76,26 @@ jobs:
             --no-configuration-cache --console=plain --warning-mode summary
           ./gradlew --stop
 
+      - name: Decode Release Keystore (if configured)
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 || secrets.RELEASE_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD || secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            mkdir -p app/keystore
+            printf '%s' "$KEYSTORE_B64" | tr -d '\n\r ' | base64 --decode > app/keystore/release.keystore
+            echo "Decoded persistent release.keystore"
+          else
+            echo "No release keystore secrets configured; falling back to generated debug.keystore"
+          fi
+
       - name: Build Debug APK
         env:
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD || secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
           LASTFM_SECRET: ${{ secrets.LASTFM_SECRET }}
           # what makes these the official builds the module store answers; forks' runs never get it
@@ -110,18 +128,18 @@ jobs:
           set -euo pipefail
           mkdir -p release-assets
           ARM64_APK=$(ls app/build/outputs/apk/arm64Foss/release/*.apk | head -n 1)
-          cp "$ARM64_APK" release-assets/MochyMusic-v1.3.0_arm64-v8a.apk
+          cp "$ARM64_APK" release-assets/MochyMusic-v1.3.1_arm64-v8a.apk
           cp apk-generated/packs/mochy-spotify.mochypck release-assets/mochy-spotify.mochypck
           cp apk-generated/packs/mochy-soundcloud.mochypck release-assets/mochy-soundcloud.mochypck
-          TAG="v1.3.0"
-          TITLE="Mochy Music v1.3.0"
-          NOTES="Mochy Music v1.3.0 (${GITHUB_SHA::8}) — Thiết kế lại Bottom Navigation Bar & Mini Player theo phong cách ColorOS 17 Liquid Glass.
+          TAG="v1.3.1"
+          TITLE="Mochy Music v1.3.1"
+          NOTES="Mochy Music v1.3.1 (${GITHUB_SHA::8}) — Sửa lỗi 'Tệp không tồn tại' khi cập nhật trong app trên Xiaomi MIUI/HyperOS.
 
-          • Liquid Glass đồng nhất: Kính mờ xuyên thấu (blur 14dp, bão hòa 180%, nền tối 50%), viền sáng mảnh 1dp (12%) và bóng đổ nổi khối mềm mại.
-          • Xếp chồng 2 viên thuốc nổi (Floating Pill Stack): Cách lề trái/phải 12dp, cách nhau 8dp; gỡ bỏ 2 nút tròn tách rời cũ.
-          • Mini Player (60dp, bo tròn 30dp): Ảnh bìa 42×42dp bo góc, tên bài đậm trắng + tên ca sĩ xám nhạt cắt ellipsis, 3 icon line tối giản bên trong (Yêu thích, Play/Pause, Next) và thanh tiến trình 2dp sát mép dưới.
-          • Bottom Navigation Bar (64dp, bo tròn pill): 4 tab đều nhau (Trang chủ, Tìm kiếm, Thư viện, Cá nhân) kèm icon line đơn sắc + nhãn gọn; indicator kính mờ trượt mượt.
-          • Kéo nảy đàn hồi & vật lý lò xo (Spring Physics): Kéo/vuốt Mini Player lên mở Full Player, kéo xuống co giãn rubber-band để thu gọn/đóng hoặc bật nảy lò xo về chỗ cũ, vuốt trái/phải đổi bài kèm giãn đàn hồi; kéo trượt ngón tay trên thanh Bottom Nav khiến indicator đuổi theo, giãn nhẹ và sáng dần tab đang lướt qua; phản hồi nhấn nảy 0.95."
+          • Trình cài đặt PackageInstaller.Session: Stream trực tiếp APK vào phiên cài đặt hệ thống (hạn chế lỗi 'Tệp không tồn tại' trên com.miui.packageinstaller Android 13) kèm fallback FileProvider có ClipData và cấp quyền URI rõ ràng cho từng ứng dụng cài đặt.
+          • Chuyển thư mục tải cập nhật sang filesDir/updates: Không bị trình dọn rác/cache xóa mất file trước khi mở cài đặt; đã loại trừ 'updates' khỏi bản sao lưu đám mây.
+          • Báo đúng nguyên nhân lỗi: Phân biệt rõ thiếu tệp, khác chữ ký APK và thiếu quyền cài ứng dụng không rõ nguồn gốc.
+          • Sửa lỗi tìm tên asset APK cũ trong mochyupdater.kt (hỗ trợ *arm64*.apk / *universal*.apk thay vì chỉ mochy.apk).
+          • Hỗ trợ keystore ký cố định trong CI (KEYSTORE_BASE64, KEYSTORE_PASSWORD/STORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD) để các bản sau cập nhật đè mượt mà."
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \
             --title "$TITLE" \
             --notes "$NOTES"

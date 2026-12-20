@@ -87,7 +87,8 @@ import com.mochyy.mochymusic.core.updater.downloadApk
 import com.mochyy.mochymusic.core.updater.formatBytes
 import com.mochyy.mochymusic.core.updater.getLatestRelease
 import com.mochyy.mochymusic.core.updater.getPreviousRelease
-import com.mochyy.mochymusic.core.updater.installApk
+import com.mochyy.mochymusic.core.updater.ApkInstallResult
+import com.mochyy.mochymusic.core.updater.installApkSuspend
 import com.mochyy.mochymusic.core.updater.isDownloaded
 import com.mochyy.mochymusic.core.updater.isNewerThanInstalled
 import com.mochyy.mochymusic.core.updater.parseFullVersion
@@ -537,8 +538,14 @@ private fun ColumnScope.UpdateDetailContent(
     }
 
     val startInstall: (java.io.File) -> Unit = { file ->
-        if (!installApk(context, file)) {
-            error = context.getString(R.string.update_allow_unknown_apps)
+        scope.launch {
+            when (val result = installApkSuspend(context, file)) {
+                ApkInstallResult.Started -> error = null
+                ApkInstallResult.NeedsInstallPermission -> error = context.getString(R.string.update_allow_unknown_apps)
+                ApkInstallResult.SignatureMismatch -> error = context.getString(R.string.update_signature_mismatch)
+                ApkInstallResult.FileMissing -> error = context.getString(R.string.update_file_missing)
+                is ApkInstallResult.Failed -> error = result.message ?: context.getString(R.string.update_download_failed)
+            }
         }
     }
 

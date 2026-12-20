@@ -3,6 +3,9 @@
     <cache-path
         name="updates"
         path="updates/" />
+    <files-path
+        name="updates_files"
+        path="updates/" />
     <cache-path
         name="song_share"
         path="song_share/" />

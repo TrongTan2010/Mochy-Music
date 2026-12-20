@@ -28,7 +28,7 @@ object ApkVerifier {
         "codeload.github.com",
     )
 
-    fun updatesDir(context: Context): File = File(context.cacheDir, UpdatesFolderName).apply { mkdirs() }
+    fun updatesDir(context: Context): File = File(context.filesDir, UpdatesFolderName).apply { mkdirs() }
 
     /** Sanitizes a remote release filename and resolves it strictly inside [updatesDir]. */
     fun safeApkFile(context: Context, rawName: String?): File {

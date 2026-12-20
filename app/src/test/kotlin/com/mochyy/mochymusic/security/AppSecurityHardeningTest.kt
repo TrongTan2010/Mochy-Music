@@ -263,8 +263,9 @@ class AppSecurityHardeningTest {
         assertTrue(MonochromeTurnstileJwtKey.name in TransferArchive.LoginKeys)
         assertTrue(MonochromeTurnstileJwtExpiryKey.name in TransferArchive.LoginKeys)
 
-        // code modules never travel, a module's unpacked files, its data and installed packs do so a restore keeps its modules and essential pack
+        // code modules and downloaded update APKs never travel; a module's unpacked files, its data and installed packs do
         assertFalse(TransferArchive.carriesFile("code_modules"))
+        assertFalse(TransferArchive.carriesFile("updates"))
         assertTrue(TransferArchive.carriesFile("module_files"))
         assertTrue(TransferArchive.carriesFile("module_data"))
         assertTrue(TransferArchive.carriesFile("mochy_packs"))

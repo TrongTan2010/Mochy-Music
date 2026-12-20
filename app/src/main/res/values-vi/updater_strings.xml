@@ -75,4 +75,7 @@
     <string name="new_update">Bản cập nhật mới</string>
     <string name="release_date_v">Phát hành ngày: %1$s</string>
     <string name="update_size_v">Dung lượng: %1$s MB</string>
+    <string name="update_allow_unknown_apps">Hãy cho phép Mochy cài đặt ứng dụng không rõ nguồn gốc trong Cài đặt, sau đó quay lại bấm Cài đặt.</string>
+    <string name="update_file_missing">Không tìm thấy tệp cập nhật đã tải. Chạm lại để tải mới.</string>
+    <string name="update_signature_mismatch">Bản cập nhật có chữ ký khác với bản đang cài. Hãy mở trên GitHub để tải và cài thủ công.</string>
 </resources>
