@@ -288,13 +288,19 @@ fun AppNavigationBar(
                                     fullBarWidth[0] = constraints.maxWidth
                                 }
                                 val e = c * c * (3f - 2f * c)
+                                val rowDims = computeColorOs17RowDimensions(
+                                    screenWidth = (constraints.maxWidth.toDp() + barSidePadding * 2).value,
+                                    capsuleHeight = collapsedOrbSize.value,
+                                    orbSize = collapsedOrbSize.value,
+                                )
+                                val orbInsetPx = (rowDims.orbOuterMargin - barSidePadding.value).coerceAtLeast(0f).dp.toPx()
                                 val orbPx = collapsedOrbSize.toPx()
                                 val w = (constraints.maxWidth + (orbPx - constraints.maxWidth) * e).roundToInt().coerceAtLeast(1)
                                 val h = (constraints.maxHeight + (orbPx - constraints.maxHeight) * e).roundToInt().coerceAtLeast(1)
                                 val placeable = measurable.measure(Constraints.fixed(w, h))
                                 val slotH = constraints.maxHeight.coerceAtLeast(h)
                                 layout(constraints.maxWidth, slotH) {
-                                    placeable.place(0, ((slotH - h) / 2f).roundToInt())
+                                    placeable.place((orbInsetPx * e).roundToInt(), ((slotH - h) / 2f).roundToInt())
                                 }
                             } else {
                                 val fold = compactFold().coerceIn(0f, 1.2f)
@@ -369,14 +375,18 @@ fun AppNavigationBar(
             }
 
             if (showLiveCapsuleRow) {
+                val activeScreen = navigationItems.getOrNull(selectedIndex) ?: navigationItems.firstOrNull()
+                val rightOrbScreen = navigationItems.firstOrNull { it == Screens.Search }
+                    ?.takeIf { selectedTabRoute != Screens.Search.route }
+                    ?: navigationItems.firstOrNull { it != activeScreen }
                 ColorOs17CollapsedLiveRow(
                     fold = compactFold,
                     rowHeight = expandedBarHeight,
                     orbSize = collapsedOrbSize,
-                    gap = 14.dp,
+                    barSidePadding = barSidePadding,
                     miniOrigin = miniOrigin,
-                    activeScreen = navigationItems.getOrNull(selectedIndex) ?: navigationItems.firstOrNull(),
-                    rightOrbScreen = navigationItems.firstOrNull { it == Screens.Search }?.takeIf { selectedTabRoute != Screens.Search.route },
+                    activeScreen = activeScreen,
+                    rightOrbScreen = rightOrbScreen,
                     glassState = glassState,
                     accentWash = accentWash,
                     pureBlack = pureBlack,

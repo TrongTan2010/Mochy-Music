@@ -228,4 +228,43 @@ class ColorOs17ChromePhysicsTest {
         assertEquals(1f, clampedLeft.leftOffsetRatio, 0.0001f)
         assertEquals(0f, clampedLeft.rightOffsetRatio, 0.0001f)
     }
+
+    @Test
+    fun colorOs17RowDimensionsMatchCompactLockscreenProportions() {
+        for (screenWidth in listOf(360f, 393f, 412f, 430f)) {
+            val dims = computeColorOs17RowDimensions(screenWidth = screenWidth)
+            val ratio = dims.capsuleWidth / screenWidth
+            assertTrue("screen=$screenWidth ratio=$ratio", ratio in 0.45f..0.52f)
+            assertEquals(52f, dims.capsuleHeight, 0.001f)
+            assertEquals(52f, dims.orbSize, 0.001f)
+            assertEquals(
+                dims.capsuleSideInset,
+                dims.orbOuterMargin + dims.orbSize + dims.orbToCapsuleGap,
+                0.001f,
+            )
+            assertTrue("screen=$screenWidth gap=${dims.orbToCapsuleGap}", dims.orbToCapsuleGap >= 12f)
+        }
+
+        val rowWidth = 369f
+        val orb = 52f
+        val orbInset = 10f
+        val gap = 26f
+        val closed = computeColorOs17CollapsedLayout(
+            fold = 1f,
+            rowWidth = rowWidth,
+            rowHeight = 64f,
+            orbSize = orb,
+            gap = gap,
+            miniFromLeft = 88f,
+            miniFromRight = 88f,
+            miniFromTop = -60f,
+            miniFromHeight = 52f,
+            hasRightOrb = true,
+            orbInset = orbInset,
+        )
+        assertEquals(orbInset, closed.leftOrbLeft, 0.001f)
+        assertEquals(rowWidth - orbInset - orb, closed.rightOrbLeft, 0.001f)
+        assertEquals(orbInset + orb + gap, closed.capsuleLeft, 0.001f)
+        assertEquals(rowWidth - (orbInset + orb + gap) * 2f, closed.capsuleWidth, 0.001f)
+    }
 }

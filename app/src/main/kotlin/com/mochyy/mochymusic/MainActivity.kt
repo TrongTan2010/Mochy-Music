@@ -774,10 +774,10 @@ class MainActivity : ComponentActivity() {
                 } else null
                 // a look can bring its own pill, slimmer or wider than mochy's, and everything that leaves room for the mini player follows it
                 val moduleMiniPill = com.mochyy.mochymusic.modules.skin.ActiveSkin.mini?.skin?.miniPill
-                val phoneMiniPill = remember(moduleMiniPill) {
+                val phoneMiniPill = remember(moduleMiniPill, rootMaxWidth) {
                     moduleMiniPill?.let {
                         com.mochyy.mochymusic.ui.component.MiniPillFrame(start = it.side, end = it.side, merged = false, withPrevious = false, height = it.height)
-                    } ?: com.mochyy.mochymusic.ui.component.PhoneMiniPill
+                    } ?: com.mochyy.mochymusic.ui.component.phoneColorOs17MiniPill(rootMaxWidth)
                 }
                 val miniPill = wideBar?.miniFrame ?: phoneMiniPill
                 val phoneMiniHeight = moduleMiniPill?.height ?: MiniPlayerHeight

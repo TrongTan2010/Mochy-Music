@@ -147,11 +147,11 @@ internal fun DrawScope.drawColorOs17SideArcs(
 ) {
     if (pillWidth <= 0f || pillHeight <= 0f || alphaMultiplier <= 0.005f) return
     val pillRadius = pillHeight / 2f
-    val arcGapPx = 5.5.dp.toPx()
+    val arcGapPx = 8.dp.toPx()
     val arcRadius = pillRadius + arcGapPx
-    val strokePx = 2.2.dp.toPx()
+    val strokePx = 2.6.dp.toPx()
     val underStrokePx = strokePx + 1.5.dp.toPx()
-    val outwardShiftPx = 3.dp.toPx()
+    val outwardShiftPx = 3.5.dp.toPx()
     val style = computeColorOs17SideArcStyle(dragX, dragLimitX)
     val cy = pillTop + pillRadius
     val arcSize = Size(arcRadius * 2f, arcRadius * 2f)
@@ -162,8 +162,8 @@ internal fun DrawScope.drawColorOs17SideArcs(
         val topLeftL = Offset(cxL - arcRadius, cy - arcRadius)
         drawArc(
             color = Color.Black.copy(alpha = 0.22f * leftAlpha),
-            startAngle = 158f,
-            sweepAngle = 44f,
+            startAngle = 156f,
+            sweepAngle = 48f,
             useCenter = false,
             topLeft = topLeftL,
             size = arcSize,
@@ -171,8 +171,8 @@ internal fun DrawScope.drawColorOs17SideArcs(
         )
         drawArc(
             color = Color.White.copy(alpha = leftAlpha),
-            startAngle = 158f,
-            sweepAngle = 44f,
+            startAngle = 156f,
+            sweepAngle = 48f,
             useCenter = false,
             topLeft = topLeftL,
             size = arcSize,
@@ -186,8 +186,8 @@ internal fun DrawScope.drawColorOs17SideArcs(
         val topLeftR = Offset(cxR - arcRadius, cy - arcRadius)
         drawArc(
             color = Color.Black.copy(alpha = 0.22f * rightAlpha),
-            startAngle = -22f,
-            sweepAngle = 44f,
+            startAngle = -24f,
+            sweepAngle = 48f,
             useCenter = false,
             topLeft = topLeftR,
             size = arcSize,
@@ -195,8 +195,8 @@ internal fun DrawScope.drawColorOs17SideArcs(
         )
         drawArc(
             color = Color.White.copy(alpha = rightAlpha),
-            startAngle = -22f,
-            sweepAngle = 44f,
+            startAngle = -24f,
+            sweepAngle = 48f,
             useCenter = false,
             topLeft = topLeftR,
             size = arcSize,
@@ -296,6 +296,43 @@ internal fun ColorOs17CoverWaveBadge(
     }
 }
 
+internal data class ColorOs17RowDimensions(
+    val capsuleWidth: Float,
+    val capsuleHeight: Float,
+    val capsuleSideInset: Float,
+    val orbSize: Float,
+    val orbOuterMargin: Float,
+    val orbToCapsuleGap: Float,
+)
+
+internal fun computeColorOs17RowDimensions(
+    screenWidth: Float,
+    capsuleHeight: Float = 52f,
+    orbSize: Float = 52f,
+): ColorOs17RowDimensions {
+    val safeWidth = screenWidth.coerceAtLeast(0f)
+    val targetWidth = (safeWidth * 0.49f)
+        .coerceIn(178f, 210f)
+        .coerceAtMost((safeWidth - 48f).coerceAtLeast(0f))
+    val sideInset = ((safeWidth - targetWidth) / 2f).coerceAtLeast(24f)
+    val spareAroundOrb = (sideInset - orbSize).coerceAtLeast(0f)
+    val orbOuterMargin = (spareAroundOrb * 0.46f)
+        .coerceIn(0f, 28f)
+        .let { raw ->
+            if (spareAroundOrb >= 26f) raw.coerceAtLeast(14f)
+            else (spareAroundOrb - 12f).coerceAtLeast(0f)
+        }
+    val orbToCapsuleGap = (sideInset - orbOuterMargin - orbSize).coerceAtLeast(0f)
+    return ColorOs17RowDimensions(
+        capsuleWidth = (safeWidth - sideInset * 2f).coerceAtLeast(0f),
+        capsuleHeight = capsuleHeight,
+        capsuleSideInset = sideInset,
+        orbSize = orbSize,
+        orbOuterMargin = orbOuterMargin,
+        orbToCapsuleGap = orbToCapsuleGap,
+    )
+}
+
 internal data class ColorOs17CollapsedLayout(
     val leftOrbSize: Float,
     val leftOrbTop: Float,
@@ -308,6 +345,7 @@ internal data class ColorOs17CollapsedLayout(
     val rightOrbAlpha: Float,
     val rightOrbLeft: Float,
     val capsuleFinalWidth: Float,
+    val leftOrbLeft: Float = 0f,
 )
 
 /**
@@ -325,10 +363,12 @@ internal fun computeColorOs17CollapsedLayout(
     miniFromTop: Float,
     miniFromHeight: Float,
     hasRightOrb: Boolean,
+    orbInset: Float = 0f,
 ): ColorOs17CollapsedLayout {
     val safeRowWidth = rowWidth.coerceAtLeast(0f)
     val safeOrb = orbSize.coerceAtLeast(0f)
     val safeGap = gap.coerceAtLeast(0f)
+    val safeOrbInset = orbInset.coerceAtLeast(0f)
     val e = smoothstep01(fold)
     val middle = ((rowHeight - safeOrb) / 2f).coerceAtLeast(0f)
     val bud = smoothstep01((fold.coerceIn(0f, 1f) - 0.08f) / 0.72f)
@@ -337,17 +377,17 @@ internal fun computeColorOs17CollapsedLayout(
     val rightOrbScale = if (hasRightOrb) 0.68f + 0.32f * bud else 0f
     val rightOrbAlpha = if (hasRightOrb) bud else 0f
     val rightEdgeAfterOrb = if (hasRightOrb) {
-        (safeRowWidth - safeOrb - safeGap).coerceAtLeast(safeOrb + safeGap)
+        (safeRowWidth - safeOrbInset - safeOrb - safeGap).coerceAtLeast(safeOrbInset + safeOrb + safeGap)
     } else {
-        safeRowWidth
+        (safeRowWidth - safeOrbInset).coerceAtLeast(safeOrbInset + safeOrb + safeGap)
     }
 
-    val capLeft = lerpFloat(miniFromLeft, safeOrb + safeGap, e)
+    val capLeft = lerpFloat(miniFromLeft, safeOrbInset + safeOrb + safeGap, e)
     val capRight = lerpFloat(safeRowWidth - miniFromRight, rightEdgeAfterOrb, e)
     val capTop = lerpFloat(miniFromTop, middle, e)
     val capHeight = lerpFloat(miniFromHeight, safeOrb, e).coerceAtLeast(1f)
     val capWidth = (capRight - capLeft).coerceAtLeast(0f)
-    val finalWidth = (rightEdgeAfterOrb - safeOrb - safeGap).coerceAtLeast(0f)
+    val finalWidth = (rightEdgeAfterOrb - safeOrbInset - safeOrb - safeGap).coerceAtLeast(0f)
 
     return ColorOs17CollapsedLayout(
         leftOrbSize = safeOrb,
@@ -359,8 +399,9 @@ internal fun computeColorOs17CollapsedLayout(
         rightOrbWidth = rightOrbWidth,
         rightOrbScale = rightOrbScale,
         rightOrbAlpha = rightOrbAlpha,
-        rightOrbLeft = safeRowWidth - rightOrbWidth,
+        rightOrbLeft = safeRowWidth - safeOrbInset - rightOrbWidth,
         capsuleFinalWidth = finalWidth,
+        leftOrbLeft = safeOrbInset,
     )
 }
 
@@ -407,7 +448,7 @@ internal fun ColorOs17CollapsedLiveRow(
     fold: () -> Float,
     rowHeight: Dp,
     orbSize: Dp,
-    gap: Dp,
+    barSidePadding: Dp = 12.dp,
     miniOrigin: ColorOs17MiniOrigin,
     activeScreen: Screens?,
     rightOrbScreen: Screens?,
@@ -525,17 +566,25 @@ internal fun ColorOs17CollapsedLiveRow(
             }
         },
     ) { measurables, constraints ->
+        val rowDims = computeColorOs17RowDimensions(
+            screenWidth = (constraints.maxWidth.toDp() + barSidePadding * 2).value,
+            capsuleHeight = orbSize.value,
+            orbSize = orbSize.value,
+        )
+        val orbInsetPx = (rowDims.orbOuterMargin - barSidePadding.value).coerceAtLeast(0f).dp.toPx()
+        val gapPx = rowDims.orbToCapsuleGap.dp.toPx()
         val layoutMetrics = computeColorOs17CollapsedLayout(
             fold = fold(),
             rowWidth = constraints.maxWidth.toFloat(),
             rowHeight = rowHeight.toPx(),
             orbSize = orbSize.toPx(),
-            gap = gap.toPx(),
+            gap = gapPx,
             miniFromLeft = miniOrigin.left,
             miniFromRight = miniOrigin.right,
             miniFromTop = miniOrigin.top,
             miniFromHeight = miniOrigin.height,
             hasRightOrb = hasRightOrb,
+            orbInset = orbInsetPx,
         )
         capsuleFinalWidth[0] = layoutMetrics.capsuleFinalWidth.roundToInt().coerceAtLeast(0)
         if (media != null && layoutMetrics.capsuleWidth > 0f) {
@@ -563,7 +612,7 @@ internal fun ColorOs17CollapsedLiveRow(
 
         val slotH = rowHeight.roundToPx().coerceAtLeast(orbPx)
         layout(constraints.maxWidth, slotH) {
-            leftOrb.place(0, layoutMetrics.leftOrbTop.roundToInt())
+            leftOrb.place(layoutMetrics.leftOrbLeft.roundToInt(), layoutMetrics.leftOrbTop.roundToInt())
             capsule?.place(
                 layoutMetrics.capsuleLeft.roundToInt(),
                 layoutMetrics.capsuleTop.roundToInt(),
@@ -721,12 +770,12 @@ private fun ColorOs17LiveCapsule(
             modifier = Modifier
                 .atLeastMinWidth(capsuleFinalWidth)
                 .fillMaxSize()
-                .padding(start = 8.dp, end = 8.dp),
+                .padding(horizontal = 8.5.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(9.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Box(
-                modifier = Modifier.size(38.dp),
+                modifier = Modifier.size(35.dp),
             ) {
                 AsyncImage(
                     model = media.thumbnailUrl?.resize(256, 256),
@@ -740,7 +789,7 @@ private fun ColorOs17LiveCapsule(
                 )
                 ColorOs17CoverWaveBadge(
                     isPlaying = isPlaying,
-                    size = 14.dp,
+                    size = 13.5.dp,
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .offset(x = 2.dp, y = 2.dp),
@@ -754,8 +803,8 @@ private fun ColorOs17LiveCapsule(
                 Text(
                     text = media.title,
                     color = Color.White,
-                    fontSize = 13.5.sp,
-                    lineHeight = 16.sp,
+                    fontSize = 13.sp,
+                    lineHeight = 15.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     style = TextStyle(shadow = ChromeTextLegibilityShadow),
                     maxLines = 1,
@@ -769,8 +818,8 @@ private fun ColorOs17LiveCapsule(
                     Text(
                         text = subtitle,
                         color = Color.White.copy(alpha = 0.78f),
-                        fontSize = 11.5.sp,
-                        lineHeight = 14.sp,
+                        fontSize = 11.sp,
+                        lineHeight = 13.5.sp,
                         fontWeight = FontWeight.Normal,
                         style = TextStyle(shadow = ChromeTextLegibilityShadow),
                         maxLines = 1,
@@ -784,7 +833,7 @@ private fun ColorOs17LiveCapsule(
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(36.dp)
+                    .size(35.dp)
                     .pressBounce(playInteraction, pressedScale = 0.88f)
                     .clip(CircleShape)
                     .drawBehind {
@@ -822,7 +871,7 @@ private fun ColorOs17LiveCapsule(
                     painter = painterResource(if (isPlaying) R.drawable.pause else R.drawable.play),
                     contentDescription = null,
                     tint = Color.White,
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(16.dp),
                 )
             }
         }
@@ -857,7 +906,7 @@ private fun LiveCapsuleProgressBar(
     Spacer(
         modifier = modifier.drawBehind {
             val strokePx = 1.5.dp.toPx()
-            val insetPx = 24.dp.toPx()
+            val insetPx = 26.dp.toPx()
             val y = size.height - strokePx
             val trackW = (size.width - insetPx * 2f).coerceAtLeast(0f)
             if (trackW <= 0f) return@drawBehind

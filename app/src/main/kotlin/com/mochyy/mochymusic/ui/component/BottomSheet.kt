@@ -159,8 +159,8 @@ private const val PillPressMaxProgress = 0.02f
 /** The progress the mini player's hairline outline and shadow are gone by. */
 private const val PillEdgeFadeEnd = 0.08f
 
-/** The collapsed sheet, the mini player: full stadium pill matching its 58dp height. */
-private val PillCornerRadius = 29.dp
+/** The collapsed sheet, the mini player: full stadium pill matching its 52dp height. */
+private val PillCornerRadius = 26.dp
 private val PillShape by squarable { RoundedCornerShape(PillCornerRadius) }
 
 private val PillTiltSpring = spring<Float>(
@@ -509,8 +509,12 @@ fun BottomSheet(
                                         .changes.firstOrNull { it.changedToDownIgnoreConsumed() } ?: continue
                                     // in the wide bar the glass round it holds still, so the mini player alone doesn't tilt
                                     if (state.progress >= PillPressMaxProgress || currentPillFrame.merged) continue
+                                    val startPx = currentPillFrame.start.toPx()
+                                    val endPx = currentPillFrame.end.toPx()
+                                    val pillW = (size.width - startPx - endPx).coerceAtLeast(1f)
+                                    if (down.position.x < startPx || down.position.x > size.width - endPx) continue
                                     if (size.width > 0 && size.height > 0) {
-                                        pillPress.normalizedX = ((down.position.x / size.width) * 2f - 1f).coerceIn(-1f, 1f)
+                                        pillPress.normalizedX = (((down.position.x - startPx) / pillW) * 2f - 1f).coerceIn(-1f, 1f)
                                         pillPress.normalizedY = ((down.position.y / size.height) * 2f - 1f).coerceIn(-1f, 1f)
                                     }
                                     coroutineScope.launch { pillPress.amount.animateTo(1f, PillTiltSpring) }
@@ -573,6 +577,10 @@ fun BottomSheet(
                             detectSheetDrag(
                                 // the sideways video mode reads to us turned a quarter: its scrolls look like swipes, so it gets them all
                                 enabled = { state.progress <= 0.5f || currentDragsWhenOpen() },
+                                acceptDown = { pos ->
+                                    state.progress > 0.35f || currentPillFrame.merged ||
+                                        (pos.x >= currentPillFrame.start.toPx() && pos.x <= size.width - currentPillFrame.end.toPx())
+                                },
                                 // open, the lists and sliders inside get the first word: a slanted scroll is theirs
                                 slopScale = { if (state.progress > 0.5f) OpenSheetSlopScale else 1f },
                                 onDragStart = { start ->
@@ -969,6 +977,7 @@ private const val OpenSheetSlopScale = 2f
 // like detectDragGestures, but it gives way: a drag a list or slider inside already took stays theirs, and it waits longer so a slanted scroll starts the list
 private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.detectSheetDrag(
     enabled: () -> Boolean,
+    acceptDown: (Offset) -> Boolean = { true },
     slopScale: () -> Float,
     onDragStart: (Offset) -> Unit,
     onDrag: (androidx.compose.ui.input.pointer.PointerInputChange, Offset) -> Unit,
@@ -976,7 +985,7 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.detectSh
     onDragCancel: () -> Unit,
 ) = awaitEachGesture {
     val down = awaitFirstDown(requireUnconsumed = false)
-    if (!enabled()) return@awaitEachGesture
+    if (!enabled() || !acceptDown(down.position)) return@awaitEachGesture
     val slop = viewConfiguration.touchSlop * slopScale()
     var total = Offset.Zero
     var started: androidx.compose.ui.input.pointer.PointerInputChange? = null

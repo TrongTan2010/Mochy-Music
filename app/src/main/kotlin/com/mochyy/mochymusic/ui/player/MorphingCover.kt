@@ -240,9 +240,9 @@ private class MorphEndpointsPx(
     val coverOffset: () -> Float,
     val targetArt: () -> FloatArray? = { null },
 ) {
-    fun miniTextXPx(): Float = miniArtXPx + miniArtWidthProvider() + 10f * dpPx
+    fun miniTextXPx(): Float = miniArtXPx + miniArtWidthProvider() + 8f * dpPx
 
-    fun miniTextWidthPx(): Float = (firstButtonXPx - 8f * dpPx - miniTextXPx()).coerceAtLeast(0f)
+    fun miniTextWidthPx(): Float = (firstButtonXPx - 6f * dpPx - miniTextXPx()).coerceAtLeast(0f)
 
     // writes the full size cover box into an existing array so frame loops allocate nothing
     fun fillFullArt(out: FloatArray) {
@@ -585,16 +585,16 @@ fun MorphingCover(
     val endpoints = remember(maxWidth, maxHeight, statusBarTop, coverStyle, pillFrame) {
         val miniHeight = pillFrame.height
         val miniArtHeight = when {
-            isPhoneCapsule -> 40.dp * miniScale
+            isPhoneCapsule -> 35.dp * miniScale
             !pillFrame.merged -> 42.dp * miniScale
             else -> 44.dp * miniScale
         }
-        val miniArtX = pillFrame.start + 9.dp
+        val miniArtX = pillFrame.start + if (isPhoneCapsule) 8.5.dp else 9.dp
         val miniArtY = (miniHeight - miniArtHeight) / 2
 
-        val miniButtonSize = if (isPhoneCapsule) 40.dp * miniScale else 36.dp * miniScale
+        val miniButtonSize = if (isPhoneCapsule) 35.dp * miniScale else 36.dp * miniScale
         val miniSkipX = if (isPhoneCapsule) {
-            maxWidth - pillFrame.end - 9.dp - miniButtonSize
+            maxWidth - pillFrame.end - 8.5.dp - miniButtonSize
         } else {
             maxWidth - pillFrame.end - 10.dp - miniButtonSize
         }
@@ -682,7 +682,7 @@ fun MorphingCover(
         }
     }
 
-    val miniPlaySize = if (isPhoneCapsule) 40.dp * miniScale else 36.dp * miniScale
+    val miniPlaySize = if (isPhoneCapsule) 35.dp * miniScale else 36.dp * miniScale
 
     // hold threshold states without delegating at root so mid-spring crossings never recompose morphing cover
     val longPressEnabledState = remember {
@@ -1430,7 +1430,7 @@ fun MorphingCover(
                 MiniCoverCapsuleBadgeOverlay(
                     isPlaying = isPlaying,
                     artSize = endpoints.miniArtHeight,
-                    badgeSize = 15.dp * miniScale,
+                    badgeSize = 13.5.dp * miniScale,
                     progressProvider = progressProvider,
                     endpointsPx = endpointsPx,
                 )
@@ -1495,9 +1495,9 @@ fun MorphingCover(
                         label = "miniPlayerIcon",
                     ) { ended ->
                         if (ended) {
-                            Icon(painter = painterResource(R.drawable.replay), contentDescription = null, tint = tint, modifier = Modifier.size(19.dp))
+                            Icon(painter = painterResource(R.drawable.replay), contentDescription = null, tint = tint, modifier = Modifier.size(if (isPhoneCapsule) 17.dp else 19.dp))
                         } else {
-                            AnimatedPlayGlyph(playing = isPlaying, color = tint, height = MiniPlayHeight)
+                            AnimatedPlayGlyph(playing = isPlaying, color = tint, height = if (isPhoneCapsule) 15.5.dp else MiniPlayHeight)
                         }
                     }
                 }
@@ -1831,9 +1831,9 @@ private fun MiniSongLines(title: String, artist: String, album: String, modifier
     ) {
         Text(
             text = title,
-            fontSize = 14.sp,
-            lineHeight = 17.sp,
-            fontWeight = FontWeight.Bold,
+            fontSize = 13.sp,
+            lineHeight = 15.5.sp,
+            fontWeight = FontWeight.SemiBold,
             color = Color.White,
             style = TextStyle(shadow = MiniTextLegibilityShadow),
             maxLines = 1,
@@ -1844,8 +1844,8 @@ private fun MiniSongLines(title: String, artist: String, album: String, modifier
         if (subtitle.isNotBlank()) {
             Text(
                 text = subtitle,
-                fontSize = 12.sp,
-                lineHeight = 15.sp,
+                fontSize = 11.sp,
+                lineHeight = 13.5.sp,
                 fontWeight = FontWeight.Normal,
                 color = Color.White.copy(alpha = 0.78f),
                 style = TextStyle(shadow = MiniTextLegibilityShadow),

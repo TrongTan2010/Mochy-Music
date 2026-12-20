@@ -64,14 +64,25 @@ class MiniPillFrame(
     val height: Dp = NavBarHeight,
 )
 
+// responsive centered ColorOS 17 Live Capsule frame matching the lockscreen pill proportions
+fun phoneColorOs17MiniPill(screenWidth: Dp): MiniPillFrame {
+    val height = com.mochyy.mochymusic.constants.MiniPlayerHeight
+    val dims = computeColorOs17RowDimensions(
+        screenWidth = screenWidth.value,
+        capsuleHeight = height.value,
+        orbSize = height.value,
+    )
+    return MiniPillFrame(
+        start = dims.capsuleSideInset.dp,
+        end = dims.capsuleSideInset.dp,
+        merged = false,
+        withPrevious = false,
+        height = height,
+    )
+}
+
 // the phone's mini player: centered floating capsule leaving clean margins for the ColorOS 17 outer arcs
-val PhoneMiniPill = MiniPillFrame(
-    start = 24.dp,
-    end = 24.dp,
-    merged = false,
-    withPrevious = false,
-    height = com.mochyy.mochymusic.constants.MiniPlayerHeight,
-)
+val PhoneMiniPill = phoneColorOs17MiniPill(393.dp)
 
 val LocalMiniPillFrame = staticCompositionLocalOf { PhoneMiniPill }
 
