@@ -147,7 +147,7 @@ internal fun DrawScope.drawColorOs17SideArcs(
 ) {
     if (pillWidth <= 0f || pillHeight <= 0f || alphaMultiplier <= 0.005f) return
     val pillRadius = pillHeight / 2f
-    val arcGapPx = 8.dp.toPx()
+    val arcGapPx = 7.dp.toPx()
     val arcRadius = pillRadius + arcGapPx
     val strokePx = 2.6.dp.toPx()
     val underStrokePx = strokePx + 1.5.dp.toPx()
@@ -475,13 +475,14 @@ internal fun ColorOs17CollapsedLiveRow(
         modifier = modifier
             .fillMaxWidth()
             .drawBehind {
-                if (media != null && capsuleRect[2] > 0f) {
+                val arcAlpha = smoothstep01((fold() - 0.45f) / 0.55f)
+                if (media != null && capsuleRect[2] > 0f && arcAlpha > 0.005f) {
                     drawColorOs17SideArcs(
                         pillLeft = capsuleRect[0] + dragRubberX.value,
                         pillTop = capsuleRect[1] + dragRubberY.value,
                         pillWidth = capsuleRect[2],
                         pillHeight = capsuleRect[3],
-                        alphaMultiplier = 1f,
+                        alphaMultiplier = arcAlpha,
                         dragX = dragRubberX.value,
                         dragLimitX = 22.dp.toPx(),
                     )
@@ -566,13 +567,8 @@ internal fun ColorOs17CollapsedLiveRow(
             }
         },
     ) { measurables, constraints ->
-        val rowDims = computeColorOs17RowDimensions(
-            screenWidth = (constraints.maxWidth.toDp() + barSidePadding * 2).value,
-            capsuleHeight = orbSize.value,
-            orbSize = orbSize.value,
-        )
-        val orbInsetPx = (rowDims.orbOuterMargin - barSidePadding.value).coerceAtLeast(0f).dp.toPx()
-        val gapPx = rowDims.orbToCapsuleGap.dp.toPx()
+        val orbInsetPx = 2.dp.toPx()
+        val gapPx = 18.dp.toPx()
         val layoutMetrics = computeColorOs17CollapsedLayout(
             fold = fold(),
             rowWidth = constraints.maxWidth.toFloat(),
@@ -757,6 +753,11 @@ private fun ColorOs17LiveCapsule(
             fallbackBlur = true,
             obscured = obscured,
         )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.White.copy(alpha = 0.06f)),
+        )
 
         LiveCapsuleProgressBar(
             trackMediaId = media.id,
@@ -770,12 +771,12 @@ private fun ColorOs17LiveCapsule(
             modifier = Modifier
                 .atLeastMinWidth(capsuleFinalWidth)
                 .fillMaxSize()
-                .padding(horizontal = 8.5.dp),
+                .padding(horizontal = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Box(
-                modifier = Modifier.size(35.dp),
+                modifier = Modifier.size(40.dp),
             ) {
                 AsyncImage(
                     model = media.thumbnailUrl?.resize(256, 256),
@@ -785,11 +786,11 @@ private fun ColorOs17LiveCapsule(
                         .fillMaxSize()
                         .clip(CircleShape)
                         .background(Color.White.copy(alpha = 0.08f))
-                        .border(0.75.dp, Color.White.copy(alpha = 0.24f), CircleShape),
+                        .border(0.8.dp, Color.White.copy(alpha = 0.26f), CircleShape),
                 )
                 ColorOs17CoverWaveBadge(
                     isPlaying = isPlaying,
-                    size = 13.5.dp,
+                    size = 15.dp,
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .offset(x = 2.dp, y = 2.dp),
@@ -803,8 +804,8 @@ private fun ColorOs17LiveCapsule(
                 Text(
                     text = media.title,
                     color = Color.White,
-                    fontSize = 13.sp,
-                    lineHeight = 15.5.sp,
+                    fontSize = 14.sp,
+                    lineHeight = 17.sp,
                     fontWeight = FontWeight.SemiBold,
                     style = TextStyle(shadow = ChromeTextLegibilityShadow),
                     maxLines = 1,
@@ -818,8 +819,8 @@ private fun ColorOs17LiveCapsule(
                     Text(
                         text = subtitle,
                         color = Color.White.copy(alpha = 0.78f),
-                        fontSize = 11.sp,
-                        lineHeight = 13.5.sp,
+                        fontSize = 12.sp,
+                        lineHeight = 15.sp,
                         fontWeight = FontWeight.Normal,
                         style = TextStyle(shadow = ChromeTextLegibilityShadow),
                         maxLines = 1,
@@ -833,15 +834,15 @@ private fun ColorOs17LiveCapsule(
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(35.dp)
+                    .size(40.dp)
                     .pressBounce(playInteraction, pressedScale = 0.88f)
                     .clip(CircleShape)
                     .drawBehind {
                         drawRect(
                             brush = Brush.verticalGradient(
                                 colors = listOf(
-                                    Color.White.copy(alpha = if (isPlaying) 0.26f else 0.18f),
-                                    Color.White.copy(alpha = 0.12f),
+                                    Color.White.copy(alpha = if (isPlaying) 0.28f else 0.20f),
+                                    Color.White.copy(alpha = 0.13f),
                                 ),
                             ),
                         )
@@ -849,7 +850,7 @@ private fun ColorOs17LiveCapsule(
                             drawCircle(
                                 brush = Brush.radialGradient(
                                     colors = listOf(
-                                        Color(0xFF1DB954).copy(alpha = 0.22f),
+                                        Color(0xFF1DB954).copy(alpha = 0.24f),
                                         Color.Transparent,
                                     ),
                                     center = Offset(size.width / 2f, size.height / 2f),
@@ -858,7 +859,7 @@ private fun ColorOs17LiveCapsule(
                             )
                         }
                     }
-                    .border(0.85.dp, Color.White.copy(alpha = 0.28f), CircleShape)
+                    .border(0.9.dp, Color.White.copy(alpha = 0.30f), CircleShape)
                     .clickable(
                         interactionSource = playInteraction,
                         indication = RemoteFocus,
@@ -871,7 +872,7 @@ private fun ColorOs17LiveCapsule(
                     painter = painterResource(if (isPlaying) R.drawable.pause else R.drawable.play),
                     contentDescription = null,
                     tint = Color.White,
-                    modifier = Modifier.size(16.dp),
+                    modifier = Modifier.size(19.dp),
                 )
             }
         }
@@ -905,8 +906,8 @@ private fun LiveCapsuleProgressBar(
 
     Spacer(
         modifier = modifier.drawBehind {
-            val strokePx = 1.5.dp.toPx()
-            val insetPx = 26.dp.toPx()
+            val strokePx = 1.8.dp.toPx()
+            val insetPx = 28.dp.toPx()
             val y = size.height - strokePx
             val trackW = (size.width - insetPx * 2f).coerceAtLeast(0f)
             if (trackW <= 0f) return@drawBehind
@@ -978,11 +979,17 @@ private fun ColorOs17GlassOrb(
             fallbackBlur = true,
             obscured = obscured,
         )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.White.copy(alpha = 0.09f))
+                .border(0.85.dp, Color.White.copy(alpha = 0.22f), CircleShape),
+        )
         Icon(
             painter = iconPainter,
             contentDescription = stringResource(screen.titleId),
             tint = Color.White,
-            modifier = Modifier.size(21.dp),
+            modifier = Modifier.size(23.dp),
         )
     }
 }

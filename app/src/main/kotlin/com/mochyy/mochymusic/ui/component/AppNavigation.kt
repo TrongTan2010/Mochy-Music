@@ -254,7 +254,7 @@ fun AppNavigationBar(
         { bar: Size -> if (mergesMini && compactFold() > 0.01f) null else glassPill(bar) }
     }
     val expandedBarHeight = if (slimNav) 60.dp else NavBarHeight
-    val collapsedOrbSize = 52.dp
+    val collapsedOrbSize = 56.dp
     val barSidePadding = 12.dp
     val fullBarWidth = remember { IntArray(1) }
     val rowPaddingPx = with(density) { NavRowPadding.toPx() }
@@ -288,12 +288,7 @@ fun AppNavigationBar(
                                     fullBarWidth[0] = constraints.maxWidth
                                 }
                                 val e = c * c * (3f - 2f * c)
-                                val rowDims = computeColorOs17RowDimensions(
-                                    screenWidth = (constraints.maxWidth.toDp() + barSidePadding * 2).value,
-                                    capsuleHeight = collapsedOrbSize.value,
-                                    orbSize = collapsedOrbSize.value,
-                                )
-                                val orbInsetPx = (rowDims.orbOuterMargin - barSidePadding.value).coerceAtLeast(0f).dp.toPx()
+                                val orbInsetPx = 2.dp.toPx()
                                 val orbPx = collapsedOrbSize.toPx()
                                 val w = (constraints.maxWidth + (orbPx - constraints.maxWidth) * e).roundToInt().coerceAtLeast(1)
                                 val h = (constraints.maxHeight + (orbPx - constraints.maxHeight) * e).roundToInt().coerceAtLeast(1)

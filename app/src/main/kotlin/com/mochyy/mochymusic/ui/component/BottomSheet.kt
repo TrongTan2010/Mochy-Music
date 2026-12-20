@@ -159,8 +159,8 @@ private const val PillPressMaxProgress = 0.02f
 /** The progress the mini player's hairline outline and shadow are gone by. */
 private const val PillEdgeFadeEnd = 0.08f
 
-/** The collapsed sheet, the mini player: full stadium pill matching its 52dp height. */
-private val PillCornerRadius = 26.dp
+/** The collapsed sheet, the mini player: full stadium pill matching its 60dp height. */
+private val PillCornerRadius = 30.dp
 private val PillShape by squarable { RoundedCornerShape(PillCornerRadius) }
 
 private val PillTiltSpring = spring<Float>(
@@ -444,8 +444,8 @@ fun BottomSheet(
                 expandedModifier = expandedModifier,
             ) {
 
-                // the mini player's faint shadow and ColorOS 17 outer arcs, in an unclipped layer placed and tilted like the sheet
-                if (!pillFrame.merged) PillShadow(state, pillPress, pillFrame, drawShadow = moduleGlass?.shadow != false)
+                // the mini player's faint shadow, a layer of its own placed and tilted like the sheet because the sheet's clip would cut it off, it stays the pill's size
+                if (!pillFrame.merged && moduleGlass?.shadow != false) PillShadow(state, pillPress, pillFrame)
 
                 Box(
                     modifier = Modifier
@@ -916,12 +916,7 @@ private fun BoxScope.PillHairlineOverlay(
 
 // its own function, so showing or hiding when dismissed recomposes only this while keeping the shadow node mounted across drags
 @Composable
-private fun BoxScope.PillShadow(
-    state: BottomSheetState,
-    pillPress: PillPress,
-    pillFrame: MiniPillFrame,
-    drawShadow: Boolean = true,
-) {
+private fun BoxScope.PillShadow(state: BottomSheetState, pillPress: PillPress, pillFrame: MiniPillFrame) {
     val showPillShadow by remember(state) {
         derivedStateOf { !state.isDismissed }
     }
@@ -940,32 +935,12 @@ private fun BoxScope.PillShadow(
                     compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
                 }
         ) {
-            if (drawShadow) {
-                Box(
-                    modifier = Modifier
-                        .padding(start = pillFrame.start, end = pillFrame.end)
-                        .fillMaxWidth()
-                        .height(pillFrame.height)
-                        .dropShadow(PillShape, ChromeShadow)
-                )
-            }
-            androidx.compose.foundation.layout.Spacer(
+            Box(
                 modifier = Modifier
+                    .padding(start = pillFrame.start, end = pillFrame.end)
                     .fillMaxWidth()
                     .height(pillFrame.height)
-                    .drawBehind {
-                        val leftPx = pillFrame.start.toPx()
-                        val rightPx = pillFrame.end.toPx()
-                        drawColorOs17SideArcs(
-                            pillLeft = leftPx,
-                            pillTop = 0f,
-                            pillWidth = size.width - leftPx - rightPx,
-                            pillHeight = size.height,
-                            alphaMultiplier = 1f,
-                            dragX = state.miniRubberX.value + state.horizontalOffset,
-                            dragLimitX = MiniRubberLimitX.toPx(),
-                        )
-                    }
+                    .dropShadow(PillShape, ChromeShadow)
             )
         }
     }
