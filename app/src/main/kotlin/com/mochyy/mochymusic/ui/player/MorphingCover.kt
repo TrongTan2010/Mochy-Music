@@ -786,6 +786,7 @@ fun MorphingCover(
         if (moduleMini == null) {
             ColorOs17MiniProgressBar(
                 progressProvider = progressProvider,
+                endpointsPx = endpointsPx,
                 trackMediaId = trackInfo.mediaId,
                 isPlaying = isPlaying,
                 miniAmbient = miniAmbient ?: ambient,
@@ -1562,12 +1563,33 @@ private fun MiniPlayerButton(
             .then(
                 if (luminousBackdrop) {
                     Modifier.drawBehind {
-                        val r = size.minDimension / 2f
-                        drawCircle(color = Color.White.copy(alpha = 0.14f), radius = r)
+                        val r = size.minDimension / 2f + 2.dp.toPx()
+                        val cy = size.height / 2f
+                        val cx = size.width / 2f
+                        drawCircle(
+                            brush = Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = 0.17f),
+                                    Color.White.copy(alpha = 0.07f),
+                                ),
+                                startY = cy - r,
+                                endY = cy + r,
+                            ),
+                            radius = r,
+                            center = Offset(cx, cy),
+                        )
                         val strokePx = 0.9.dp.toPx()
                         drawCircle(
-                            color = Color.White.copy(alpha = 0.28f),
+                            brush = Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = 0.34f),
+                                    Color.White.copy(alpha = 0.10f),
+                                ),
+                                startY = cy - r,
+                                endY = cy + r,
+                            ),
                             radius = (r - strokePx / 2f).coerceAtLeast(0f),
+                            center = Offset(cx, cy),
                             style = Stroke(strokePx),
                         )
                     }
@@ -2248,6 +2270,7 @@ private fun SheetPillGlass(
 @Composable
 private fun ColorOs17MiniProgressBar(
     progressProvider: () -> Float,
+    endpointsPx: MorphEndpointsPx,
     trackMediaId: String,
     isPlaying: Boolean,
     miniAmbient: AmbientColors?,
@@ -2260,15 +2283,17 @@ private fun ColorOs17MiniProgressBar(
     val fractionState = remember { mutableFloatStateOf(0f) }
 
     LaunchedEffect(clock, playerConnection, trackMediaId) {
+        if (playerConnection == null) {
+            fractionState.floatValue = 0f
+            return@LaunchedEffect
+        }
         while (isActive) {
-            val dur = playerConnection?.effectiveDurationMs ?: 0L
+            val dur = playerConnection.effectiveDurationMs
             fractionState.floatValue = if (dur > 0L) (clock().toFloat() / dur.toFloat()).coerceIn(0f, 1f) else 0f
-            val playingNow = playerConnection?.isEffectivelyPlayingNow == true
-            if (playerConnection != null && !playingNow) {
-                clock.awaitIfPaused()
-            } else {
-                withFrameNanos { }
+            if (!playerConnection.isEffectivelyPlayingNow && clock.awaitIfPaused()) {
+                continue
             }
+            withFrameNanos { }
         }
     }
 
@@ -2286,12 +2311,11 @@ private fun ColorOs17MiniProgressBar(
                 val p = progressProvider().coerceIn(0f, 1f)
                 val a = (1f - p / 0.10f).coerceIn(0f, 1f)
                 if (a <= 0.005f) return@drawBehind
-                val insetH = 26.dp.toPx()
-                val left = pillFrame.start.toPx() + insetH
-                val right = (size.width - pillFrame.end.toPx() - insetH).coerceAtLeast(left + 1f)
+                val left = endpointsPx.miniTextXPx()
+                val right = (size.width - pillFrame.end.toPx() - 28.dp.toPx()).coerceAtLeast(left + 1f)
                 val trackW = right - left
                 val barH = 2.5.dp.toPx()
-                val barY = size.height - 4.5.dp.toPx()
+                val barY = size.height - 5.dp.toPx()
                 val radius = CornerRadius(barH / 2f)
 
                 val accent = miniAmbient?.tone(ToneAccent) ?: Color.White
@@ -2323,27 +2347,30 @@ private fun ColorOs17MiniProgressBar(
                     )
                 }
 
-                val headX = left + trackW * frac
-                val headY = barY + barH / 2f
-                val haloRadius = 9.dp.toPx()
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            hotTip.copy(alpha = 0.58f * a),
-                            brightAccent.copy(alpha = 0.22f * a),
-                            Color.Transparent,
+                val headAlpha = (frac / 0.015f).coerceIn(0f, 1f) * a
+                if (headAlpha > 0.01f) {
+                    val headX = left + trackW * frac
+                    val headY = barY + barH / 2f
+                    val haloRadius = 9.dp.toPx()
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                hotTip.copy(alpha = 0.58f * headAlpha),
+                                brightAccent.copy(alpha = 0.22f * headAlpha),
+                                Color.Transparent,
+                            ),
+                            center = Offset(headX, headY),
+                            radius = haloRadius,
                         ),
-                        center = Offset(headX, headY),
                         radius = haloRadius,
-                    ),
-                    radius = haloRadius,
-                    center = Offset(headX, headY),
-                )
-                drawCircle(
-                    color = Color.White.copy(alpha = 0.96f * a),
-                    radius = 2.2.dp.toPx(),
-                    center = Offset(headX, headY),
-                )
+                        center = Offset(headX, headY),
+                    )
+                    drawCircle(
+                        color = Color.White.copy(alpha = 0.96f * headAlpha),
+                        radius = 2.2.dp.toPx(),
+                        center = Offset(headX, headY),
+                    )
+                }
 
                 val pv = pulse.value
                 if (pv in 0.001f..0.999f) {
