@@ -4,14 +4,14 @@
     {
       "name": "Spotify (Stream, Import, Search, Canvas & Lyrics)",
       "description": "Stream Spotify Widevine audio (AAC 256/128), import Spotify playlists, liked songs and albums, search Spotify, use Canvas, and fetch Spotify synced lyrics.",
-      "url": "https://github.com/TrongTan2010/Mochy-Music/releases/download/v1.6.6/mochy-spotify.mochypck",
+      "url": "https://github.com/TrongTan2010/Mochy-Music/releases/download/v1.6.7/mochy-spotify.mochypck",
       "adds": ["audio", "integration", "lyrics"],
       "author": "TrongTan2010"
     },
     {
       "name": "SoundCloud (Stream, Search & Radio)",
       "description": "Zero-login SoundCloud MP3/HLS audio streaming, search, trending charts, related radio, and link resolver.",
-      "url": "https://github.com/TrongTan2010/Mochy-Music/releases/download/v1.6.6/mochy-soundcloud.mochypck",
+      "url": "https://github.com/TrongTan2010/Mochy-Music/releases/download/v1.6.7/mochy-soundcloud.mochypck",
       "adds": ["audio", "integration"],
       "author": "TrongTan2010"
     }

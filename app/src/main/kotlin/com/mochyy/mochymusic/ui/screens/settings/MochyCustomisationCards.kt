@@ -282,7 +282,10 @@ internal fun AppLookAutoLayoutCard(
 internal fun miniPlayerStyleLabel(style: MiniPlayerStyle): String = if (customVi()) {
     when (style) {
         MiniPlayerStyle.COLOROS_CAPSULE -> "ColorOS 17"
-        MiniPlayerStyle.DYNAMIC_AMBIENT -> "Ambient Glow"
+        MiniPlayerStyle.APPLE_MUSIC -> "Apple Music"
+        MiniPlayerStyle.SPOTIFY_BAR -> "Spotify Bar"
+        MiniPlayerStyle.YOUTUBE_MUSIC_BAR -> "YouTube Music"
+        MiniPlayerStyle.DYNAMIC_ISLAND -> "Dynamic Island"
         MiniPlayerStyle.VINYL_SPIN -> "Đĩa Vinyl xoay"
         MiniPlayerStyle.PROGRESS_FILL -> "Tiến độ toàn thanh"
         MiniPlayerStyle.MINIMAL_OLED -> "OLED Tối giản"
@@ -290,7 +293,10 @@ internal fun miniPlayerStyleLabel(style: MiniPlayerStyle): String = if (customVi
 } else {
     when (style) {
         MiniPlayerStyle.COLOROS_CAPSULE -> "ColorOS 17"
-        MiniPlayerStyle.DYNAMIC_AMBIENT -> "Ambient Glow"
+        MiniPlayerStyle.APPLE_MUSIC -> "Apple Music"
+        MiniPlayerStyle.SPOTIFY_BAR -> "Spotify Bar"
+        MiniPlayerStyle.YOUTUBE_MUSIC_BAR -> "YouTube Music"
+        MiniPlayerStyle.DYNAMIC_ISLAND -> "Dynamic Island"
         MiniPlayerStyle.VINYL_SPIN -> "Vinyl Disc"
         MiniPlayerStyle.PROGRESS_FILL -> "Progress Fill"
         MiniPlayerStyle.MINIMAL_OLED -> "Minimal OLED"
@@ -330,44 +336,70 @@ internal fun MiniPlayerStylePreview(
     style: MiniPlayerStyle,
     modifier: Modifier = Modifier,
 ) {
-    val pillShape = RoundedCornerShape(50)
+    val pillShape = when (style) {
+        MiniPlayerStyle.APPLE_MUSIC -> RoundedCornerShape(12.dp)
+        MiniPlayerStyle.SPOTIFY_BAR -> RoundedCornerShape(7.dp)
+        MiniPlayerStyle.YOUTUBE_MUSIC_BAR -> RoundedCornerShape(2.dp)
+        else -> RoundedCornerShape(50)
+    }
     val pillBg = when (style) {
         MiniPlayerStyle.COLOROS_CAPSULE -> Brush.horizontalGradient(listOf(Color(0xFF282B32), Color(0xFF1E2026)))
-        MiniPlayerStyle.DYNAMIC_AMBIENT -> Brush.horizontalGradient(listOf(Color(0xFF1F4E5F), Color(0xFF3E294D)))
+        MiniPlayerStyle.APPLE_MUSIC -> Brush.verticalGradient(listOf(Color(0xFF34343A), Color(0xFF1D1D22)))
+        MiniPlayerStyle.SPOTIFY_BAR -> Brush.horizontalGradient(listOf(Color(0xFF1F4733), Color(0xFF163224)))
+        MiniPlayerStyle.YOUTUBE_MUSIC_BAR -> Brush.horizontalGradient(listOf(Color(0xFF212121), Color(0xFF212121)))
+        MiniPlayerStyle.DYNAMIC_ISLAND -> Brush.horizontalGradient(listOf(Color.Black, Color.Black))
         MiniPlayerStyle.VINYL_SPIN -> Brush.horizontalGradient(listOf(Color(0xFF1A1714), Color(0xFF2B2219)))
         MiniPlayerStyle.PROGRESS_FILL -> Brush.horizontalGradient(listOf(Color(0xFF23262E), Color(0xFF1A1C22)))
         MiniPlayerStyle.MINIMAL_OLED -> Brush.horizontalGradient(listOf(Color(0xFF060608), Color(0xFF060608)))
     }
     val borderCol = when (style) {
         MiniPlayerStyle.COLOROS_CAPSULE -> Color.White.copy(alpha = 0.24f)
-        MiniPlayerStyle.DYNAMIC_AMBIENT -> Color(0xFF7FD8FF).copy(alpha = 0.55f)
+        MiniPlayerStyle.APPLE_MUSIC -> Color.White.copy(alpha = 0.28f)
+        MiniPlayerStyle.SPOTIFY_BAR -> Color(0xFF1DB954).copy(alpha = 0.35f)
+        MiniPlayerStyle.YOUTUBE_MUSIC_BAR -> Color.White.copy(alpha = 0.10f)
+        MiniPlayerStyle.DYNAMIC_ISLAND -> Color.White.copy(alpha = 0.16f)
         MiniPlayerStyle.VINYL_SPIN -> Color(0xFFE6C27A).copy(alpha = 0.45f)
         MiniPlayerStyle.PROGRESS_FILL -> Color.White.copy(alpha = 0.22f)
         MiniPlayerStyle.MINIMAL_OLED -> Color.White.copy(alpha = 0.20f)
     }
     val accentCol = when (style) {
         MiniPlayerStyle.COLOROS_CAPSULE -> Color(0xFF1DB954)
-        MiniPlayerStyle.DYNAMIC_AMBIENT -> Color(0xFF7FD8FF)
+        MiniPlayerStyle.APPLE_MUSIC -> Color(0xFFFA2D48)
+        MiniPlayerStyle.SPOTIFY_BAR -> Color(0xFF1DB954)
+        MiniPlayerStyle.YOUTUBE_MUSIC_BAR -> Color(0xFFFF0033)
+        MiniPlayerStyle.DYNAMIC_ISLAND -> Color.White
         MiniPlayerStyle.VINYL_SPIN -> Color(0xFFE6C27A)
         MiniPlayerStyle.PROGRESS_FILL -> Color(0xFF8AB4F8)
         MiniPlayerStyle.MINIMAL_OLED -> Color.White
+    }
+    val coverShape = when (style) {
+        MiniPlayerStyle.APPLE_MUSIC -> RoundedCornerShape(7.dp)
+        MiniPlayerStyle.SPOTIFY_BAR -> RoundedCornerShape(5.dp)
+        MiniPlayerStyle.YOUTUBE_MUSIC_BAR -> RoundedCornerShape(3.dp)
+        else -> CircleShape
+    }
+    val orbShape = when (style) {
+        MiniPlayerStyle.APPLE_MUSIC -> RoundedCornerShape(8.dp)
+        MiniPlayerStyle.SPOTIFY_BAR -> RoundedCornerShape(6.dp)
+        MiniPlayerStyle.YOUTUBE_MUSIC_BAR -> RoundedCornerShape(4.dp)
+        else -> CircleShape
     }
 
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = if (style == MiniPlayerStyle.YOUTUBE_MUSIC_BAR) 4.dp else 12.dp, vertical = 10.dp),
     ) {
         Column(
             verticalArrangement = Arrangement.spacedBy(10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.fillMaxWidth(),
         ) {
-            // Miniature expanded Mini Player preview
+            // Miniature expanded Mini Player preview reflecting real shape & architecture
             Box(
                 modifier = Modifier
-                    .fillMaxWidth()
+                    .fillMaxWidth(if (style == MiniPlayerStyle.DYNAMIC_ISLAND) 0.88f else 1f)
                     .height(44.dp)
                     .clip(pillShape)
                     .background(pillBg)
@@ -395,18 +427,17 @@ internal fun MiniPlayerStylePreview(
                         .fillMaxSize()
                         .padding(horizontal = 8.dp),
                 ) {
-                    // Miniature cover / vinyl disc
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .size(28.dp)
-                            .clip(if (style == MiniPlayerStyle.VINYL_SPIN || style == MiniPlayerStyle.COLOROS_CAPSULE) CircleShape else RoundedCornerShape(8.dp))
+                            .clip(coverShape)
                             .background(
                                 Brush.linearGradient(
                                     listOf(accentCol.copy(alpha = 0.85f), Color(0xFF2A2D36)),
                                 ),
                             )
-                            .border(0.8.dp, Color.White.copy(alpha = 0.35f), if (style == MiniPlayerStyle.VINYL_SPIN || style == MiniPlayerStyle.COLOROS_CAPSULE) CircleShape else RoundedCornerShape(8.dp)),
+                            .border(0.8.dp, Color.White.copy(alpha = 0.30f), coverShape),
                     ) {
                         if (style == MiniPlayerStyle.VINYL_SPIN) {
                             Box(
@@ -447,25 +478,32 @@ internal fun MiniPlayerStylePreview(
                         modifier = Modifier.size(14.dp),
                     )
                 }
-                if (style != MiniPlayerStyle.PROGRESS_FILL) {
+                if (style != MiniPlayerStyle.PROGRESS_FILL && style != MiniPlayerStyle.APPLE_MUSIC) {
                     Box(
                         modifier = Modifier
                             .align(Alignment.BottomStart)
-                            .padding(horizontal = 14.dp, vertical = 1.dp)
+                            .padding(
+                                horizontal = if (style == MiniPlayerStyle.YOUTUBE_MUSIC_BAR) 0.dp else 10.dp,
+                                vertical = 1.dp,
+                            )
                             .fillMaxWidth(0.58f)
                             .height(2.dp)
                             .clip(CircleShape)
-                            .background(accentCol.copy(alpha = 0.92f)),
+                            .background(
+                                if (style == MiniPlayerStyle.SPOTIFY_BAR) Color.White.copy(alpha = 0.92f)
+                                else accentCol.copy(alpha = 0.92f),
+                            ),
                     )
                 }
             }
 
-            // Miniature scroll-collapsed ColorOS 17 row preview
+            // Miniature scroll-collapsed bar preview (arcs only for ColorOS family)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier
                     .drawBehind {
+                        if (!style.usesColorOsArcs) return@drawBehind
                         val pillW = size.width * 0.56f
                         val pillH = 26.dp.toPx()
                         val left = (size.width - pillW) / 2f
@@ -482,13 +520,13 @@ internal fun MiniPlayerStylePreview(
                 Box(
                     modifier = Modifier
                         .size(24.dp)
-                        .clip(CircleShape)
-                        .background(if (style == MiniPlayerStyle.MINIMAL_OLED) Color(0xFF060608) else Color.White.copy(alpha = 0.12f))
-                        .border(0.8.dp, borderCol, CircleShape),
+                        .clip(orbShape)
+                        .background(if (style == MiniPlayerStyle.MINIMAL_OLED || style == MiniPlayerStyle.DYNAMIC_ISLAND) Color(0xFF060608) else Color.White.copy(alpha = 0.12f))
+                        .border(0.8.dp, borderCol, orbShape),
                 )
                 Box(
                     modifier = Modifier
-                        .width(96.dp)
+                        .width(100.dp)
                         .height(26.dp)
                         .clip(pillShape)
                         .background(pillBg)
@@ -512,30 +550,30 @@ internal fun MiniPlayerStylePreview(
                         Box(
                             modifier = Modifier
                                 .size(16.dp)
-                                .clip(CircleShape)
-                                .background(accentCol.copy(alpha = 0.78f)),
+                                .clip(coverShape)
+                                .background(accentCol.copy(alpha = 0.80f)),
                         )
                         Box(
                             modifier = Modifier
                                 .width(34.dp)
                                 .height(4.dp)
                                 .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.75f)),
+                                .background(Color.White.copy(alpha = 0.78f)),
                         )
                         Box(
                             modifier = Modifier
-                                .size(16.dp)
+                                .size(14.dp)
                                 .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.20f)),
+                                .background(Color.White.copy(alpha = 0.22f)),
                         )
                     }
                 }
                 Box(
                     modifier = Modifier
                         .size(24.dp)
-                        .clip(CircleShape)
-                        .background(if (style == MiniPlayerStyle.MINIMAL_OLED) Color(0xFF060608) else Color.White.copy(alpha = 0.12f))
-                        .border(0.8.dp, borderCol, CircleShape),
+                        .clip(orbShape)
+                        .background(if (style == MiniPlayerStyle.MINIMAL_OLED || style == MiniPlayerStyle.DYNAMIC_ISLAND) Color(0xFF060608) else Color.White.copy(alpha = 0.12f))
+                        .border(0.8.dp, borderCol, orbShape),
                 )
             }
         }

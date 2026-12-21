@@ -421,17 +421,23 @@ fun BottomSheet(
 
             val sheetCoordinates = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
 
-            // where the mini player sits across the screen, and whether the wide bar's glass already lies under it
+            // where the mini player sits across the screen, and whether the wide bar's one glass already lies under it
             val pillFrame = LocalMiniPillFrame.current
+            val (miniStyle) = com.mochyy.mochymusic.utils.rememberEnumPreference(
+                com.mochyy.mochymusic.constants.MiniPlayerStyleKey,
+                defaultValue = com.mochyy.mochymusic.constants.MiniPlayerStyle.COLOROS_CAPSULE,
+            )
             // a look's glass that draws its own edge leaves mochy's hairline and shadow off the mini player
             val moduleGlass = rememberChromeModuleGlass()
             val currentPillFrame by androidx.compose.runtime.rememberUpdatedState(pillFrame)
-            // in the wide bar the pill is a stadium like the bar round it, so it lifts out of it cleanly
+            // each Mini Player style defines its own real pill geometry: Apple Music 14dp card, Spotify 8dp bar, YouTube Music 0dp full-width dock, or floating pill
             val pillCorner = when {
                 LookShapes.square -> 0.dp
                 pillFrame.merged -> pillFrame.height / 2
-                else -> PillCornerRadius
+                else -> miniStyle.expandedCornerDp.dp
             }
+            val effectiveStart = if (pillFrame.merged) pillFrame.start else miniStyle.expandedSideInsetDp.dp
+            val effectiveEnd = if (pillFrame.merged) pillFrame.end else miniStyle.expandedSideInsetDp.dp
 
             val sheetClipCache = remember { SheetClipShapeCache() }
 
@@ -445,7 +451,9 @@ fun BottomSheet(
             ) {
 
                 // the mini player's faint shadow, a layer of its own placed and tilted like the sheet because the sheet's clip would cut it off, it stays the pill's size
-                if (!pillFrame.merged && moduleGlass?.shadow != false) PillShadow(state, pillPress, pillFrame)
+                if (!pillFrame.merged && moduleGlass?.shadow != false && miniStyle != com.mochyy.mochymusic.constants.MiniPlayerStyle.YOUTUBE_MUSIC_BAR) {
+                    PillShadow(state, pillPress, pillFrame)
+                }
 
                 Box(
                     modifier = Modifier
@@ -455,8 +463,8 @@ fun BottomSheet(
                         .graphicsLayer {
                             val p = state.progress.coerceIn(0f, 1f)
                             shape = sheetClipCache.get(
-                                left = androidx.compose.ui.unit.lerp(pillFrame.start, 0.dp, p).toPx(),
-                                right = androidx.compose.ui.unit.lerp(pillFrame.end, 0.dp, p).toPx(),
+                                left = androidx.compose.ui.unit.lerp(effectiveStart, 0.dp, p).toPx(),
+                                right = androidx.compose.ui.unit.lerp(effectiveEnd, 0.dp, p).toPx(),
                                 visibleHeight = androidx.compose.ui.unit.lerp(currentPillFrame.height, state.expandedBound, p).toPx(),
                                 cr = androidx.compose.ui.unit.lerp(pillCorner, 0.dp, p).toPx(),
                             )

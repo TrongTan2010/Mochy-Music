@@ -133,21 +133,23 @@ jobs:
           set -euo pipefail
           mkdir -p release-assets
           ARM64_APK=$(ls app/build/outputs/apk/arm64Foss/release/*.apk | head -n 1)
-          cp "$ARM64_APK" release-assets/MochyMusic-v1.6.6_arm64-v8a.apk
+          cp "$ARM64_APK" release-assets/MochyMusic-v1.6.7_arm64-v8a.apk
           cp apk-generated/packs/mochy-spotify.mochypck release-assets/mochy-spotify.mochypck
           cp apk-generated/packs/mochy-soundcloud.mochypck release-assets/mochy-soundcloud.mochypck
-          TAG="v1.6.6"
-          TITLE="Mochy Music v1.6.6"
-          NOTES="Mochy Music v1.6.6 (${GITHUB_SHA::8}) — Thêm 6 bộ giao diện toàn ứng dụng (Mochy Liquid, Apple Music, Spotify, YouTube Music, SoundCloud, TIDAL HiFi) đặt ngay đầu mục Cài đặt → Tùy chỉnh.
+          TAG="v1.6.7"
+          TITLE="Mochy Music v1.6.7"
+          NOTES="Mochy Music v1.6.7 (${GITHUB_SHA::8}) — Thiết kế lại hoàn toàn 8 kiến trúc Mini Player khác biệt (Apple Music, Spotify Bar, YouTube Music, Dynamic Island, ColorOS 17, Đĩa Vinyl xoay, Tiến độ toàn thanh, OLED Tối giản) + 6 bộ giao diện toàn ứng dụng ngay trong Cài đặt → Tùy chỉnh.
 
-          • 6 bộ giao diện toàn ứng dụng có xem trước trực quan ngay đầu Cài đặt → Tùy chỉnh:
-            1. Mochy Liquid — nền đen sâu, kính lỏng mờ, Hero toàn màn hình, Capsule ColorOS 17.
-            2. Apple Music — nền than tối #0A0A0D, điểm nhấn đỏ san hô #FA2D48, bố cục Listen Now, Mini Player Ambient Glow.
-            3. Spotify — nền than Spotify #121212, điểm nhấn xanh lá #1DB954, lưới 2 cột Hop In, Mini Player Tiến độ toàn thanh.
-            4. YouTube Music — nền #030303, điểm nhấn đỏ thẫm #FF0033, thanh tiến độ mượt.
-            5. SoundCloud — nền ấm #0D0B0A, điểm nhấn cam rực #FF5500, Mini Player Đĩa Vinyl xoay.
-            6. TIDAL HiFi — nền OLED đen tuyệt đối #000000, điểm nhấn xanh ngọc studio #00FFFF, Mini Player OLED Tối giản.
-          • Đổi 1 chạm tự đồng bộ màu chủ đạo, nền app, màu tab đang chọn trên thanh điều hướng, màu tiến độ Mini Player, cùng tùy chọn «Tự đồng bộ bố cục» (Trang chủ, Playlist, Mini Player, Bo góc ảnh bìa).
+          • 8 kiểu Mini Player khác hẳn về hình khối, ảnh bìa, nút bấm và thanh thu gọn khi vuốt xuống:
+            1. Apple Music — thẻ bo góc 14dp kính mờ iOS nổi, ảnh bìa vuông bo 8dp, không ngoặc cong ColorOS, không thanh tiến độ dưới đáy, nút Phát + Chuyển bài gọn gàng.
+            2. Spotify Bar — thanh bo góc 8dp pha màu sâu theo ảnh bìa bài hát, ảnh vuông bo 6dp, thanh tiến độ trắng sát mép dưới.
+            3. YouTube Music — thanh ngang tràn viền 0dp nền lì #212121, ảnh vuông sắc nét, thanh tiến độ đỏ YouTube #FF0033.
+            4. Dynamic Island — viên thuốc đen tuyền nổi giữa màn hình kèm sóng nhạc động 3 cột.
+            5. ColorOS 17 — Live Capsule kính lỏng kèm 2 dấu ngoặc cong ( ) và sóng nhạc trên ảnh bìa tròn.
+            6. Đĩa Vinyl xoay — đĩa nhạc xoay liên tục kèm lỗ đĩa trung tâm & viền vàng ấm.
+            7. Tiến độ toàn thanh — lớp màu trong suốt chạy đầy chiều cao thanh phát theo thời gian.
+            8. OLED Tối giản — đen tuyệt đối #060608 viền mảnh tiết kiệm pin AMOLED.
+          • Kết hợp đồng bộ với 6 bộ giao diện toàn app (Mochy Liquid, Apple Music, Spotify, YouTube Music, SoundCloud, TIDAL HiFi) đặt ngay trong Cài đặt → Tùy chỉnh.
           • Ký bằng keystore cố định — cập nhật đè trực tiếp lên v1.3.2+."
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \
             --title "$TITLE" \

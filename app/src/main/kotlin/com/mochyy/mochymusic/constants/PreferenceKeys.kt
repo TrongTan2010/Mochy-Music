@@ -101,7 +101,7 @@ enum class AppUiLook(
         cardHex = 0xFF1F1F24,
         defaultHome = HomeStyle.LISTEN_NOW,
         defaultPlaylist = PlaylistStyle.CLASSIC,
-        defaultMiniPlayer = MiniPlayerStyle.DYNAMIC_AMBIENT,
+        defaultMiniPlayer = MiniPlayerStyle.APPLE_MUSIC,
         defaultCoverRadius = 14f,
     ),
     SPOTIFY(
@@ -111,7 +111,7 @@ enum class AppUiLook(
         cardHex = 0xFF242424,
         defaultHome = HomeStyle.HOP_IN,
         defaultPlaylist = PlaylistStyle.MINIMAL,
-        defaultMiniPlayer = MiniPlayerStyle.PROGRESS_FILL,
+        defaultMiniPlayer = MiniPlayerStyle.SPOTIFY_BAR,
         defaultCoverRadius = 8f,
     ),
     YOUTUBE_MUSIC(
@@ -121,7 +121,7 @@ enum class AppUiLook(
         cardHex = 0xFF1D1D1D,
         defaultHome = HomeStyle.MOCHYY,
         defaultPlaylist = PlaylistStyle.CLASSIC,
-        defaultMiniPlayer = MiniPlayerStyle.PROGRESS_FILL,
+        defaultMiniPlayer = MiniPlayerStyle.YOUTUBE_MUSIC_BAR,
         defaultCoverRadius = 10f,
     ),
     SOUNDCLOUD(
@@ -149,13 +149,21 @@ enum class AppUiLook(
 val AppUiLookKey = stringPreferencesKey("appUiLook")
 val AppLookAutoLayoutKey = booleanPreferencesKey("appLookAutoLayout")
 
-// ColorOS 17 Mini Player & Capsule customisation
-enum class MiniPlayerStyle {
-    COLOROS_CAPSULE,
-    DYNAMIC_AMBIENT,
-    VINYL_SPIN,
-    PROGRESS_FILL,
-    MINIMAL_OLED,
+// Mini Player architectural & visual styles (Apple Music, Spotify, YouTube Music, Dynamic Island, ColorOS 17, Vinyl, Progress Fill, OLED)
+enum class MiniPlayerStyle(
+    val expandedCornerDp: Float,
+    val expandedSideInsetDp: Float,
+    val collapsedCornerDp: Float,
+    val usesColorOsArcs: Boolean,
+) {
+    COLOROS_CAPSULE(30f, 12f, 50f, true),
+    APPLE_MUSIC(14f, 10f, 14f, false),
+    SPOTIFY_BAR(8f, 8f, 8f, false),
+    YOUTUBE_MUSIC_BAR(0f, 0f, 4f, false),
+    DYNAMIC_ISLAND(30f, 18f, 50f, false),
+    VINYL_SPIN(30f, 12f, 50f, true),
+    PROGRESS_FILL(30f, 12f, 50f, true),
+    MINIMAL_OLED(30f, 12f, 50f, true),
 }
 
 val MiniPlayerStyleKey = stringPreferencesKey("miniPlayerStyle")
