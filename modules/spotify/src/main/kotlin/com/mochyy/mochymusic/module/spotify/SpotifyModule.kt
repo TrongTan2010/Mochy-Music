@@ -367,7 +367,7 @@ class SpotifyModule : SourceModule, ServiceIntegrationModule, LyricsModule, Modu
         val token = ensureToken()
         if (token == null) {
             report(DiagnosticStep("Account", false, "Sign in to Spotify to stream"))
-            return ResolveResult.SignInRequired("Sign in to Spotify to stream")
+            return ResolveResult.Unavailable("Sign in to Spotify to stream")
         }
         val market = candidateMarkets().firstOrNull() ?: "US"
         report(DiagnosticStep("Find the song", null, "Matching on Spotify…"))
@@ -422,7 +422,7 @@ class SpotifyModule : SourceModule, ServiceIntegrationModule, LyricsModule, Modu
             }
             is StreamAttempt.AuthExpired -> {
                 report(DiagnosticStep("Stream", false, attempt.reason))
-                ResolveResult.SignInRequired(attempt.reason)
+                ResolveResult.Unavailable(attempt.reason)
             }
             is StreamAttempt.Problem -> {
                 report(DiagnosticStep("Stream", false, attempt.reason))
