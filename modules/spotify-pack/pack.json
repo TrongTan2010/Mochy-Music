@@ -1,8 +1,8 @@
 {
   "packId": "com.mochyy.pack.spotify",
   "name": "Spotify",
-  "version": "3.6.0",
-  "versionCode": 13,
+  "version": "3.6.1",
+  "versionCode": 14,
   "description": "Stream Spotify Widevine audio (AAC 256 / 128), import Spotify playlists, liked songs and albums, browse Spotify home shelves, search Spotify, use Spotify canvas, and fetch Spotify synced lyrics.",
   "author": "Mochy",
   "sourceUrl": "https://github.com/TrongTan2010/Mochy-Music",

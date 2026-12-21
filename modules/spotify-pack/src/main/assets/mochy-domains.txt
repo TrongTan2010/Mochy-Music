@@ -17,6 +17,8 @@ audio-fa.scdn.co
 audio-fa-tls13.scdn.co
 audio4-fa.scdn.co
 audio4-fa-tls13.scdn.co
+audio-fa.spotifycdn.com
+audio4-fa.spotifycdn.com
 audio-ak-spotify-com.akamaized.net
 audio-akp-spotify-com.akamaized.net
 audio-akp-quic-spotify-com.akamaized.net

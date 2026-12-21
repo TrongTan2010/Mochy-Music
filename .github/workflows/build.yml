@@ -89,6 +89,7 @@ jobs:
             --tests "com.mochyy.mochymusic.backup.GoogleDriveOAuthTest" \
             --tests "com.mochyy.mochymusic.eq.StudioFxAudioProcessorTest" \
             --tests "com.mochyy.mochymusic.playback.BestPartDetectorTest" \
+            --tests "com.mochyy.mochymusic.playback.ProviderSwitchTest" \
             --tests "com.mochyy.mochymusic.playback.QualityAutoUpgradeTest" \
             --tests "com.mochyy.mochymusic.i18n.LanguageResourcesTest" \
             --tests "com.mochyy.mochymusic.security.AppSecurityHardeningTest" \
@@ -132,17 +133,16 @@ jobs:
           set -euo pipefail
           mkdir -p release-assets
           ARM64_APK=$(ls app/build/outputs/apk/arm64Foss/release/*.apk | head -n 1)
-          cp "$ARM64_APK" release-assets/MochyMusic-v1.6.1_arm64-v8a.apk
+          cp "$ARM64_APK" release-assets/MochyMusic-v1.6.2_arm64-v8a.apk
           cp apk-generated/packs/mochy-spotify.mochypck release-assets/mochy-spotify.mochypck
           cp apk-generated/packs/mochy-soundcloud.mochypck release-assets/mochy-soundcloud.mochypck
-          TAG="v1.6.1"
-          TITLE="Mochy Music v1.6.1"
-          NOTES="Mochy Music v1.6.1 (${GITHUB_SHA::8}) — Tự nhận dạng bài hát gốc bằng Shazam trực tiếp từ luồng phát, dọn gọn 1 nút Xem nghệ sĩ kèm nguồn tự nhận dạng, sửa khớp nhầm & tự dịch «Về bài hát», và tự chọn nguồn nâng cấp cả Spotify.
+          TAG="v1.6.2"
+          TITLE="Mochy Music v1.6.2"
+          NOTES="Mochy Music v1.6.2 (${GITHUB_SHA::8}) — Sửa lỗi phát nhạc từ nguồn Spotify trong «Phát từ» (v3.6.1), tăng tốc dò bài & hiển thị rõ lý do lỗi nguồn; kèm đầy đủ tính năng Shazam tự nhận dạng từ v1.6.1.
 
-          • Tự nhận dạng bài hát gốc bằng Shazam không cần micro (giải mã trực tiếp luồng nhạc đang phát, dùng được cả khi đeo tai nghe): hiện kết quả nhận dạng ngay trong Chi tiết bài hát, chạm để mở thẳng trang nghệ sĩ gốc và tự cập nhật lại tên bài/ISRC để nâng cấp Lossless/Spotify chính xác hơn.
-          • Gọn gàng Chi tiết bài hát: bỏ nút «Xem» thứ hai bị trùng/rối, chỉ giữ 1 nút «Xem <tác giả>» kèm tự nhận dạng nền tảng nguồn (SoundCloud / Spotify / YouTube Music) để biết rõ link tác giả ở đâu.
-          • Sửa lỗi «Về bài hát» khớp nhầm sang bài khác (lọc bỏ tóm tắt nhắc sai tên bài như Fashion Center) và tự động dịch phần mô tả sang tiếng Việt bằng GoogleTranslateEngine.
-          • Bổ sung Spotify vào danh sách ứng viên tự động nâng cấp chất lượng (QualityAutoUpgrade) song song Lossless / JioSaavn / SoundCloud.
+          • Sửa lỗi «Spotify không phản hồi sau 2 lần thử» (Spotify pack v3.6.1): dùng tìm kiếm bài hát nhanh 1 bước (searchTracks) + tách tên gốc cho bài có dấu « - », bổ sung ?market=from_token cho metadata/4/track, fallback storage-resolve v1/v2, tự làm mới Client-Token khi gặp 403, tự ưu tiên AAC 128 cho tài khoản Free để không mất vòng gọi 403, bỏ nghẽn apresolve/seektables, và thêm audio-fa.spotifycdn.com / audio4-fa.spotifycdn.com vào danh sách miền cho phép.
+          • Tăng giới hạn chờ chuyển nguồn (ProviderSwitch) từ 6s lên 10s và hiển thị lý do chi tiết từ module trong «Phát từ» (ví dụ bài không có trên Spotify, hết phiên đăng nhập, hoặc mã lỗi cụ thể) thay vì báo chung chung không phản hồi.
+          • Bao gồm toàn bộ nâng cấp từ v1.6.1: tự nhận dạng bài hát gốc bằng Shazam trực tiếp từ luồng phát (không cần micro), gọn 1 nút Xem tác giả tự nhận diện nền tảng, sửa khớp nhầm & tự dịch tiếng Việt «Về bài hát», và tự nâng cấp chất lượng gồm cả Spotify.
           • Ký bằng keystore cố định — cập nhật đè trực tiếp lên v1.3.2+."
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \
             --title "$TITLE" \

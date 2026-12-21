@@ -429,19 +429,26 @@ class SpotifyModuleTest {
         val fakePsshB64 = Base64.getEncoder().encodeToString(fakePssh)
         val fakeLicense = byteArrayOf(0x08, 0x01, 0x12, 0x04, 0x55, 0x66, 0x77, 0x88.toByte())
 
+        val seenUrls = mutableListOf<String>()
+        var storageV2Calls = 0
         val (module, _) = signedInModule { req ->
+            seenUrls += req.url
             when {
                 req.url.contains("apresolve.spotify.com") -> HttpResponse(
                     200,
                     """{"spclient":["gue1-spclient.spotify.com:443"]}""".toByteArray(),
                 )
-                req.url.contains("/metadata/4/track/$expectedGid") -> HttpResponse(
+                req.url.contains("/metadata/4/track/$expectedGid?market=from_token") -> HttpResponse(
                     200,
                     """{"file":[{"file_id":"f128abc","format":"MP4_128"},{"file_id":"f256xyz","format":"MP4_256"}]}""".toByteArray(),
                 )
-                req.url.contains("/storage-resolve/v2/files/audio/interactive/11/f256xyz") -> HttpResponse(
+                req.url.contains("/storage-resolve/v2/files/audio/interactive/11/f256xyz") -> {
+                    storageV2Calls++
+                    HttpResponse(404, ByteArray(0))
+                }
+                req.url.contains("/storage-resolve/files/audio/interactive/f256xyz") -> HttpResponse(
                     200,
-                    """{"result":"CDN","cdnurl":["https://audio-fa.scdn.co/audio/f256xyz?token=ok"]}""".toByteArray(),
+                    """{"result":"CDN","cdnurl":["https://audio-fa.spotifycdn.com/audio/f256xyz?token=ok"]}""".toByteArray(),
                 )
                 req.url.contains("seektables.scdn.co/seektable/f256xyz.json") -> HttpResponse(
                     200,
@@ -465,9 +472,11 @@ class SpotifyModuleTest {
         )
         assertTrue(res is com.mochyy.mochymusic.module.ResolveResult.Found)
         val stream = (res as com.mochyy.mochymusic.module.ResolveResult.Found).stream
-        assertEquals("https://audio-fa.scdn.co/audio/f256xyz?token=ok", stream.url)
+        assertEquals("https://audio-fa.spotifycdn.com/audio/f256xyz?token=ok", stream.url)
         assertEquals("AAC 256", stream.qualityLabel)
         assertEquals("AAC", stream.codec)
+        assertTrue(seenUrls.any { "/metadata/4/track/$expectedGid?market=from_token" in it })
+        assertTrue(storageV2Calls >= 1)
         val drm = stream.drm as? com.mochyy.mochymusic.module.StreamDrm.Widevine
         assertNotNull(drm)
         assertEquals(1, drm!!.initData.size)

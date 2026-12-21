@@ -49,7 +49,7 @@ class ForcedRoute(
 sealed interface ProviderSwitchState {
     data object Idle : ProviderSwitchState
     data class Working(val providerId: String, val attempt: Int, val of: Int) : ProviderSwitchState
-    data class Failed(val providerId: String) : ProviderSwitchState
+    data class Failed(val providerId: String, val reason: String? = null) : ProviderSwitchState
     data class Done(val providerId: String) : ProviderSwitchState
 }
 
@@ -75,6 +75,9 @@ class ProviderSwitch(private val scope: () -> CoroutineScope, private val host: 
 
         /** the provider answered: remember it for the song and reload it from there */
         fun switchTo(mediaId: String, route: ForcedRoute, play: Boolean, fromStart: Boolean = false)
+
+        /** human-readable failure reason from the last resolve attempt, if any */
+        fun lastFailureReason(providerId: String): String? = null
     }
 
     private val _state = MutableStateFlow<ProviderSwitchState>(ProviderSwitchState.Idle)
@@ -111,7 +114,7 @@ class ProviderSwitch(private val scope: () -> CoroutineScope, private val host: 
                     }
                 }
                 val route = try {
-                    withTimeoutOrNull(6_000L) { request.await() }
+                    withTimeoutOrNull(10_000L) { request.await() }
                 } catch (e: CancellationException) {
                     ensureActive()
                     null
@@ -127,8 +130,11 @@ class ProviderSwitch(private val scope: () -> CoroutineScope, private val host: 
                 }
                 if (attempt < MaxTries) delay(350L)
             }
-            _state.value = if (host.currentMediaId() == mediaId) ProviderSwitchState.Failed(providerId)
-                else ProviderSwitchState.Idle
+            _state.value = if (host.currentMediaId() == mediaId) {
+                ProviderSwitchState.Failed(providerId, host.lastFailureReason(providerId))
+            } else {
+                ProviderSwitchState.Idle
+            }
         }
     }
 

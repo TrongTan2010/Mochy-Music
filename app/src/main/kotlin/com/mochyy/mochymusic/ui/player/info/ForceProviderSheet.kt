@@ -176,6 +176,15 @@ private fun SwitchStatus(state: ProviderSwitchState, nameOf: (String) -> String)
                         color = InfoMuted,
                         fontSize = 12.sp,
                     )
+                    state.reason?.takeIf { it.isNotBlank() }?.let { detail ->
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = detail,
+                            color = Color.White.copy(alpha = 0.82f),
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp,
+                        )
+                    }
                 }
                 is ProviderSwitchState.Done -> {
                     Text(stringResource(R.string.pc_force_now_playing, nameOf(state.providerId)), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)

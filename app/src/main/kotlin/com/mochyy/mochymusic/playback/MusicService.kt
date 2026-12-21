@@ -605,6 +605,7 @@ class MusicService :
     private val resolvedSourceIds = java.util.concurrent.ConcurrentHashMap<String, String>()
     // the providers picked by hand in stream info, by song; they win over the order until they stop having it
     private val forcedRoutes = java.util.concurrent.ConcurrentHashMap<String, ForcedRoute>()
+    private val lastResolveReasons = java.util.concurrent.ConcurrentHashMap<String, String>()
     private val _playingFrom = MutableStateFlow<Map<String, PlayingFrom>>(emptyMap())
     /** where each song played from, for stream info's provider row */
     val playingFrom = _playingFrom.asStateFlow()
@@ -6694,15 +6695,45 @@ class MusicService :
         mediaId: String,
         overrideQuery: com.mochyy.mochymusic.module.TrackQuery? = null,
     ): com.mochyy.mochymusic.module.SourceStream? {
-        val track = overrideQuery ?: trackQueryOf(mediaId) ?: return null
+        val providerId = module.info.id
+        lastResolveReasons.remove(providerId)
+        val track = overrideQuery ?: trackQueryOf(mediaId) ?: run {
+            lastResolveReasons[providerId] = "Missing track metadata"
+            return null
+        }
         val exactId = overrideQuery?.videoId
-        if (exactId != null && com.mochyy.mochymusic.modules.web.ProviderCatalog.parse(exactId)?.first == module.info.id) {
+        if (exactId != null && com.mochyy.mochymusic.modules.web.ProviderCatalog.parse(exactId)?.first == providerId) {
             return sourceModules.exact(exactId, track)?.stream
         }
-        val result = module.resolve(track, sourceModules.playbackPicks(module.info.id, module))
-        return (result as? com.mochyy.mochymusic.module.ResolveResult.Found)?.stream
-            ?.let { com.mochyy.mochymusic.modules.security.ModuleUrlGuard.sanitizeStream(it, sourceModules.reachOf(module.info.id)) }
-            ?.takeIf { com.mochyy.mochymusic.modules.DeviceDecoders.canPlay(it) }
+        return when (val result = module.resolve(track, sourceModules.playbackPicks(providerId, module))) {
+            is com.mochyy.mochymusic.module.ResolveResult.Found -> {
+                val safe = com.mochyy.mochymusic.modules.security.ModuleUrlGuard.sanitizeStream(
+                    result.stream,
+                    sourceModules.reachOf(providerId),
+                )
+                if (safe == null) {
+                    lastResolveReasons[providerId] = "Stream URL blocked by safety guard"
+                    return null
+                }
+                if (!com.mochyy.mochymusic.modules.DeviceDecoders.canPlay(safe)) {
+                    lastResolveReasons[providerId] = "Audio codec ${safe.codec ?: "unknown"} not supported on this device"
+                    return null
+                }
+                safe
+            }
+            is com.mochyy.mochymusic.module.ResolveResult.NotFound -> {
+                val detail = result.reason.ifBlank { "No matching track on ${module.info.name}" }
+                lastResolveReasons[providerId] = detail
+                Timber.tag("StreamFetch").w("resolveWith %s NotFound: %s", providerId, detail)
+                null
+            }
+            is com.mochyy.mochymusic.module.ResolveResult.Unavailable -> {
+                val detail = result.reason.ifBlank { "${module.info.name} unavailable" }
+                lastResolveReasons[providerId] = detail
+                Timber.tag("StreamFetch").w("resolveWith %s Unavailable: %s", providerId, detail)
+                null
+            }
+        }
     }
 
     // the stream the switch already found is used once; a later replay asks the provider again (keeping any custom matched query)
@@ -6797,6 +6828,8 @@ class MusicService :
                 ForcedRoute(providerId = providerId, freshStream = it, overrideQuery = query)
             }
         }
+
+        override fun lastFailureReason(providerId: String): String? = lastResolveReasons[providerId]
 
         override fun switchTo(mediaId: String, route: ForcedRoute, play: Boolean, fromStart: Boolean) {
             // a provider picked by hand is kept, never swapped for a copy found behind its back
