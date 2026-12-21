@@ -24,12 +24,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,18 +51,26 @@ import coil3.compose.AsyncImage
 import com.mochyy.mochymusic.LocalDatabase
 import com.mochyy.mochymusic.LocalPlayerConnection
 import com.mochyy.mochymusic.R
+import com.mochyy.mochymusic.backend.CatalogBackend
+import com.mochyy.mochymusic.backend.ServiceIntegrationBackend
 import com.mochyy.mochymusic.models.MediaMetadata
+import com.mochyy.mochymusic.module.ServiceIds
+import com.mochyy.mochymusic.module.catalog.ArtistItem
+import com.mochyy.mochymusic.module.catalog.SearchFilter
 import com.mochyy.mochymusic.ui.player.info.AboutPreviewCard
 import com.mochyy.mochymusic.ui.player.info.SongAbout
 import com.mochyy.mochymusic.ui.player.info.SongAboutLoader
 import com.mochyy.mochymusic.ui.theme.CircleShape
 import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
 import com.mochyy.mochymusic.ui.utils.resize
-import com.mochyy.mochymusic.backend.CatalogBackend
+import com.mochyy.mochymusic.viewmodels.ServiceArtistProvider
+import com.music.shazamkit.models.RecognitionResult
+import com.music.shazamkit.models.RecognitionStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 import com.mochyy.mochymusic.ui.component.RemoteFocus
@@ -89,14 +99,53 @@ fun SongDetailsSheet(
     val remoteStream = steeredNow?.stream?.takeIf { steering != null && it.songId == song.id }
     val database = LocalDatabase.current
     val context = LocalContext.current
-    // loaded here, so the card under the song and the about sheet share one lookup and the sheet opens already filled
-    val about by remember(song.id) { SongAboutLoader.load(song, database, context.applicationContext) }
-        .collectAsState(initial = SongAbout(artist = song.artists.joinToString(", ") { it.name }))
+    val scope = rememberCoroutineScope()
+
+    // Automatic zero-mic Shazam recognition of the playing audio stream (cached per song.id)
+    var recStatus by remember(song.id) {
+        val cached = playerConnection.service.cachedRecognition(song.id)
+        mutableStateOf<RecognitionStatus>(if (cached != null) RecognitionStatus.Success(cached) else RecognitionStatus.Processing)
+    }
+    LaunchedEffect(song.id) {
+        if (recStatus !is RecognitionStatus.Success) {
+            recStatus = RecognitionStatus.Processing
+            recStatus = playerConnection.service.recognizePlayingSong(song.id, forceRefresh = false)
+        }
+    }
+    val recognized: RecognitionResult? = (recStatus as? RecognitionStatus.Success)?.result
+
+    // loaded here, feeding Shazam-recognized title/artist when matched so About Song finds the real track & translates it
+    val about by remember(song.id, recognized?.title, recognized?.artist) {
+        SongAboutLoader.load(
+            song = song,
+            database = database,
+            context = context.applicationContext,
+            overrideTitle = recognized?.title,
+            overrideArtist = recognized?.artist,
+        )
+    }.collectAsState(initial = SongAbout(artist = recognized?.artist ?: song.artists.joinToString(", ") { it.name }))
 
     var showAbout by remember { mutableStateOf(false) }
     var showStream by remember { mutableStateOf(false) }
+    var openingRecognizedArtist by remember { mutableStateOf(false) }
     // shared by this sheet and the about sheet so the about sheet stacks on this one, shrinking back and peeking its handle above, instead of opening over it as a second dimmed sheet
     val stack = rememberMenuSheetStack()
+
+    // Single primary artist row with auto-detected platform (SoundCloud / Spotify / YouTube Music) — avoids duplicate "View ..." rows
+    val primaryArtist = remember(song.id, song.artists) {
+        val first = song.artists.firstOrNull { it.name.isNotBlank() }
+        if (first != null) {
+            val resolvedId = first.id?.takeIf { it.isNotBlank() } ?: when {
+                song.id.startsWith("svc:soundcloud:") -> ServiceArtistProvider.encodeArtistId(ServiceIds.SOUNDCLOUD, null, first.name)
+                song.id.startsWith("svc:spotify:") -> ServiceArtistProvider.encodeArtistId(ServiceIds.SPOTIFY, null, first.name)
+                else -> null
+            }
+            if (resolvedId != null) first.name to resolvedId else null
+        } else null
+    }
+    val primaryArtistPlatform = remember(song.id, primaryArtist?.second) {
+        detectArtistPlatform(primaryArtist?.second, song.id)
+    }
 
     CompositionLocalProvider(LocalMenuSheetStack provides stack) {
         MenuSheetSurface(onDismiss = onDismiss, wrapHeight = true) { _ ->
@@ -108,12 +157,74 @@ fun SongDetailsSheet(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    // every artist credited each in its own row, a duet or a feature lists two or three, and one with no id like a local file has no page to open so it isn't offered
-                    song.artists.filter { !it.id.isNullOrBlank() }.forEach { artist ->
-                        val artistId = artist.id!!
+                    // Auto-recognized song card (Shazam) — lets user jump straight to the real recognized artist
+                    when (val status = recStatus) {
+                        is RecognitionStatus.Success -> {
+                            val rec = status.result
+                            val recMeta = listOfNotNull(
+                                rec.artist.takeIf { it.isNotBlank() },
+                                rec.album?.takeIf { it.isNotBlank() },
+                            ).joinToString(" · ")
+                            DetailRow(
+                                title = rec.title,
+                                subtitle = buildString {
+                                    append(stringResource(R.string.ps_details_recognized_badge))
+                                    if (recMeta.isNotBlank()) {
+                                        append(" · ")
+                                        append(recMeta)
+                                    }
+                                },
+                                enabled = !openingRecognizedArtist,
+                                onClick = {
+                                    scope.launch {
+                                        openingRecognizedArtist = true
+                                        val targetId = resolveRecognizedArtistId(rec.artist, song.id)
+                                        openingRecognizedArtist = false
+                                        if (targetId != null) {
+                                            onOpenArtist(targetId)
+                                        }
+                                    }
+                                },
+                            ) {
+                                DetailImage(
+                                    url = (rec.coverArtUrl ?: rec.coverArtHqUrl)?.resize(120, 120),
+                                    shape = RoundedCornerShape(7.dp),
+                                    placeholder = R.drawable.mic,
+                                )
+                            }
+                        }
+                        is RecognitionStatus.Processing, is RecognitionStatus.Listening -> {
+                            DetailRow(
+                                title = stringResource(R.string.ps_details_recognizing),
+                                subtitle = stringResource(R.string.ps_details_recognizing_hint),
+                                enabled = false,
+                                onClick = {},
+                            ) {
+                                DetailGlyph(R.drawable.mic)
+                            }
+                        }
+                        else -> {
+                            DetailRow(
+                                title = stringResource(R.string.ps_details_recognize_retry),
+                                subtitle = stringResource(R.string.ps_details_recognize_retry_hint),
+                                onClick = {
+                                    scope.launch {
+                                        recStatus = RecognitionStatus.Processing
+                                        recStatus = playerConnection.service.recognizePlayingSong(song.id, forceRefresh = true)
+                                    }
+                                },
+                            ) {
+                                DetailGlyph(R.drawable.mic)
+                            }
+                        }
+                    }
+
+                    // Single clean Artist / Uploader row with auto-detected source platform (no duplicate album/artist "View" row)
+                    primaryArtist?.let { (artistName, artistId) ->
                         val avatar by rememberArtistAvatar(artistId)
                         DetailRow(
-                            title = stringResource(R.string.ps_details_view, artist.name),
+                            title = stringResource(R.string.ps_details_view, artistName),
+                            subtitle = stringResource(R.string.ps_details_artist_on, primaryArtistPlatform),
                             onClick = { onOpenArtist(artistId) },
                         ) {
                             DetailImage(
@@ -123,18 +234,7 @@ fun SongDetailsSheet(
                             )
                         }
                     }
-                    song.album?.let { album ->
-                        DetailRow(
-                            title = stringResource(R.string.ps_details_view, album.title),
-                            onClick = { onOpenAlbum(album.id) },
-                        ) {
-                            DetailImage(
-                                url = song.thumbnailUrl?.resize(120, 120),
-                                shape = RoundedCornerShape(7.dp),
-                                placeholder = R.drawable.album,
-                            )
-                        }
-                    }
+
                     DetailRow(
                         title = stringResource(R.string.ps_details_about_song),
                         onClick = { showAbout = true },
@@ -236,6 +336,7 @@ private val DetailImageSize = 28.dp
 @Composable
 private fun DetailRow(
     title: String,
+    subtitle: String? = null,
     onClick: () -> Unit,
     enabled: Boolean = true,
     leading: @Composable () -> Unit,
@@ -257,15 +358,56 @@ private fun DetailRow(
     ) {
         leading()
         Spacer(modifier = Modifier.width(12.dp))
-        Text(
-            text = title,
-            color = Color.White,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = Color.White,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    color = Color.White.copy(alpha = 0.62f),
+                    fontSize = 11.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+private fun detectArtistPlatform(artistId: String?, songId: String): String = when {
+    artistId?.startsWith("svc:soundcloud:") == true || songId.startsWith("svc:soundcloud:") -> "SoundCloud"
+    artistId?.startsWith("svc:spotify:") == true || songId.startsWith("svc:spotify:") -> "Spotify"
+    else -> "YouTube Music"
+}
+
+private suspend fun resolveRecognizedArtistId(artistName: String, songId: String): String? = withContext(Dispatchers.IO) {
+    val clean = artistName.split(",", "&", "feat.", "ft.").firstOrNull()?.trim().orEmpty().ifBlank { artistName.trim() }
+    if (clean.isBlank()) return@withContext null
+    when {
+        songId.startsWith("svc:spotify:") && ServiceIntegrationBackend.isSignedIn(ServiceIds.SPOTIFY) ->
+            ServiceArtistProvider.encodeArtistId(ServiceIds.SPOTIFY, null, clean)
+        songId.startsWith("svc:soundcloud:") && ServiceIntegrationBackend.isInstalled(ServiceIds.SOUNDCLOUD) ->
+            ServiceArtistProvider.encodeArtistId(ServiceIds.SOUNDCLOUD, null, clean)
+        CatalogBackend.isAvailable.value -> {
+            CatalogBackend.search(clean, SearchFilter.FILTER_ARTIST).getOrNull()
+                ?.items?.filterIsInstance<ArtistItem>()?.firstOrNull()?.id
+                ?: if (ServiceIntegrationBackend.isSignedIn(ServiceIds.SPOTIFY)) {
+                    ServiceArtistProvider.encodeArtistId(ServiceIds.SPOTIFY, null, clean)
+                } else if (ServiceIntegrationBackend.isInstalled(ServiceIds.SOUNDCLOUD)) {
+                    ServiceArtistProvider.encodeArtistId(ServiceIds.SOUNDCLOUD, null, clean)
+                } else null
+        }
+        ServiceIntegrationBackend.isSignedIn(ServiceIds.SPOTIFY) ->
+            ServiceArtistProvider.encodeArtistId(ServiceIds.SPOTIFY, null, clean)
+        ServiceIntegrationBackend.isInstalled(ServiceIds.SOUNDCLOUD) ->
+            ServiceArtistProvider.encodeArtistId(ServiceIds.SOUNDCLOUD, null, clean)
+        else -> null
     }
 }
 

@@ -862,6 +862,52 @@ class MusicService :
         return (item.localConfiguration?.uri ?: item.mediaId.toUri()) to item.mediaId
     }
 
+    // Recognized canonical TrackQuery overrides from Shazam so mislabeled uploads auto-match lossless/Spotify sources
+    private val recognizedTrackOverrides = java.util.concurrent.ConcurrentHashMap<String, com.mochyy.mochymusic.module.TrackQuery>()
+
+    fun cachedRecognition(mediaId: String): com.music.shazamkit.models.RecognitionResult? =
+        com.mochyy.mochymusic.recognition.MusicRecognitionService.cachedRecognition(mediaId)
+
+    /** Silently fingerprints the playing audio stream with Shazam (zero mic needed) and stores its canonical metadata. */
+    suspend fun recognizePlayingSong(
+        mediaId: String,
+        forceRefresh: Boolean = false,
+    ): com.music.shazamkit.models.RecognitionStatus {
+        val current = withContext(Dispatchers.Main) { player.currentMediaItem }
+        val stream = playingStreams[mediaId]
+        val isDrm = stream?.widevineLicense != null || stream?.decryptionKey != null
+        val (uri, key) = if (current != null && current.mediaId == mediaId) {
+            lyricsAudioSource(current)
+        } else if (stream != null && !stream.isHls && !stream.isDash && !isDrm) {
+            stream.streamUrl.toUri() to (stream.cacheKey ?: mediaId)
+        } else {
+            mediaId.toUri() to mediaId
+        }
+        val factory = stream?.guardedSource ?: createDataSourceFactory()
+        val status = com.mochyy.mochymusic.recognition.MusicRecognitionService.recognizeFromStream(
+            context = this,
+            mediaId = mediaId,
+            factory = factory,
+            uri = uri,
+            cacheKey = key,
+            isDrm = isDrm,
+            forceRefresh = forceRefresh,
+        )
+        if (status is com.music.shazamkit.models.RecognitionStatus.Success) {
+            val rec = status.result
+            val existing = trackQueryOf(mediaId)
+            recognizedTrackOverrides[mediaId] = com.mochyy.mochymusic.module.TrackQuery(
+                title = rec.title,
+                artists = listOf(rec.artist),
+                album = rec.album ?: existing?.album,
+                durationMs = existing?.durationMs,
+                isrc = rec.isrc ?: existing?.isrc,
+                videoId = existing?.videoId,
+            )
+        }
+        return status
+    }
+
     /** A sync that finished with its sheet closed says how it went in the banner. */
     private fun announceLyricsSync(state: com.mochyy.mochymusic.lyrics.LyricsAutoSync.State) {
         val text = when (state) {
@@ -6620,22 +6666,25 @@ class MusicService :
         } else {
             com.mochyy.mochymusic.utils.youtubeIdOrNull(mediaId)
         }
+        val recognized = recognizedTrackOverrides[mediaId]
         database.song(mediaId).first()?.let {
             return com.mochyy.mochymusic.module.TrackQuery(
-                title = it.song.title,
-                artists = it.artists.map { a -> a.name },
-                album = it.song.albumName ?: it.album?.title,
+                title = recognized?.title ?: it.song.title,
+                artists = recognized?.artists?.takeIf { list -> list.isNotEmpty() } ?: it.artists.map { a -> a.name },
+                album = recognized?.album ?: it.song.albumName ?: it.album?.title,
                 durationMs = it.song.duration.takeIf { d -> d > 0 }?.times(1000L),
+                isrc = recognized?.isrc,
                 videoId = externalId,
             )
         }
         // only the youtube path saves a new song, so without this every module was passed over for it
         val queued = withContext(Dispatchers.Main) { player.findNextMediaItemById(mediaId)?.metadata } ?: return null
         return com.mochyy.mochymusic.module.TrackQuery(
-            title = queued.title,
-            artists = queued.artists.map { it.name },
-            album = queued.album?.title,
+            title = recognized?.title ?: queued.title,
+            artists = recognized?.artists?.takeIf { list -> list.isNotEmpty() } ?: queued.artists.map { it.name },
+            album = recognized?.album ?: queued.album?.title,
             durationMs = queued.duration.takeIf { it > 0 }?.times(1000L),
+            isrc = recognized?.isrc,
             videoId = externalId,
         )
     }

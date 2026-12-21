@@ -10,6 +10,7 @@ import com.mochyy.mochymusic.backend.ServiceLinkResolver
 import com.mochyy.mochymusic.module.ServiceIds
 import com.mochyy.mochymusic.db.MusicDatabase
 import com.mochyy.mochymusic.importer.account.AccountService
+import com.mochyy.mochymusic.lyrics.GoogleTranslateEngine
 import com.mochyy.mochymusic.models.MediaMetadata
 import com.mochyy.mochymusic.module.TrackMetadata
 import com.mochyy.mochymusic.module.TrackQuery
@@ -17,6 +18,7 @@ import com.mochyy.mochymusic.module.catalog.SongSourceDetail
 import com.mochyy.mochymusic.modules.ModuleMetadata
 import com.mochyy.mochymusic.ui.utils.resize
 import com.mochyy.mochymusic.utils.youtubeIdOrNull
+import com.mochyy.mochymusic.viewmodels.ServiceArtistProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -27,11 +29,13 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.net.URLEncoder
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
 data class SongAbout(
@@ -89,8 +93,18 @@ object SongAboutLoader {
         cache.clear()
     }
 
-    fun load(song: MediaMetadata, database: MusicDatabase, @Suppress("UNUSED_PARAMETER") context: Context): Flow<SongAbout> = channelFlow {
-        val cached = cache[song.id]
+    fun load(
+        song: MediaMetadata,
+        database: MusicDatabase,
+        @Suppress("UNUSED_PARAMETER") context: Context,
+        overrideTitle: String? = null,
+        overrideArtist: String? = null,
+    ): Flow<SongAbout> = channelFlow {
+        val targetLang = Locale.getDefault().language.lowercase(Locale.ROOT).ifBlank { "en" }
+        val effectiveTitle = overrideTitle?.takeIf { it.isNotBlank() } ?: song.title
+        val effectiveArtist = overrideArtist?.takeIf { it.isNotBlank() }
+        val cacheKey = "${song.id}|${overrideTitle.orEmpty()}|${overrideArtist.orEmpty()}|$targetLang"
+        val cached = cache[cacheKey]
         if (cached != null && cached.factsDone && cached.youtubeDone && cached.musixmatchPageDone) {
             send(cached)
             return@channelFlow
@@ -105,7 +119,7 @@ object SongAboutLoader {
 
         fun publish(change: (SongAbout) -> SongAbout) {
             state.update(change)
-            cache[song.id] = state.value.let {
+            cache[cacheKey] = state.value.let {
                 it.copy(
                     musixmatchDone = it.musixmatch != null || !hasExtMeta,
                     musixmatchPageDone = it.musixmatch?.about != null || !hasExtMeta,
@@ -118,17 +132,20 @@ object SongAboutLoader {
             trySend(state.value)
         }
 
+        val cleanedTitle = cleanTitleForLookup(effectiveTitle)
+        val queryArtists = if (effectiveArtist != null) listOf(effectiveArtist) else song.artists.map { it.name }
         val track = TrackQuery(
-            title = song.title,
-            artists = song.artists.map { it.name },
+            title = cleanedTitle,
+            artists = queryArtists,
             album = song.album?.title,
             durationMs = song.duration.takeIf { it > 0 }?.times(1000L),
             videoId = youtubeIdOrNull(song.id),
         )
 
         launch {
-            val description = if (song.id.startsWith("LOCAL_") || !hasCatalog) null
+            val rawDesc = if (song.id.startsWith("LOCAL_") || !hasCatalog) null
             else CatalogBackend.getMediaInfo(song.id).getOrNull()?.description?.trim()?.takeIf { it.isNotEmpty() }
+            val description = rawDesc?.let { maybeTranslateAbout(it, targetLang) }
             publish { it.copy(youtubeDone = true, youtubeDescription = description) }
         }
 
@@ -140,9 +157,15 @@ object SongAboutLoader {
             } else {
                 val bundle = ExtendedMetadataBackend.songDetailBundle(track)
                 val byId = bundle?.sources.orEmpty().associateBy { it.sourceId.lowercase() }
-                val mx = byId["musixmatch"]
-                val gn = byId["genius"]
-                val wk = byId["wikipedia"]
+                suspend fun cleanDetail(detail: SongSourceDetail?): SongSourceDetail? {
+                    detail ?: return null
+                    val checked = sanitizeAboutText(detail.about, effectiveTitle, song.title)
+                    val translated = checked?.let { maybeTranslateAbout(it, targetLang) }
+                    return detail.copy(about = translated)
+                }
+                val mx = cleanDetail(byId["musixmatch"])
+                val gn = cleanDetail(byId["genius"])
+                val wk = cleanDetail(byId["wikipedia"])
                 publish { about ->
                     var updated = about.copy(
                         musixmatchDone = true,
@@ -171,8 +194,11 @@ object SongAboutLoader {
         }
 
         launch {
-            val facts = if (hasModuleMeta) ModuleMetadata.lookup(track) else null
-            publish { it.copy(moduleDone = true, module = facts?.metadata, moduleName = facts?.aboutFrom) }
+            val rawFacts = if (hasModuleMeta) ModuleMetadata.lookup(track) else null
+            val checkedAbout = sanitizeAboutText(rawFacts?.metadata?.about, effectiveTitle, song.title)
+            val translatedAbout = checkedAbout?.let { maybeTranslateAbout(it, targetLang) }
+            val sanitizedMeta = rawFacts?.metadata?.copy(about = translatedAbout)
+            publish { it.copy(moduleDone = true, module = sanitizedMeta, moduleName = rawFacts?.aboutFrom) }
         }
 
         launch {
@@ -205,6 +231,58 @@ object SongAboutLoader {
         }
     }.flowOn(Dispatchers.IO)
 
+    private val QuotedSongRegex = Regex(
+        """(?i)(?:the\s+song|track|single)\s+['"“]([^'"”]{2,80})['"”]|^['"“]([^'"”]{2,80})['"”]\s+is\s+a\s+song\b""",
+    )
+    private val TitleNoiseRegex = Regex("""(?i)\s*[\[(](?:official\s*(?:music\s*)?video|mv|lyrics?|audio|hd|4k|full)[^\])]*[\])]""")
+
+    private fun cleanTitleForLookup(raw: String): String =
+        raw.replace(TitleNoiseRegex, "").trim().ifBlank { raw.trim() }
+
+    /** Rejects obviously mismatched summaries like "The song 'Fashion Center' by ..." when target is a different song. */
+    internal fun sanitizeAboutText(about: String?, targetTitle: String, fallbackTitle: String): String? {
+        val text = about?.trim()?.takeIf { it.isNotBlank() } ?: return null
+        val match = QuotedSongRegex.find(text.take(220)) ?: return text
+        val mentioned = (match.groupValues[1].ifBlank { match.groupValues[2] }).trim()
+        if (mentioned.length < 2) return text
+        fun tokens(s: String): Set<String> {
+            val out = HashSet<String>()
+            Regex("""[A-Za-z0-9]{2,}""").findAll(s.lowercase(Locale.ROOT)).forEach { out += it.value }
+            s.forEach { ch ->
+                if (Character.UnicodeScript.of(ch.code) in setOf(
+                        Character.UnicodeScript.HAN,
+                        Character.UnicodeScript.HIRAGANA,
+                        Character.UnicodeScript.KATAKANA,
+                        Character.UnicodeScript.HANGUL,
+                    )
+                ) {
+                    out += ch.toString()
+                }
+            }
+            return out
+        }
+        val mToks = tokens(mentioned)
+        if (mToks.isEmpty()) return text
+        val tToks = tokens("$targetTitle $fallbackTitle")
+        if (tToks.isEmpty()) return text
+        val overlap = mToks.count { it in tToks }
+        return if (overlap == 0) null else text
+    }
+
+    private suspend fun maybeTranslateAbout(text: String, targetLang: String): String {
+        if (targetLang == "en" || text.length < 16) return text
+        if (targetLang == "vi" && looksVietnamese(text)) return text
+        val translated = withTimeoutOrNull(5_500L) {
+            runCatching { GoogleTranslateEngine.translate(listOf(text), targetLang, "auto")?.firstOrNull() }.getOrNull()
+        }
+        return translated?.takeIf { it.isNotBlank() } ?: text
+    }
+
+    private fun looksVietnamese(text: String): Boolean {
+        val viChars = "ăâđêôơưàáạảãầấậẩẫằắặẳẵèéẹẻẽềếệểễìíịỉĩòóọỏõồốộổỗờớợởỡùúụủũừứựửữỳýỵỷỹ"
+        return text.lowercase(Locale.ROOT).count { it in viChars } >= 2
+    }
+
     private suspend fun fromLibrary(song: MediaMetadata, database: MusicDatabase): SongAbout {
         val stored = database.song(song.id).first()
         return SongAbout(
@@ -226,7 +304,11 @@ object SongAboutLoader {
                 val id = artist.id!!
                 val url = runCatching {
                     database.artist(id).first()?.artist?.thumbnailUrl
-                        ?: if (CatalogBackend.isAvailable.value) CatalogBackend.artist(id).getOrNull()?.artist?.thumbnail else null
+                        ?: if (ServiceArtistProvider.isServiceArtistId(id)) {
+                            ServiceArtistProvider.quickAvatar(id)
+                        } else if (CatalogBackend.isAvailable.value) {
+                            CatalogBackend.artist(id).getOrNull()?.artist?.thumbnail
+                        } else null
                 }.getOrNull()?.resize(240, 240)
                 url?.let { artist.name to it }
             }

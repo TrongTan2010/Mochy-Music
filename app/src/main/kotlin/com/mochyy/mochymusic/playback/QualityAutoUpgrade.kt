@@ -70,7 +70,8 @@ internal object QualityAutoUpgrade {
     fun isUpgradeCandidate(module: SourceModule, picks: Map<String, String>): Boolean =
         isLosslessConfigured(module, picks) ||
             module.info.id == com.mochyy.mochymusic.module.jiosaavn.JioSaavnModule.Id ||
-            module.info.id == "soundcloud"
+            module.info.id == com.mochyy.mochymusic.module.ServiceIds.SOUNDCLOUD ||
+            module.info.id == com.mochyy.mochymusic.module.ServiceIds.SPOTIFY
 
     fun isLosslessConfigured(module: SourceModule, picks: Map<String, String>): Boolean {
         if (module.info.id == MonochromeModule.Id) return true

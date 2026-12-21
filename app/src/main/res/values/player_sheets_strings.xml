@@ -177,6 +177,12 @@
     <string name="ps_sleep_cancel_timer">CANCEL TIMER</string>
     <string name="ps_sleep_or">or</string>
     <string name="ps_details_view">View %1$s</string>
+    <string name="ps_details_artist_on">Artist · %1$s</string>
+    <string name="ps_details_recognized_badge">Recognized · Shazam</string>
+    <string name="ps_details_recognizing">Identifying original track…</string>
+    <string name="ps_details_recognizing_hint">Shazam · Analyzing playing audio</string>
+    <string name="ps_details_recognize_retry">Identify original song</string>
+    <string name="ps_details_recognize_retry_hint">Tap to recognize with Shazam</string>
     <string name="ps_details_about_song">About song</string>
     <string name="ps_details_stream_info">Stream info</string>
     <string name="ps_remote_stream_from">Playing on %1$s from %2$s</string>
