@@ -47,6 +47,7 @@
     <string name="aq_sheet_download_sub">Chất lượng tải xuống</string>
     <string name="aq_quality_hires">Hi-Res Lossless</string>
     <string name="aq_upgrading_note">Đang nâng cấp từ %1$s lên %2$s (%3$s)…</string>
+    <string name="aq_upgrading_searching">Đang nâng cấp chất lượng…</string>
     <string name="aq_upgrade_quality_now">Nâng cấp chất lượng</string>
     <string name="aq_upgrading_short">Đang nâng cấp…</string>
     <string name="aq_upgrade_none_found">Chưa có nguồn chất lượng cao hơn đang bật</string>

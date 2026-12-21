@@ -6429,11 +6429,20 @@ class MusicService :
         return codec to rate
     }
 
+    private fun effectiveProviderId(mediaId: String): String? =
+        _playingFrom.value[mediaId]?.providerId
+            ?: resolvedSourceIds[mediaId]
+            ?: when {
+                mediaId.startsWith("LOCAL_") -> PlayingFrom.Device
+                mediaId.startsWith("svc:") -> mediaId.split(':').getOrNull(1)
+                else -> com.mochyy.mochymusic.modules.SourceModules.YouTubeId
+            }
+
     fun canUpgradeCurrentTrack(): Boolean {
         if (roomMode.value) return false
         val mediaId = player.currentMediaItem?.mediaId ?: return false
         if (mediaId.startsWith("LOCAL_") || isFullyDownloaded(mediaId)) return false
-        val playingProvider = _playingFrom.value[mediaId]?.providerId
+        val playingProvider = effectiveProviderId(mediaId)
         val (codec, rate) = currentCodecAndRate(mediaId)
         if (!QualityAutoUpgrade.canAutoUpgradeFrom(playingProvider, codec, rate)) return false
         return canUpgradeOnline(playingProvider, recentFailures(mediaId))
@@ -6443,7 +6452,7 @@ class MusicService :
         if (roomMode.value || mediaId.isNullOrBlank()) return false
         if (player.currentMediaItem?.mediaId != mediaId) return false
         if (mediaId.startsWith("LOCAL_") || isFullyDownloaded(mediaId)) return false
-        val playingProvider = _playingFrom.value[mediaId]?.providerId
+        val playingProvider = effectiveProviderId(mediaId)
         val (codec, rate) = currentCodecAndRate(mediaId)
         if (!QualityAutoUpgrade.canAutoUpgradeFrom(playingProvider, codec, rate)) return false
         if (!canUpgradeOnline(playingProvider, emptySet())) return false
@@ -6459,7 +6468,7 @@ class MusicService :
         if (roomMode.value) return
         if (!fastStartUpgrade || player.currentMediaItem?.mediaId != mediaId) return
         if (mediaId.startsWith("LOCAL_") || isFullyDownloaded(mediaId)) return
-        val playingProvider = _playingFrom.value[mediaId]?.providerId
+        val playingProvider = effectiveProviderId(mediaId)
         val (codec, rate) = currentCodecAndRate(mediaId)
         if (!QualityAutoUpgrade.canAutoUpgradeFrom(playingProvider, codec, rate)) return
         if (forcedRoutes.containsKey(mediaId) || missedRecently(mediaId) || !fastStartAllowed()) return
@@ -6470,7 +6479,7 @@ class MusicService :
 
     // the higher-tier copy any enabled audio provider has of the song, skipping YouTube and the provider currently playing
     private suspend fun findBetterCopy(mediaId: String): QualityUpgradeDirector.Found? {
-        val currentProviderId = _playingFrom.value[mediaId]?.providerId
+        val currentProviderId = effectiveProviderId(mediaId)
         val failures = recentFailures(mediaId)
         if (!canUpgradeOnline(currentProviderId, failures)) return null
         val skip = buildSet {

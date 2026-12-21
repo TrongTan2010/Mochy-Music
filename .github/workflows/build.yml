@@ -52,11 +52,30 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
 
+      - name: Decode Release Keystore (if configured)
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 || secrets.RELEASE_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD || secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            mkdir -p app/keystore
+            printf '%s' "$KEYSTORE_B64" | tr -d '\n\r ' | base64 --decode > app/keystore/release.keystore
+            echo "Decoded persistent release.keystore"
+          else
+            echo "No release keystore secrets configured; falling back to generated debug.keystore"
+          fi
+
       - name: Test Pack Modules
         run: |
           ./gradlew :modules:spotify:test :modules:soundcloud:test --no-configuration-cache --console=plain --warning-mode summary
 
       - name: Compile Spotify & SoundCloud .mochypck Packs
+        env:
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD || secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           ./gradlew :modules:spotify-pack:compileMochyPackRelease :modules:soundcloud-pack:compileMochyPackRelease --no-configuration-cache --console=plain --warning-mode summary
           mkdir -p app/src/main/assets/packs
@@ -75,21 +94,6 @@ jobs:
             --tests "com.mochyy.mochymusic.security.AppSecurityHardeningTest" \
             --no-configuration-cache --console=plain --warning-mode summary
           ./gradlew --stop
-
-      - name: Decode Release Keystore (if configured)
-        env:
-          KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 || secrets.RELEASE_KEYSTORE_BASE64 }}
-          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD || secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: |
-          if [ -n "$KEYSTORE_B64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
-            mkdir -p app/keystore
-            printf '%s' "$KEYSTORE_B64" | tr -d '\n\r ' | base64 --decode > app/keystore/release.keystore
-            echo "Decoded persistent release.keystore"
-          else
-            echo "No release keystore secrets configured; falling back to generated debug.keystore"
-          fi
 
       - name: Build Debug APK
         env:
@@ -128,16 +132,16 @@ jobs:
           set -euo pipefail
           mkdir -p release-assets
           ARM64_APK=$(ls app/build/outputs/apk/arm64Foss/release/*.apk | head -n 1)
-          cp "$ARM64_APK" release-assets/MochyMusic-v1.5.5_arm64-v8a.apk
+          cp "$ARM64_APK" release-assets/MochyMusic-v1.5.6_arm64-v8a.apk
           cp apk-generated/packs/mochy-spotify.mochypck release-assets/mochy-spotify.mochypck
           cp apk-generated/packs/mochy-soundcloud.mochypck release-assets/mochy-soundcloud.mochypck
-          TAG="v1.5.5"
-          TITLE="Mochy Music v1.5.5"
-          NOTES="Mochy Music v1.5.5 (${GITHUB_SHA::8}) — Khôi phục nâng cấp chất lượng âm thanh (tự động + nút thủ công) và bổ sung cá nhân hoá trang chủ cho cả SoundCloud & Spotify.
+          TAG="v1.5.6"
+          TITLE="Mochy Music v1.5.6"
+          NOTES="Mochy Music v1.5.6 (${GITHUB_SHA::8}) — Sửa treo loading trên trang chủ SoundCloud & Spotify (tải nhanh ~1–2 giây) và thêm dòng chữ «Đang nâng cấp chất lượng…» giống BitChord.
 
-          • Nâng cấp chất lượng âm thanh (Tự động & Thủ công): mở khoá tự động nâng cấp lên Lossless/Hi-Res cho mọi nguồn phát lossy (YouTube, SoundCloud, JioSaavn…) không kể thứ tự ưu tiên; bổ sung nút «Nâng cấp chất lượng» trực tiếp trong Menu trình phát & Thông tin luồng phát kèm trạng thái tiếng Việt đầy đủ.
-          • Cá nhân hoá trang chủ SoundCloud (v1.3.0): thêm lịch sử nghe (/me/play-history/tracks), Top Stats, gợi ý từ bài đã thích, Mixed Selections lên đầu trang, banner đăng nhập SoundCloud gọn nhẹ ngay trên Home, và tự cá nhân hoá theo gu nghe cục bộ (Vì bạn nghe / Tương tự nghệ sĩ / Gợi ý cho bạn) kể cả khi chưa đăng nhập.
-          • Cá nhân hoá trang chủ Spotify (v3.5.0): bổ sung TopStats (có fallback từ Recently Played & Liked Songs khi token web bị hạn chế), thuật toán Recommendations (có fallback Artist Top Tracks & Pathfinder search), hiển thị mục Gợi ý cho bạn, Vì bạn nghe, Tương tự nghệ sĩ và nút làm mới nhanh trên Home.
+          • Sửa lỗi treo khung xám (skeleton) trên SoundCloud & Spotify Home: bỏ bước dò YouTube TrackMatcher cho từng bài khi mở trang chủ, song song hoá toàn bộ request trong SoundCloud v1.3.1 & Spotify v3.5.1, giới hạn timeout rõ ràng và hiển thị từng phần ngay khi có dữ liệu (rút ngắn từ >60 giây xuống ~1–2 giây).
+          • Thêm dòng chữ «Đang nâng cấp chất lượng…» giống BitChord: hiện ngay lập tức phía trên tên bài hát và trên huy hiệu định dạng ngay khi bắt đầu tìm bản Lossless/Hi-Res (kể cả với bài đã cache), rồi chuyển sang «Đang nâng cấp từ Opus lên FLAC…» khi nạp luồng mới.
+          • Sửa thứ tự giải mã keystore trên CI để cả 2 pack Spotify & SoundCloud đều ký chung release.keystore với APK.
           • Ký bằng keystore cố định — cập nhật đè trực tiếp lên v1.3.2+."
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \
             --title "$TITLE" \

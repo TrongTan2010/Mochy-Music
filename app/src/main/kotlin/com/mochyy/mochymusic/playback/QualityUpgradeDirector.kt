@@ -103,21 +103,35 @@ internal class QualityUpgradeDirector(private val scope: () -> CoroutineScope, p
     }
 
     private suspend fun run(mediaId: String, previous: Found? = null) {
+        if (previous == null && host.currentPlayer.currentMediaItem?.mediaId == mediaId) {
+            _notice.value = QualityUpgradeNotice(
+                mediaId = mediaId,
+                fromCodec = "",
+                toCodec = "",
+                providerName = "",
+                searching = true,
+            )
+        }
         val found = try {
             withContext(Dispatchers.IO) { if (previous == null) host.find(mediaId) else host.higher(previous) }
         } catch (e: CancellationException) {
+            if (_notice.value?.mediaId == mediaId) _notice.value = null
             throw e
         } catch (e: Exception) {
             null
         }
         if (found == null) {
+            if (_notice.value?.mediaId == mediaId) _notice.value = null
             if (previous == null) host.onMissed(mediaId)
             return
         }
         var why = "it stopped"
         val outgoing = host.currentPlayer
-        if (outgoing.currentMediaItem?.mediaId != mediaId) return
-        _notice.value = QualityUpgradeNotice(mediaId, found.fromCodec, found.toCodec, found.providerName)
+        if (outgoing.currentMediaItem?.mediaId != mediaId) {
+            if (_notice.value?.mediaId == mediaId) _notice.value = null
+            return
+        }
+        _notice.value = QualityUpgradeNotice(mediaId, found.fromCodec, found.toCodec, found.providerName, searching = false)
         var copy: ExoPlayer? = null
         var promoted = false
         try {

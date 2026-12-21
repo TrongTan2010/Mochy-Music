@@ -46,7 +46,10 @@ import java.util.Base64
 import java.util.Locale
 import java.util.TimeZone
 import java.util.UUID
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /** spotify for importing, search, canvas, and synced color lyrics through your session */
 class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
@@ -54,7 +57,7 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
     override val info = ModuleInfo(
         id = Id,
         name = "Spotify",
-        version = "3.5",
+        version = "3.5.1",
         description = "Import Spotify playlists, liked songs and albums, browse personalized Spotify home shelves & recommendations, search Spotify, use Spotify canvas, and fetch Spotify synced lyrics",
     )
 
@@ -103,6 +106,15 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
     private val missCache = ConcurrentHashMap<String, Long>()
     private val lyricsCache = ConcurrentHashMap<String, String>()
     private val lyricsMissCache = ConcurrentHashMap<String, Long>()
+    private val ioPool = Executors.newFixedThreadPool(5) { r ->
+        Thread(r, "sp-home-io").apply { isDaemon = true }
+    }
+
+    private fun <T> asyncIo(block: () -> T): CompletableFuture<T?> =
+        CompletableFuture.supplyAsync({ runCatching(block).getOrNull() }, ioPool)
+
+    private fun <T> CompletableFuture<T?>.awaitSec(seconds: Long = 7L): T? =
+        runCatching { get(seconds, TimeUnit.SECONDS) }.getOrNull()
     @Volatile private var cachedAnonToken: String? = null
     @Volatile private var cachedAnonExpiryMs: Long = 0L
 
@@ -580,7 +592,7 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
             }
         }
 
-        // 1. Spotify WebPlayer Pathfinder home shelves (prefer session-captured hash, fall back to built-in hash)
+        // Run home Pathfinder, recently played, top tracks, playlists, and saved albums in parallel (~1-2s total)
         val homeVars = buildJsonObject {
             put("timeZone", TimeZone.getDefault().id)
             put("sp_t", "")
@@ -591,56 +603,59 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
             put("includeEpisodeContentRatingsV2", false)
         }
         val homeQuery = pathfinderQueries["home"] ?: SavedQuery("home", HASH_HOME, guessed = true)
-        val homeRoot = runPathfinder(homeQuery, homeVars)
-            ?: runPathfinder(homeQuery, homeVars, sendAppVersion = false)
-        homeRoot?.let(::parsePathfinderHomeShelves)
-            .orEmpty()
-            .forEach(::addShelf)
-
-        // 2. Recently played & top tracks via REST Web API (soft-failing individually)
-        runCatching {
+        val homeFuture = asyncIo {
+            val root = runPathfinder(homeQuery, homeVars)
+                ?: runPathfinder(homeQuery, homeVars, sendAppVersion = false)
+            root?.let(::parsePathfinderHomeShelves).orEmpty()
+        }
+        val recentFuture = asyncIo {
             val recent = webApiGetJson("$ApiBase/me/player/recently-played?limit=20")
-            val recentTracks = (recent?.get("items") as? JsonArray).orEmpty().mapNotNull { elem ->
+            (recent?.get("items") as? JsonArray).orEmpty().mapNotNull { elem ->
                 val obj = elem as? JsonObject ?: return@mapNotNull null
                 val trackObj = obj.obj("track") ?: return@mapNotNull null
                 parseWebApiTrack(trackObj)
             }
-            if (recentTracks.isNotEmpty()) {
-                addShelf(
-                    IntegrationShelf(
-                        id = "spotify_recent",
-                        title = "Recently Played on Spotify",
-                        subtitle = "Picked up from your session",
-                        kind = "tracks",
-                        tracks = recentTracks,
-                    ),
-                )
+        }
+        val topFuture = asyncIo {
+            val top = webApiGetJson("$ApiBase/me/top/tracks?limit=20&time_range=short_term")
+            (top?.get("items") as? JsonArray).orEmpty().mapNotNull { elem ->
+                (elem as? JsonObject)?.let(::parseWebApiTrack)
             }
         }
 
-        runCatching {
-            val top = webApiGetJson("$ApiBase/me/top/tracks?limit=20&time_range=short_term")
-            val topTracks = (top?.get("items") as? JsonArray).orEmpty().mapNotNull { elem ->
-                (elem as? JsonObject)?.let(::parseWebApiTrack)
-            }
-            if (topTracks.isNotEmpty()) {
-                addShelf(
-                    IntegrationShelf(
-                        id = "spotify_top_tracks",
-                        title = "Your Top Tracks on Spotify",
-                        subtitle = "Short-term favorites",
-                        kind = "tracks",
-                        tracks = topTracks,
-                    ),
-                )
-            }
+        homeFuture.awaitSec(7L).orEmpty().forEach(::addShelf)
+
+        val recentTracks = recentFuture.awaitSec(6L).orEmpty()
+        if (recentTracks.isNotEmpty()) {
+            addShelf(
+                IntegrationShelf(
+                    id = "spotify_recent",
+                    title = "Recently Played on Spotify",
+                    subtitle = "Picked up from your session",
+                    kind = "tracks",
+                    tracks = recentTracks,
+                ),
+            )
+        }
+
+        val topTracks = topFuture.awaitSec(6L).orEmpty()
+        if (topTracks.isNotEmpty()) {
+            addShelf(
+                IntegrationShelf(
+                    id = "spotify_top_tracks",
+                    title = "Your Top Tracks on Spotify",
+                    subtitle = "Short-term favorites",
+                    kind = "tracks",
+                    tracks = topTracks,
+                ),
+            )
         }
 
         // 3. Liked songs, user playlists & saved albums
-        val playlists = runCatching { playlists(limit = 20) }.getOrDefault(emptyList())
+        val playlists = runCatching { playlists(limit = 16) }.getOrDefault(emptyList())
         val liked = playlists.firstOrNull { it.isLiked }
         if (liked != null) {
-            val likedTracks = runCatching { playlistTracks(liked).take(20) }.getOrDefault(emptyList())
+            val likedTracks = runCatching { playlistTracks(liked).take(16) }.getOrDefault(emptyList())
             if (likedTracks.isNotEmpty()) {
                 addShelf(
                     IntegrationShelf(
@@ -665,7 +680,7 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
                 ),
             )
         }
-        val albums = runCatching { savedAlbums(limit = 16) }.getOrDefault(emptyList())
+        val albums = runCatching { savedAlbums(limit = 12) }.getOrDefault(emptyList())
         if (albums.isNotEmpty()) {
             addShelf(
                 IntegrationShelf(

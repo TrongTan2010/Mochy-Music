@@ -23,9 +23,9 @@ import kotlin.io.path.createTempDirectory
 class SpotifyModuleTest {
 
     private class FakeHost(val routes: (HttpRequest) -> HttpResponse) : ModuleHost {
-        val requests = ArrayList<HttpRequest>()
+        val requests = java.util.concurrent.CopyOnWriteArrayList<HttpRequest>()
         override val storage = object : ModuleStorage {
-            val map = HashMap<String, String>()
+            val map = java.util.concurrent.ConcurrentHashMap<String, String>()
             override fun get(key: String) = map[key]
             override fun set(key: String, value: String?) {
                 if (value == null) map.remove(key) else map[key] = value

@@ -242,7 +242,20 @@ class HomeViewModel @Inject constructor(
             }
             val hideExplicit = context.dataStore.get(HideExplicitKey, false)
             val loaded = runCatching {
-                ServiceHomeProvider.loadHomeFeed(context, database, hideExplicit, module)
+                ServiceHomeProvider.loadHomeFeed(
+                    context = context,
+                    database = database,
+                    hideExplicit = hideExplicit,
+                    mod = module,
+                    fastHome = true,
+                    onPartial = { partial ->
+                        if (quickHomeSource.value == source) {
+                            quickSourceCache[source.id] = identity to partial
+                            quickSourceFeed.value = partial
+                            quickSourceLoading.value = false
+                        }
+                    },
+                )
             }.getOrNull()
             if (loaded != null) {
                 quickSourceCache[source.id] = identity to loaded

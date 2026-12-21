@@ -1320,10 +1320,14 @@ private fun PlayerSheet(
             }
             com.mochyy.mochymusic.ui.utils.OwnScope {
             val upgrade = playerConnection.qualityUpgrade.collectAsState().value
+            val activeUpgrade = upgrade?.takeIf { it.mediaId == trackInfoState.value.mediaId }
             LikedLabel(
                 likeCount = likeBurst.likeCount,
                 mixing = playerConnection.isCrossmixing.collectAsState().value,
-                upgradeNote = upgrade?.let { stringResource(R.string.aq_upgrading_note, it.fromCodec, it.toCodec, it.providerName) },
+                upgradeNote = activeUpgrade?.let {
+                    if (it.searching) stringResource(R.string.aq_upgrading_searching)
+                    else stringResource(R.string.aq_upgrading_note, it.fromCodec, it.toCodec, it.providerName)
+                },
                 sourceRectProvider = { rectSlots.songInfo },
                 headerTitleX = LyricsHeaderArtX + LyricsHeaderArtSize + 18.dp,
                 headerTitleY = statusBarTopInset + 38.dp,

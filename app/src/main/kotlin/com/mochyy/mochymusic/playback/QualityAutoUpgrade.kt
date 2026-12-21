@@ -14,6 +14,7 @@ data class QualityUpgradeNotice(
     val fromCodec: String,
     val toCodec: String,
     val providerName: String,
+    val searching: Boolean = false,
 )
 
 // one frame of a player's spectrum: the song time it's for and its bands, 0 quiet to 1 loud

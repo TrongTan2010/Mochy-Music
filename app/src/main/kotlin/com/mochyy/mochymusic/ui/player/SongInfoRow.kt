@@ -362,12 +362,16 @@ private fun SongLines(
         val facts by remember(mediaId) {
             playerConnection.streamFacts(mediaId)
         }.collectAsState(initial = null)
+        val upgrade by playerConnection.qualityUpgrade.collectAsState()
+        val isUpgradingThis = upgrade?.mediaId == mediaId
         val larp = rememberLarpMode()
         val badge = when {
+            isUpgradingThis -> androidx.compose.ui.res.stringResource(R.string.aq_upgrading_short)
             larp != null -> larpBadgeText(larp)
             showFormatBadge -> streamBadgeText(facts, showSampleRate)
             else -> null
         }
+        val badgeColor = if (isUpgradingThis) Color(0xFF93C5FD) else Color.White.copy(alpha = 0.55f)
         // what the badge said, so it can still say it while it leaves
         val lastBadge = remember { arrayOfNulls<String>(1) }
         if (badge != null) lastBadge[0] = badge
@@ -406,6 +410,7 @@ private fun SongLines(
                     Spacer(Modifier.width(8.dp))
                     StreamFormatBadge(
                         text = badge ?: lastBadge[0].orEmpty(),
+                        color = badgeColor,
                         morph = true,
                         modifier = if (onBadgeClick != null) {
                             Modifier.clickable(interactionSource = null, indication = RemoteFocus, onClick = onBadgeClick)

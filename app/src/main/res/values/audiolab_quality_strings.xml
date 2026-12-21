@@ -32,6 +32,7 @@
     <string name="aq_sheet_download_sub">Download quality</string>
     <string name="aq_quality_hires">Hi-Res Lossless</string>
     <string name="aq_upgrading_note">Upgrading from %1$s to %2$s by %3$s…</string>
+    <string name="aq_upgrading_searching">Upgrading quality…</string>
     <string name="aq_upgrade_quality_now">Upgrade quality</string>
     <string name="aq_upgrading_short">Upgrading…</string>
     <string name="aq_upgrade_none_found">No higher quality source enabled</string>

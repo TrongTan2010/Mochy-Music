@@ -44,7 +44,10 @@ import kotlinx.serialization.json.longOrNull
 import java.net.URI
 import java.net.URLEncoder
 import java.util.Locale
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /** zero-login soundcloud audio source & discovery integration ported from BitChord's SoundCloud v2 client */
 class SoundCloudModule : SourceModule, ServiceIntegrationModule, ModuleIdentity {
@@ -52,7 +55,7 @@ class SoundCloudModule : SourceModule, ServiceIntegrationModule, ModuleIdentity 
     override val info = ModuleInfo(
         id = Id,
         name = "SoundCloud",
-        version = "1.3",
+        version = "1.3.1",
         description = "Stream, search, discover personalized mixes & trending charts, smart radio, and resolve SoundCloud links — optional sign-in for likes, history and playlists",
     )
 
@@ -110,6 +113,15 @@ class SoundCloudModule : SourceModule, ServiceIntegrationModule, ModuleIdentity 
     private val clientIdLock = Any()
     private val matches = ConcurrentHashMap<String, ScTrack>()
     private val misses = ConcurrentHashMap<String, Long>()
+    private val ioPool = Executors.newFixedThreadPool(6) { r ->
+        Thread(r, "sc-home-io").apply { isDaemon = true }
+    }
+
+    private fun <T> asyncIo(block: () -> T): CompletableFuture<T?> =
+        CompletableFuture.supplyAsync({ runCatching(block).getOrNull() }, ioPool)
+
+    private fun <T> CompletableFuture<T?>.awaitSec(seconds: Long = 7L): T? =
+        runCatching { get(seconds, TimeUnit.SECONDS) }.getOrNull()
 
     @Volatile private var cachedClientId: String? = null
     @Volatile private var cachedClientIdAtMs: Long = 0L
@@ -569,149 +581,130 @@ class SoundCloudModule : SourceModule, ServiceIntegrationModule, ModuleIdentity 
             }
         }
 
-        if (oauthToken != null) {
-            var firstPersonalTrack: ScTrack? = null
-            runCatching {
-                val histRoot = apiGet("/me/play-history/tracks?limit=25", useOAuth = true, requireOAuth = true)?.first
-                val histTracks = histRoot?.arr("collection").orEmpty().mapNotNull { elem ->
-                    val obj = elem as? JsonObject ?: return@mapNotNull null
-                    parseTrack(obj.obj("track") ?: obj)
-                }
-                if (histTracks.isNotEmpty()) {
-                    firstPersonalTrack = histTracks.first()
-                    addShelf(
-                        IntegrationShelf(
-                            id = "sc_recent",
-                            title = "Recently Played on SoundCloud",
-                            subtitle = "Picked up from your SoundCloud listening",
-                            kind = "tracks",
-                            tracks = histTracks.map { it.toIntegrationTrack() },
-                        ),
-                    )
-                }
-            }
-            runCatching {
-                val streamRoot = apiGet("/stream?limit=25", useOAuth = true, requireOAuth = true)?.first
-                val streamTracks = streamRoot?.arr("collection").orEmpty().mapNotNull { elem ->
-                    val obj = elem as? JsonObject ?: return@mapNotNull null
-                    parseTrack(obj.obj("track") ?: obj)
-                }
-                if (streamTracks.isNotEmpty()) {
-                    if (firstPersonalTrack == null) firstPersonalTrack = streamTracks.first()
-                    addShelf(
-                        IntegrationShelf(
-                            id = "sc_stream",
-                            title = "SoundCloud Feed",
-                            subtitle = "Latest from people you follow",
-                            kind = "tracks",
-                            tracks = streamTracks.map { it.toIntegrationTrack() },
-                        ),
-                    )
-                }
-            }
-            runCatching {
-                val likesRoot = apiGet("/me/likes/tracks?limit=25", useOAuth = true, requireOAuth = true)?.first
-                val likedTracks = likesRoot?.arr("collection").orEmpty().mapNotNull { elem ->
-                    val obj = elem as? JsonObject ?: return@mapNotNull null
-                    parseTrack(obj.obj("track") ?: obj)
-                }
-                if (likedTracks.isNotEmpty()) {
-                    if (firstPersonalTrack == null) firstPersonalTrack = likedTracks.first()
-                    addShelf(
-                        IntegrationShelf(
-                            id = "sc_liked",
-                            title = "Liked on SoundCloud",
-                            subtitle = "Your saved favorites",
-                            kind = "tracks",
-                            tracks = likedTracks.map { it.toIntegrationTrack() },
-                        ),
-                    )
-                }
-            }
-            firstPersonalTrack?.let { seed ->
-                runCatching {
-                    val related = recommendations(seedTracks = listOf(seed.id.toString()), limit = 20)
-                    if (related.isNotEmpty()) {
-                        addShelf(
-                            IntegrationShelf(
-                                id = "sc_for_you_related",
-                                title = "Picked for you on SoundCloud",
-                                subtitle = "Based on ${seed.catalog.title}",
-                                kind = "tracks",
-                                tracks = related,
-                            ),
-                        )
-                    }
-                }
-            }
-            runCatching {
-                val plsRoot = apiGet("/me/playlists?limit=20", useOAuth = true, requireOAuth = true)?.first
-                val pls = plsRoot?.arr("collection").orEmpty().mapNotNull { elem ->
-                    (elem as? JsonObject)?.let(::parsePlaylist)
-                }
-                if (pls.isNotEmpty()) {
-                    addShelf(
-                        IntegrationShelf(
-                            id = "sc_playlists",
-                            title = "Your SoundCloud Playlists",
-                            subtitle = "From your SoundCloud library",
-                            kind = "playlists",
-                            playlists = pls,
-                        ),
-                    )
-                }
-            }
-        }
+        // Prime client_id once before parallel requests so they all reuse the same ID without racing
+        getClientId(forceRefresh = false)
 
-        // Personalized mixes & stations (Daily Drops / Weekly / Mixed Selections) ahead of global charts
-        runCatching {
-            val mixedRoot = apiGet("/mixed-selections?limit=10", useOAuth = true)?.first
-            mixedRoot?.arr("collection").orEmpty().forEachIndexed { idx, selEl ->
-                val sel = selEl as? JsonObject ?: return@forEachIndexed
-                val title = sel.str("title")?.takeIf { it.isNotBlank() } ?: return@forEachIndexed
+        val hasOAuth = oauthToken != null
+        val histFuture = if (hasOAuth) asyncIo {
+            val histRoot = apiGet("/me/play-history/tracks?limit=25", useOAuth = true, requireOAuth = true)?.first
+            histRoot?.arr("collection").orEmpty().mapNotNull { elem ->
+                val obj = elem as? JsonObject ?: return@mapNotNull null
+                parseTrack(obj.obj("track") ?: obj)
+            }
+        } else null
+        val streamFuture = if (hasOAuth) asyncIo {
+            val streamRoot = apiGet("/stream?limit=25", useOAuth = true, requireOAuth = true)?.first
+            streamRoot?.arr("collection").orEmpty().mapNotNull { elem ->
+                val obj = elem as? JsonObject ?: return@mapNotNull null
+                parseTrack(obj.obj("track") ?: obj)
+            }
+        } else null
+        val likesFuture = if (hasOAuth) asyncIo {
+            val likesRoot = apiGet("/me/likes/tracks?limit=25", useOAuth = true, requireOAuth = true)?.first
+            likesRoot?.arr("collection").orEmpty().mapNotNull { elem ->
+                val obj = elem as? JsonObject ?: return@mapNotNull null
+                parseTrack(obj.obj("track") ?: obj)
+            }
+        } else null
+        val playlistsFuture = if (hasOAuth) asyncIo {
+            val plsRoot = apiGet("/me/playlists?limit=20", useOAuth = true, requireOAuth = true)?.first
+            plsRoot?.arr("collection").orEmpty().mapNotNull { elem ->
+                (elem as? JsonObject)?.let(::parsePlaylist)
+            }
+        } else null
+        val mixedFuture = asyncIo {
+            val mixedRoot = apiGet("/mixed-selections?limit=8", useOAuth = true)?.first
+            mixedRoot?.arr("collection").orEmpty().mapIndexedNotNull { idx, selEl ->
+                val sel = selEl as? JsonObject ?: return@mapIndexedNotNull null
+                val title = sel.str("title")?.takeIf { it.isNotBlank() } ?: return@mapIndexedNotNull null
                 val pls = sel.obj("items")?.arr("collection").orEmpty().mapNotNull { itemEl ->
                     (itemEl as? JsonObject)?.let(::parsePlaylist)
                 }
-                if (pls.isNotEmpty()) {
-                    addShelf(
-                        IntegrationShelf(
-                            id = "sc_mixed_$idx",
-                            title = title,
-                            subtitle = "SoundCloud",
-                            kind = "playlists",
-                            playlists = pls,
-                        ),
-                    )
-                }
+                if (pls.isEmpty()) null else IntegrationShelf(
+                    id = "sc_mixed_$idx",
+                    title = title,
+                    subtitle = "SoundCloud",
+                    kind = "playlists",
+                    playlists = pls,
+                )
             }
         }
-
         val chartSpecs = listOf(
-            Triple("sc_trending", "Trending on SoundCloud", "/charts?kind=trending&genre=${enc("soundcloud:genres:all-music")}&limit=25&linked_partitioning=1"),
-            Triple("sc_top", "Top 50 on SoundCloud", "/charts?kind=top&genre=${enc("soundcloud:genres:all-music")}&limit=25&linked_partitioning=1"),
+            Triple("sc_trending", "Trending on SoundCloud", "/charts?kind=trending&genre=${enc("soundcloud:genres:all-music")}&limit=20&linked_partitioning=1"),
+            Triple("sc_top", "Top 50 on SoundCloud", "/charts?kind=top&genre=${enc("soundcloud:genres:all-music")}&limit=20&linked_partitioning=1"),
             Triple("sc_edm", "Electronic & Remix Charts", "/charts?kind=trending&genre=${enc("soundcloud:genres:electronic")}&limit=20&linked_partitioning=1"),
-            Triple("sc_pop", "Pop Trending on SoundCloud", "/charts?kind=trending&genre=${enc("soundcloud:genres:pop")}&limit=20&linked_partitioning=1"),
         )
-        for ((id, title, path) in chartSpecs) {
-            runCatching {
+        val chartFutures = chartSpecs.map { (id, title, path) ->
+            asyncIo {
                 val root = apiGet(path, useOAuth = true)?.first
                 val tracks = root?.arr("collection").orEmpty().mapNotNull { elem ->
                     val obj = elem as? JsonObject ?: return@mapNotNull null
                     parseTrack(obj.obj("track") ?: obj)?.toIntegrationTrack()
                 }
-                if (tracks.isNotEmpty()) {
-                    addShelf(
-                        IntegrationShelf(
-                            id = id,
-                            title = title,
-                            subtitle = "SoundCloud Charts",
-                            kind = "tracks",
-                            tracks = tracks,
-                        ),
-                    )
-                }
+                if (tracks.isEmpty()) null else IntegrationShelf(
+                    id = id,
+                    title = title,
+                    subtitle = "SoundCloud Charts",
+                    kind = "tracks",
+                    tracks = tracks,
+                )
             }
         }
+
+        if (hasOAuth) {
+            val histTracks = histFuture?.awaitSec().orEmpty()
+            val streamTracks = streamFuture?.awaitSec().orEmpty()
+            val likedTracks = likesFuture?.awaitSec().orEmpty()
+            val pls = playlistsFuture?.awaitSec().orEmpty()
+
+            if (histTracks.isNotEmpty()) {
+                addShelf(
+                    IntegrationShelf(
+                        id = "sc_recent",
+                        title = "Recently Played on SoundCloud",
+                        subtitle = "Picked up from your SoundCloud listening",
+                        kind = "tracks",
+                        tracks = histTracks.map { it.toIntegrationTrack() },
+                    ),
+                )
+            }
+            if (streamTracks.isNotEmpty()) {
+                addShelf(
+                    IntegrationShelf(
+                        id = "sc_stream",
+                        title = "SoundCloud Feed",
+                        subtitle = "Latest from people you follow",
+                        kind = "tracks",
+                        tracks = streamTracks.map { it.toIntegrationTrack() },
+                    ),
+                )
+            }
+            if (likedTracks.isNotEmpty()) {
+                addShelf(
+                    IntegrationShelf(
+                        id = "sc_liked",
+                        title = "Liked on SoundCloud",
+                        subtitle = "Your saved favorites",
+                        kind = "tracks",
+                        tracks = likedTracks.map { it.toIntegrationTrack() },
+                    ),
+                )
+            }
+            if (pls.isNotEmpty()) {
+                addShelf(
+                    IntegrationShelf(
+                        id = "sc_playlists",
+                        title = "Your SoundCloud Playlists",
+                        subtitle = "From your SoundCloud library",
+                        kind = "playlists",
+                        playlists = pls,
+                    ),
+                )
+            }
+        }
+
+        mixedFuture.awaitSec().orEmpty().forEach(::addShelf)
+        chartFutures.forEach { fut -> fut.awaitSec()?.let(::addShelf) }
         return shelves
     }
 
