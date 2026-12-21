@@ -1331,8 +1331,8 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
     }
 
     private fun formatCompactCount(count: Long): String = when {
-        count >= 1_000_000L -> String.format(Locale.US, "%.1fM", count / 1_000_000.0).removeSuffix(".0")
-        count >= 1_000L -> String.format(Locale.US, "%.1fK", count / 1_000.0).removeSuffix(".0")
+        count >= 1_000_000L -> String.format(Locale.US, "%.1f", count / 1_000_000.0).removeSuffix(".0") + "M"
+        count >= 1_000L -> String.format(Locale.US, "%.1f", count / 1_000.0).removeSuffix(".0") + "K"
         else -> count.toString()
     }
 
