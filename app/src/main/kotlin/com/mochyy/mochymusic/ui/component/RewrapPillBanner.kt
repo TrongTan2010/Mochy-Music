@@ -47,7 +47,9 @@ import androidx.compose.ui.unit.sp
 import androidx.core.graphics.ColorUtils
 import coil3.compose.AsyncImage
 import com.mochyy.mochymusic.R
+import com.mochyy.mochymusic.constants.HomeSourceAccentKey
 import com.mochyy.mochymusic.module.ServiceIds
+import com.mochyy.mochymusic.utils.rememberPreference
 import com.mochyy.mochymusic.ui.screens.audiolab.rememberLabTime
 import com.mochyy.mochymusic.ui.screens.audiolab.rememberOnScreen
 import com.mochyy.mochymusic.ui.screens.audiolab.rememberPicturesHeld
@@ -80,8 +82,10 @@ fun RewrapPillBanner(
     val cover2 = remember(card) { card.covers.getOrNull(1) ?: cover1 }
     val shortYear = remember(card.year) { (card.year % 100).toString().padStart(2, '0') }
 
-    val fallbackPair = remember(card.serviceId) {
-        when (card.serviceId) {
+    val (useSourceAccent) = rememberPreference(HomeSourceAccentKey, true)
+    val accentServiceId = if (useSourceAccent) card.serviceId else null
+    val fallbackPair = remember(accentServiceId) {
+        when (accentServiceId) {
             ServiceIds.SPOTIFY -> Color(0xFF1A8F4A) to Color(0xFF0E4A29)
             ServiceIds.SOUNDCLOUD -> Color(0xFFD44A0E) to Color(0xFF6B2509)
             else -> FallbackColorA to FallbackColorB
@@ -89,7 +93,7 @@ fun RewrapPillBanner(
     }
 
     // extracts two readable contrasting tones off-main-thread from the top two rewrap covers
-    val colors by produceState(initialValue = fallbackPair, cover1, cover2, fallbackPair) {
+    val colors by produceState(initialValue = fallbackPair, cover1, cover2, fallbackPair, accentServiceId) {
         val p1 = cover1?.let { RecapPalettes.extract(context, it) }
         val p2 = cover2?.let { RecapPalettes.extract(context, it) }
         val c1 = p1?.takeIf { it !== RecapPalette.Fallback }?.let { tuneBannerTone(it.c1, 0.44f) } ?: fallbackPair.first
@@ -99,7 +103,7 @@ fun RewrapPillBanner(
             p1 != null && p1 !== RecapPalette.Fallback -> shiftBannerPartner(tuneBannerTone(p1.c2, 0.32f), c1)
             else -> fallbackPair.second
         }
-        value = when (card.serviceId) {
+        value = when (accentServiceId) {
             ServiceIds.SPOTIFY -> lerp(c1, fallbackPair.first, 0.42f) to lerp(c2, fallbackPair.second, 0.48f)
             ServiceIds.SOUNDCLOUD -> lerp(c1, fallbackPair.first, 0.42f) to lerp(c2, fallbackPair.second, 0.48f)
             else -> c1 to c2

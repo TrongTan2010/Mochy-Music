@@ -33,6 +33,13 @@ import com.mochyy.mochymusic.constants.LyricsSoftLightKey
 import com.mochyy.mochymusic.constants.LyricsMotionStyle
 import com.mochyy.mochymusic.constants.LyricsMotionStyleKey
 import com.mochyy.mochymusic.constants.LyricsRomanizeAsMainKey
+import com.mochyy.mochymusic.constants.MiniCapsuleGlassKey
+import com.mochyy.mochymusic.constants.MiniCapsuleGlassLevel
+import com.mochyy.mochymusic.constants.MiniCapsuleSideArcsKey
+import com.mochyy.mochymusic.constants.MiniCapsuleSize
+import com.mochyy.mochymusic.constants.MiniCapsuleSizeKey
+import com.mochyy.mochymusic.constants.MiniPlayerShowLikeKey
+import com.mochyy.mochymusic.constants.MiniPlayerShowNextKey
 import com.mochyy.mochymusic.constants.PlayVideoBackgroundKey
 import com.mochyy.mochymusic.constants.ShowFormatBadgeKey
 import com.mochyy.mochymusic.constants.ShowFormatSampleRateKey
@@ -79,12 +86,79 @@ fun NowPlayingSettingsScreen(navController: NavController) {
         searchBar = { SubSettingsSearchBar(query = query, onQueryChange = { query = it }) },
     ) {
         SettingsSection(stringResource(R.string.settings_on_the_player), badgeItems().matching(query))
+        SettingsSection(if (customVi()) "Mini Player & ColorOS 17" else "Mini Player & ColorOS 17", miniPlayerItems().matching(query))
         SettingsSection(stringResource(R.string.settings_section_lyrics), lyricsItems().matching(query))
         SettingsSection(stringResource(R.string.settings_section_videos), videoItems().matching(query))
         SettingsSection(stringResource(R.string.settings_section_canvas), canvasItems(navController).matching(query))
         SettingsSection(stringResource(R.string.settings_related), relatedItems(navController).matching(query))
         Spacer(Modifier.height(140.dp))
     }
+}
+
+@Composable
+private fun miniPlayerItems(): List<SettingsItem> {
+    val vi = customVi()
+    val (capsuleSize, setCapsuleSize) = rememberEnumPreference(MiniCapsuleSizeKey, defaultValue = MiniCapsuleSize.MEDIUM)
+    val (glassLevel, setGlassLevel) = rememberEnumPreference(MiniCapsuleGlassKey, defaultValue = MiniCapsuleGlassLevel.BALANCED)
+    val (sideArcs, setSideArcs) = rememberPreference(MiniCapsuleSideArcsKey, defaultValue = true)
+    val (showLike, setShowLike) = rememberPreference(MiniPlayerShowLikeKey, defaultValue = true)
+    val (showNext, setShowNext) = rememberPreference(MiniPlayerShowNextKey, defaultValue = true)
+    val sizes = MiniCapsuleSize.entries
+    val glassLevels = MiniCapsuleGlassLevel.entries
+
+    return listOf(
+        SettingsItem(
+            title = { ValueTitle(if (vi) "Kích thước khi vuốt xuống" else "Collapsed capsule size", miniCapsuleSizeLabel(capsuleSize)) },
+            highlightKey = "Mini player capsule size",
+            searchText = if (vi) "Kích thước mini player khi vuốt xuống" else "Mini player collapsed capsule size",
+            description = {
+                SegmentedChoiceStrip(
+                    options = sizes.map(::miniCapsuleSizeLabel),
+                    selectedIndex = sizes.indexOf(capsuleSize).coerceAtLeast(0),
+                    onSelect = { setCapsuleSize(sizes[it]) },
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            },
+            icon = painterResource(R.drawable.music_note),
+            iconShape = CircleShape,
+        ),
+        SettingsItem(
+            title = { ValueTitle(if (vi) "Độ mờ kính capsule" else "Capsule glass intensity", miniCapsuleGlassLabel(glassLevel)) },
+            highlightKey = "Mini player glass intensity",
+            searchText = if (vi) "Độ mờ kính mini player capsule" else "Mini player frosted glass intensity",
+            description = {
+                SegmentedChoiceStrip(
+                    options = glassLevels.map(::miniCapsuleGlassLabel),
+                    selectedIndex = glassLevels.indexOf(glassLevel).coerceAtLeast(0),
+                    onSelect = { setGlassLevel(glassLevels[it]) },
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            },
+            icon = painterResource(R.drawable.palette),
+            iconShape = CircleShape,
+        ),
+        switchItem(
+            key = "Mini player side arcs",
+            title = if (vi) "Hiện 2 dấu ngoặc cong ( ) hai bên" else "Show side curve arcs ( )",
+            icon = painterResource(R.drawable.sparks),
+            checked = sideArcs,
+            onCheckedChange = setSideArcs,
+        ),
+        switchItem(
+            key = "Mini player show heart",
+            title = if (vi) "Hiện nút Tim trên Mini Player" else "Show Heart button on Mini Player",
+            icon = painterResource(R.drawable.ic_untitled_heart),
+            checked = showLike,
+            onCheckedChange = setShowLike,
+        ),
+        switchItem(
+            key = "Mini player show next",
+            title = if (vi) "Hiện nút Chuyển bài trên Mini Player" else "Show Next button on Mini Player",
+            icon = painterResource(R.drawable.skip_next),
+            checked = showNext,
+            onCheckedChange = setShowNext,
+        ),
+    )
 }
 
 @Composable

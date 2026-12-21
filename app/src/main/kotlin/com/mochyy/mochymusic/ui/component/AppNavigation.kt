@@ -59,8 +59,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.size
 import com.mochyy.mochymusic.LocalGlassState
+import com.mochyy.mochymusic.constants.MiniCapsuleGlassKey
+import com.mochyy.mochymusic.constants.MiniCapsuleGlassLevel
+import com.mochyy.mochymusic.constants.MiniCapsuleSideArcsKey
+import com.mochyy.mochymusic.constants.MiniCapsuleSize
+import com.mochyy.mochymusic.constants.MiniCapsuleSizeKey
 import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
 import com.mochyy.mochymusic.ui.theme.squarable
+import com.mochyy.mochymusic.utils.rememberEnumPreference
+import com.mochyy.mochymusic.utils.rememberPreference
 
 @Immutable
 private data class NavItemState(
@@ -253,8 +260,11 @@ fun AppNavigationBar(
     val liveGlassPill = remember(glassPill, mergesMini, scrollCollapse) {
         { bar: Size -> if (mergesMini && compactFold() > 0.01f) null else glassPill(bar) }
     }
-    val expandedBarHeight = if (slimNav) 60.dp else NavBarHeight
-    val collapsedOrbSize = 56.dp
+    val (capsuleSize) = rememberEnumPreference(MiniCapsuleSizeKey, defaultValue = MiniCapsuleSize.MEDIUM)
+    val (showSideArcs) = rememberPreference(MiniCapsuleSideArcsKey, defaultValue = true)
+    val (glassLevel) = rememberEnumPreference(MiniCapsuleGlassKey, defaultValue = MiniCapsuleGlassLevel.BALANCED)
+    val collapsedOrbSize = capsuleSize.orbDp.dp
+    val expandedBarHeight = maxOf(if (slimNav) 60.dp else NavBarHeight, collapsedOrbSize + 4.dp)
     val barSidePadding = 12.dp
     val fullBarWidth = remember { IntArray(1) }
     val rowPaddingPx = with(density) { NavRowPadding.toPx() }
@@ -378,6 +388,9 @@ fun AppNavigationBar(
                     fold = compactFold,
                     rowHeight = expandedBarHeight,
                     orbSize = collapsedOrbSize,
+                    capsuleSize = capsuleSize,
+                    showSideArcs = showSideArcs,
+                    glassLevel = glassLevel,
                     barSidePadding = barSidePadding,
                     miniOrigin = miniOrigin,
                     activeScreen = activeScreen,

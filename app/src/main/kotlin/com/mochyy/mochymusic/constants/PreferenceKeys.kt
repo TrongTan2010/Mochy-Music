@@ -67,6 +67,41 @@ val HomeStyleKey = stringPreferencesKey("homeStyle")
 val HomeSectionOrderKey = stringPreferencesKey("homeSectionOrder")
 val HomeHiddenSectionsKey = stringPreferencesKey("homeHiddenSections")
 
+// Home & Sources customisation
+val DefaultHomeSourceKey = stringPreferencesKey("defaultHomeSource")
+val ShowHomeSourceSwitcherKey = booleanPreferencesKey("showHomeSourceSwitcher")
+val ShowHomeRewrapBannerKey = booleanPreferencesKey("showHomeRewrapBanner")
+val HomeSourceAccentKey = booleanPreferencesKey("homeSourceAccent")
+
+// ColorOS 17 Mini Player & Capsule customisation
+enum class MiniCapsuleSize(
+    val orbDp: Float,
+    val coverDp: Float,
+    val playBtnDp: Float,
+    val titleSp: Float,
+    val subtitleSp: Float,
+) {
+    COMPACT(50f, 34f, 34f, 13f, 11f),
+    MEDIUM(56f, 40f, 40f, 14f, 12f),
+    LARGE(62f, 44f, 44f, 15f, 13f),
+}
+
+enum class MiniCapsuleGlassLevel(
+    val overlayAlpha: Float,
+    val orbOverlayAlpha: Float,
+    val borderAlpha: Float,
+) {
+    SUBTLE(0.02f, 0.04f, 0.14f),
+    BALANCED(0.06f, 0.09f, 0.24f),
+    FROSTED(0.14f, 0.17f, 0.36f),
+}
+
+val MiniCapsuleSizeKey = stringPreferencesKey("miniCapsuleSize")
+val MiniCapsuleSideArcsKey = booleanPreferencesKey("miniCapsuleSideArcs")
+val MiniCapsuleGlassKey = stringPreferencesKey("miniCapsuleGlass")
+val MiniPlayerShowLikeKey = booleanPreferencesKey("miniPlayerShowLike")
+val MiniPlayerShowNextKey = booleanPreferencesKey("miniPlayerShowNext")
+
 // how playlist and album headers are laid out at the top of the page
 enum class PlaylistStyle(val displayName: String) {
     FLOW("Flow"),

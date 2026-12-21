@@ -336,14 +336,17 @@ private fun CustomiseSectionContent(section: CustomiseSection, fontSectionState:
         CustomiseSection.HOME -> {
             val (coverRadiusPx) = rememberPreference(ThumbnailCornerRadiusKey, defaultValue = 25f)
             val (homeStyle, onHomeStyleChange) = rememberEnumPreference(HomeStyleKey, defaultValue = HomeStyle.MOCHYY)
-            StylePagerSection(
-                category = stringResource(R.string.customise_home_styles),
-                styles = HomeStyle.entries,
-                selected = homeStyle,
-                nameOf = { it.displayName },
-                onSelect = onHomeStyleChange,
-                modifier = pagerBleed,
-            ) { HomeStylePreview(style = it, coverRadius = coverRadiusPx.dp) }
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                StylePagerSection(
+                    category = stringResource(R.string.customise_home_styles),
+                    styles = HomeStyle.entries,
+                    selected = homeStyle,
+                    nameOf = { it.displayName },
+                    onSelect = onHomeStyleChange,
+                    modifier = pagerBleed,
+                ) { HomeStylePreview(style = it, coverRadius = coverRadiusPx.dp) }
+                com.mochyy.mochymusic.ui.screens.settings.HomeSourcesCustomiseCard()
+            }
         }
         CustomiseSection.BLUR -> BlurSection()
         CustomiseSection.ELEMENT_BLUR -> ElementBlurSection()

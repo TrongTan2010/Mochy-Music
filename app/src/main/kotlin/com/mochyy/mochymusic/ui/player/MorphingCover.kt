@@ -107,7 +107,10 @@ import coil3.size.Precision
 import coil3.size.Size as CoilSize
 import com.mochyy.mochymusic.R
 import com.mochyy.mochymusic.LocalPlayerConnection
+import com.mochyy.mochymusic.constants.MiniPlayerShowLikeKey
+import com.mochyy.mochymusic.constants.MiniPlayerShowNextKey
 import com.mochyy.mochymusic.constants.ThumbnailCornerRadius
+import com.mochyy.mochymusic.utils.rememberPreference
 import com.mochyy.mochymusic.extensions.togglePlayPause
 import com.mochyy.mochymusic.ui.component.lookCover
 import com.mochyy.mochymusic.ui.player.models.TrackInfo
@@ -1407,6 +1410,8 @@ fun MorphingCover(
         }
 
         if (moduleMini == null) {
+            val (showMiniLike) = rememberPreference(MiniPlayerShowLikeKey, defaultValue = true)
+            val (showMiniNext) = rememberPreference(MiniPlayerShowNextKey, defaultValue = true)
             MiniSongInfo(
                 carousel = carousel,
                 trackInfo = trackInfo,
@@ -1417,7 +1422,7 @@ fun MorphingCover(
 
             if (pillFrame.withPrevious) {
                 MiniPreviousButton(progressProvider = progressProvider, endpointsPx = endpointsPx, size = miniPlaySize)
-            } else {
+            } else if (showMiniLike) {
                 MiniLikeButton(
                     liked = trackInfo.liked,
                     progressProvider = progressProvider,
@@ -1466,40 +1471,42 @@ fun MorphingCover(
                 }
             }
 
-            Box(
-                modifier = Modifier
-                    .requiredSize(miniPlaySize)
-                    .graphicsLayer {
-                        val p = progressProvider()
-                        translationX = lerpF(endpointsPx.miniSkipXPx, endpointsPx.fullPlayXPx + 80f, p)
-                        translationY = lerpF(endpointsPx.miniSkipYPx, endpointsPx.fullPlayYPx, p)
-                        val playScale = 1f + (p * 1.0f)
-                        scaleX = playScale
-                        scaleY = playScale
-                        transformOrigin = TransformOrigin(0.5f, 0.5f)
-                        alpha = (1f - (p / 0.5f)).coerceIn(0f, 1f)
-                    }
-            ) {
-                val skipScope = rememberCoroutineScope()
-                val skipHaptics = LocalMochyHaptics.current
-                val skipCycle = remember { SkipCycleState() }
-                MiniPlayerButton(
-                    progressProvider = progressProvider,
-                    onClick = {
-                        skipHaptics.play(HapticCue.SKIP)
-                        skipScope.launch { skipCycle.step() }
-                        playerConnection?.let { connection ->
-                            // through the same skip as every other button (its fade, the cast), with the row gliding first so the song change can't make it stutter
-                            val row = currentCarousel
-                            if (row == null) {
-                                connection.seekToNext()
-                            } else {
-                                row.skipToNext(connection.player, connection.service.transport.skipDelayMs()) { connection.seekToNext() }
-                            }
+            if (showMiniNext) {
+                Box(
+                    modifier = Modifier
+                        .requiredSize(miniPlaySize)
+                        .graphicsLayer {
+                            val p = progressProvider()
+                            translationX = lerpF(endpointsPx.miniSkipXPx, endpointsPx.fullPlayXPx + 80f, p)
+                            translationY = lerpF(endpointsPx.miniSkipYPx, endpointsPx.fullPlayYPx, p)
+                            val playScale = 1f + (p * 1.0f)
+                            scaleX = playScale
+                            scaleY = playScale
+                            transformOrigin = TransformOrigin(0.5f, 0.5f)
+                            alpha = (1f - (p / 0.5f)).coerceIn(0f, 1f)
                         }
-                    },
                 ) {
-                    AnimatedSkipGlyph(cycle = skipCycle, backwards = false, color = Color.White, width = MiniSkipWidth)
+                    val skipScope = rememberCoroutineScope()
+                    val skipHaptics = LocalMochyHaptics.current
+                    val skipCycle = remember { SkipCycleState() }
+                    MiniPlayerButton(
+                        progressProvider = progressProvider,
+                        onClick = {
+                            skipHaptics.play(HapticCue.SKIP)
+                            skipScope.launch { skipCycle.step() }
+                            playerConnection?.let { connection ->
+                                // through the same skip as every other button (its fade, the cast), with the row gliding first so the song change can't make it stutter
+                                val row = currentCarousel
+                                if (row == null) {
+                                    connection.seekToNext()
+                                } else {
+                                    row.skipToNext(connection.player, connection.service.transport.skipDelayMs()) { connection.seekToNext() }
+                                }
+                            }
+                        },
+                    ) {
+                        AnimatedSkipGlyph(cycle = skipCycle, backwards = false, color = Color.White, width = MiniSkipWidth)
+                    }
                 }
             }
         }

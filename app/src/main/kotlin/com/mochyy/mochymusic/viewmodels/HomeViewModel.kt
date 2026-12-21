@@ -25,6 +25,7 @@ import com.mochyy.mochymusic.module.catalog.ExplorePage
 import com.mochyy.mochymusic.module.catalog.HomePage
 import com.mochyy.mochymusic.module.catalog.ArtistPage
 import com.mochyy.mochymusic.backend.completed
+import com.mochyy.mochymusic.constants.DefaultHomeSourceKey
 import com.mochyy.mochymusic.constants.HideExplicitKey
 import com.mochyy.mochymusic.constants.HideVideoSongsKey
 import com.mochyy.mochymusic.constants.HideYoutubeShortsKey
@@ -1470,6 +1471,15 @@ class HomeViewModel @Inject constructor(
     }
 
     init {
+
+        // Honor the user's chosen default startup Home source tab (YT Music / SoundCloud / Spotify)
+        viewModelScope.launch(Dispatchers.IO) {
+            val savedId = context.dataStore.get(DefaultHomeSourceKey, QuickHomeSource.YOUTUBE.id)
+            val savedSource = QuickHomeSource.entries.firstOrNull { it.id == savedId } ?: QuickHomeSource.YOUTUBE
+            if (savedSource != QuickHomeSource.YOUTUBE) {
+                selectQuickHomeSource(savedSource)
+            }
+        }
 
         // every finished import brings new songs, playlists and likes: rebuild Home around them
         viewModelScope.launch {

@@ -285,6 +285,11 @@ internal fun EditHomeSheetContent(
                 .fillMaxWidth()
                 .heightIn(max = 520.dp),
         ) {
+            item(key = "home_sources_customise", contentType = "sourcesCustomise") {
+                com.mochyy.mochymusic.ui.screens.settings.HomeSourcesCustomiseCard(
+                    modifier = Modifier.padding(bottom = 6.dp),
+                )
+            }
             items(localVisible, key = { it.key }, contentType = { "active_category" }) { slot ->
                 ReorderableItem(reorderState, key = slot.key) { isDragging ->
                     ActiveCategoryRow(

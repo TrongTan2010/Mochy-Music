@@ -44,7 +44,9 @@ import androidx.navigation.NavController
 import coil3.compose.AsyncImage
 import com.mochyy.mochymusic.LocalDatabase
 import com.mochyy.mochymusic.R
+import com.mochyy.mochymusic.constants.HomeSourceAccentKey
 import com.mochyy.mochymusic.module.ServiceIds
+import com.mochyy.mochymusic.utils.rememberPreference
 import com.mochyy.mochymusic.playback.PlayerConnection
 import com.mochyy.mochymusic.ui.player.flagship.downscaledLayer
 import com.mochyy.mochymusic.ui.screens.recap.FluidLiquidBackdrop
@@ -263,8 +265,10 @@ private fun RewrapHeroArt(card: RewrapHeroCard, seconds: () -> Float) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val w = maxWidth
         val h = maxHeight
-        val palette = remember(card.serviceId) { rewrapPaletteFor(card.serviceId) }
-        val yearBrush = remember(card.serviceId) { rewrapYearBrushFor(card.serviceId) }
+        val (useSourceAccent) = rememberPreference(HomeSourceAccentKey, true)
+        val paletteKey = if (useSourceAccent) card.serviceId else null
+        val palette = remember(paletteKey) { rewrapPaletteFor(paletteKey) }
+        val yearBrush = remember(paletteKey) { rewrapYearBrushFor(paletteKey) }
         val yearStyle = remember(w, yearBrush) {
             TextStyle(
                 fontFamily = InterFontFamily,

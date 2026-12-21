@@ -71,6 +71,8 @@ import coil3.compose.AsyncImage
 import coil3.compose.rememberAsyncImagePainter
 import com.mochyy.mochymusic.LocalPlayerConnection
 import com.mochyy.mochymusic.R
+import com.mochyy.mochymusic.constants.MiniCapsuleGlassLevel
+import com.mochyy.mochymusic.constants.MiniCapsuleSize
 import com.mochyy.mochymusic.models.MediaMetadata
 import com.mochyy.mochymusic.ui.player.PlaybackClock
 import com.mochyy.mochymusic.ui.screens.Screens
@@ -448,6 +450,9 @@ internal fun ColorOs17CollapsedLiveRow(
     fold: () -> Float,
     rowHeight: Dp,
     orbSize: Dp,
+    capsuleSize: MiniCapsuleSize = MiniCapsuleSize.MEDIUM,
+    showSideArcs: Boolean = true,
+    glassLevel: MiniCapsuleGlassLevel = MiniCapsuleGlassLevel.BALANCED,
     barSidePadding: Dp = 12.dp,
     miniOrigin: ColorOs17MiniOrigin,
     activeScreen: Screens?,
@@ -476,7 +481,7 @@ internal fun ColorOs17CollapsedLiveRow(
             .fillMaxWidth()
             .drawBehind {
                 val arcAlpha = smoothstep01((fold() - 0.45f) / 0.55f)
-                if (media != null && capsuleRect[2] > 0f && arcAlpha > 0.005f) {
+                if (showSideArcs && media != null && capsuleRect[2] > 0f && arcAlpha > 0.005f) {
                     drawColorOs17SideArcs(
                         pillLeft = capsuleRect[0] + dragRubberX.value,
                         pillTop = capsuleRect[1] + dragRubberY.value,
@@ -499,6 +504,7 @@ internal fun ColorOs17CollapsedLiveRow(
                     ColorOs17GlassOrb(
                         screen = activeScreen,
                         size = orbSize,
+                        glassLevel = glassLevel,
                         glassState = glassState,
                         accentWash = accentWash,
                         pureBlack = pureBlack,
@@ -518,6 +524,8 @@ internal fun ColorOs17CollapsedLiveRow(
                     ColorOs17LiveCapsule(
                         media = current,
                         isPlaying = playing,
+                        capsuleSize = capsuleSize,
+                        glassLevel = glassLevel,
                         capsuleFinalWidth = capsuleFinalWidth,
                         dragRubberX = dragRubberX,
                         dragRubberY = dragRubberY,
@@ -546,6 +554,7 @@ internal fun ColorOs17CollapsedLiveRow(
                     ColorOs17GlassOrb(
                         screen = rightOrbScreen,
                         size = orbSize,
+                        glassLevel = glassLevel,
                         glassState = glassState,
                         accentWash = accentWash,
                         pureBlack = pureBlack,
@@ -625,6 +634,8 @@ internal fun ColorOs17CollapsedLiveRow(
 private fun ColorOs17LiveCapsule(
     media: MediaMetadata,
     isPlaying: Boolean,
+    capsuleSize: MiniCapsuleSize,
+    glassLevel: MiniCapsuleGlassLevel,
     capsuleFinalWidth: IntArray,
     dragRubberX: Animatable<Float, AnimationVector1D>,
     dragRubberY: Animatable<Float, AnimationVector1D>,
@@ -756,7 +767,7 @@ private fun ColorOs17LiveCapsule(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.White.copy(alpha = 0.06f)),
+                .background(Color.White.copy(alpha = glassLevel.overlayAlpha)),
         )
 
         LiveCapsuleProgressBar(
@@ -776,7 +787,7 @@ private fun ColorOs17LiveCapsule(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Box(
-                modifier = Modifier.size(40.dp),
+                modifier = Modifier.size(capsuleSize.coverDp.dp),
             ) {
                 AsyncImage(
                     model = media.thumbnailUrl?.resize(256, 256),
@@ -786,11 +797,11 @@ private fun ColorOs17LiveCapsule(
                         .fillMaxSize()
                         .clip(CircleShape)
                         .background(Color.White.copy(alpha = 0.08f))
-                        .border(0.8.dp, Color.White.copy(alpha = 0.26f), CircleShape),
+                        .border(0.8.dp, Color.White.copy(alpha = glassLevel.borderAlpha), CircleShape),
                 )
                 ColorOs17CoverWaveBadge(
                     isPlaying = isPlaying,
-                    size = 15.dp,
+                    size = (capsuleSize.coverDp * 0.37f).dp,
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .offset(x = 2.dp, y = 2.dp),
@@ -804,8 +815,8 @@ private fun ColorOs17LiveCapsule(
                 Text(
                     text = media.title,
                     color = Color.White,
-                    fontSize = 14.sp,
-                    lineHeight = 17.sp,
+                    fontSize = capsuleSize.titleSp.sp,
+                    lineHeight = (capsuleSize.titleSp + 3f).sp,
                     fontWeight = FontWeight.SemiBold,
                     style = TextStyle(shadow = ChromeTextLegibilityShadow),
                     maxLines = 1,
@@ -819,8 +830,8 @@ private fun ColorOs17LiveCapsule(
                     Text(
                         text = subtitle,
                         color = Color.White.copy(alpha = 0.78f),
-                        fontSize = 12.sp,
-                        lineHeight = 15.sp,
+                        fontSize = capsuleSize.subtitleSp.sp,
+                        lineHeight = (capsuleSize.subtitleSp + 3f).sp,
                         fontWeight = FontWeight.Normal,
                         style = TextStyle(shadow = ChromeTextLegibilityShadow),
                         maxLines = 1,
@@ -834,7 +845,7 @@ private fun ColorOs17LiveCapsule(
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(40.dp)
+                    .size(capsuleSize.playBtnDp.dp)
                     .pressBounce(playInteraction, pressedScale = 0.88f)
                     .clip(CircleShape)
                     .drawBehind {
@@ -859,7 +870,7 @@ private fun ColorOs17LiveCapsule(
                             )
                         }
                     }
-                    .border(0.9.dp, Color.White.copy(alpha = 0.30f), CircleShape)
+                    .border(0.9.dp, Color.White.copy(alpha = (glassLevel.borderAlpha + 0.06f).coerceAtMost(0.50f)), CircleShape)
                     .clickable(
                         interactionSource = playInteraction,
                         indication = RemoteFocus,
@@ -872,7 +883,7 @@ private fun ColorOs17LiveCapsule(
                     painter = painterResource(if (isPlaying) R.drawable.pause else R.drawable.play),
                     contentDescription = null,
                     tint = Color.White,
-                    modifier = Modifier.size(19.dp),
+                    modifier = Modifier.size((capsuleSize.playBtnDp * 0.47f).dp),
                 )
             }
         }
@@ -937,6 +948,7 @@ private fun LiveCapsuleProgressBar(
 private fun ColorOs17GlassOrb(
     screen: Screens,
     size: Dp,
+    glassLevel: MiniCapsuleGlassLevel = MiniCapsuleGlassLevel.BALANCED,
     glassState: GlassState,
     accentWash: (() -> Color)?,
     pureBlack: Boolean,
@@ -982,8 +994,8 @@ private fun ColorOs17GlassOrb(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.White.copy(alpha = 0.09f))
-                .border(0.85.dp, Color.White.copy(alpha = 0.22f), CircleShape),
+                .background(Color.White.copy(alpha = glassLevel.orbOverlayAlpha))
+                .border(0.85.dp, Color.White.copy(alpha = glassLevel.borderAlpha), CircleShape),
         )
         Icon(
             painter = iconPainter,

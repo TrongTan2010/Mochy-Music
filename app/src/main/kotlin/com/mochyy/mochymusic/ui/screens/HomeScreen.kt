@@ -122,7 +122,10 @@ import com.mochyy.mochymusic.constants.HomeStyle
 import com.mochyy.mochymusic.constants.HomeStyleKey
 import com.mochyy.mochymusic.constants.HomeHiddenSectionsKey
 import com.mochyy.mochymusic.constants.HomeSectionOrderKey
+import com.mochyy.mochymusic.constants.HomeSourceAccentKey
 import com.mochyy.mochymusic.constants.ProfilePicUriKey
+import com.mochyy.mochymusic.constants.ShowHomeRewrapBannerKey
+import com.mochyy.mochymusic.constants.ShowHomeSourceSwitcherKey
 import com.mochyy.mochymusic.ui.screens.profiles.rememberProfilePopupAnchor
 import com.mochyy.mochymusic.constants.ThumbnailCornerRadius
 import com.mochyy.mochymusic.db.entities.Album
@@ -635,6 +638,9 @@ fun HomeScreen(
     val localPlaylists by viewModel.localPlaylists.collectAsStateWithLifecycle()
     val homeStyle by rememberEnumPreference(HomeStyleKey, defaultValue = HomeStyle.MOCHYY)
     val usesHero = homeStyle == HomeStyle.MOCHYY
+    val (showSourceSwitcher) = rememberPreference(ShowHomeSourceSwitcherKey, defaultValue = true)
+    val (showRewrapBanner) = rememberPreference(ShowHomeRewrapBannerKey, defaultValue = true)
+    val (homeSourceAccent) = rememberPreference(HomeSourceAccentKey, defaultValue = true)
     // route playlist loading through viewmodel instead of querying room directly in composition
     val playlistPicks = if (!usesHero) emptyList() else remember(localPlaylists, viewModel, playerConnection) {
         localPlaylists.orEmpty()
@@ -1448,24 +1454,27 @@ fun HomeScreen(
                             bottom = LocalPlayerAwareWindowInsets.current.asPaddingValues().calculateBottomPadding()
                         )
                     ) {
-                item(key = "quick_source_switcher", contentType = "sourceSwitcher") {
-                    QuickSourceSwitcherRow(
-                        selected = quickHomeSource,
-                        onSelect = { source -> viewModel.selectQuickHomeSource(source) },
-                        onRefresh = if (quickHomeSource != HomeViewModel.QuickHomeSource.YOUTUBE) {
-                            { viewModel.selectQuickHomeSource(quickHomeSource, forceRefresh = true) }
-                        } else {
-                            null
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(
-                                top = WindowInsets.stableSystemBars.asPaddingValues().calculateTopPadding() + 72.dp,
-                                bottom = 10.dp,
-                                start = HomeContentInset,
-                                end = HomeContentInset,
-                            ),
-                    )
+                if (showSourceSwitcher) {
+                    item(key = "quick_source_switcher", contentType = "sourceSwitcher") {
+                        QuickSourceSwitcherRow(
+                            selected = quickHomeSource,
+                            onSelect = { source -> viewModel.selectQuickHomeSource(source) },
+                            useSourceAccent = homeSourceAccent,
+                            onRefresh = if (quickHomeSource != HomeViewModel.QuickHomeSource.YOUTUBE) {
+                                { viewModel.selectQuickHomeSource(quickHomeSource, forceRefresh = true) }
+                            } else {
+                                null
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(
+                                    top = WindowInsets.stableSystemBars.asPaddingValues().calculateTopPadding() + 72.dp,
+                                    bottom = 10.dp,
+                                    start = HomeContentInset,
+                                    end = HomeContentInset,
+                                ),
+                        )
+                    }
                 }
 
                 if (quickHomeSource != HomeViewModel.QuickHomeSource.YOUTUBE) {
@@ -1654,13 +1663,15 @@ fun HomeScreen(
                             }
 
                             // 2. Dedicated Spotify Rewrap / SoundCloud Rewrap banner (always 1 tap away)
-                            serviceRewrapCard?.let { svcRewrap ->
-                                item(key = "qs_rewrap_banner_${quickHomeSource.id}", contentType = "rewrapBanner") {
-                                    RewrapPillBanner(
-                                        card = svcRewrap,
-                                        onClick = { menuState.showServiceRewarpStory(svcRewrap.bundle) },
-                                        modifier = Modifier.padding(horizontal = HomeContentInset, vertical = 10.dp),
-                                    )
+                            if (showRewrapBanner) {
+                                serviceRewrapCard?.let { svcRewrap ->
+                                    item(key = "qs_rewrap_banner_${quickHomeSource.id}", contentType = "rewrapBanner") {
+                                        RewrapPillBanner(
+                                            card = svcRewrap,
+                                            onClick = { menuState.showServiceRewarpStory(svcRewrap.bundle) },
+                                            modifier = Modifier.padding(horizontal = HomeContentInset, vertical = 10.dp),
+                                        )
+                                    }
                                 }
                             }
 
@@ -2610,6 +2621,7 @@ fun HomeScreen(
 private fun QuickSourceSwitcherRow(
     selected: HomeViewModel.QuickHomeSource,
     onSelect: (HomeViewModel.QuickHomeSource) -> Unit,
+    useSourceAccent: Boolean = true,
     onRefresh: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -2622,14 +2634,14 @@ private fun QuickSourceSwitcherRow(
             val active = source == selected
             val accentBg = when {
                 !active -> Color.White.copy(alpha = 0.08f)
-                source == HomeViewModel.QuickHomeSource.SPOTIFY -> Color(0xFF1DB954).copy(alpha = 0.28f)
-                source == HomeViewModel.QuickHomeSource.SOUNDCLOUD -> Color(0xFFFF5500).copy(alpha = 0.28f)
+                useSourceAccent && source == HomeViewModel.QuickHomeSource.SPOTIFY -> Color(0xFF1DB954).copy(alpha = 0.28f)
+                useSourceAccent && source == HomeViewModel.QuickHomeSource.SOUNDCLOUD -> Color(0xFFFF5500).copy(alpha = 0.28f)
                 else -> Color.White.copy(alpha = 0.22f)
             }
             val accentBorder = when {
                 !active -> Color.White.copy(alpha = 0.20f)
-                source == HomeViewModel.QuickHomeSource.SPOTIFY -> Color(0xFF1DB954).copy(alpha = 0.85f)
-                source == HomeViewModel.QuickHomeSource.SOUNDCLOUD -> Color(0xFFFF7A33).copy(alpha = 0.85f)
+                useSourceAccent && source == HomeViewModel.QuickHomeSource.SPOTIFY -> Color(0xFF1DB954).copy(alpha = 0.85f)
+                useSourceAccent && source == HomeViewModel.QuickHomeSource.SOUNDCLOUD -> Color(0xFFFF7A33).copy(alpha = 0.85f)
                 else -> Color.White.copy(alpha = 0.65f)
             }
             Box(

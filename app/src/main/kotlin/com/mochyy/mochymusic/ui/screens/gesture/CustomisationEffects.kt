@@ -321,23 +321,25 @@ internal fun TopBarSection(modifier: Modifier = Modifier) {
     }
 }
 
-// the phone's navigation bar under the open player
+// the phone's navigation bar under the open player + ColorOS 17 Mini Player & Capsule controls
 @Composable
 internal fun BottomBarSection(modifier: Modifier = Modifier) {
     val (shown, onShown) = rememberPreference(PlayerNavBarKey, defaultValue = PlayerNavBarDefault)
-    EffectCard(
-        title = stringResource(R.string.customise_bottom_bar),
-        checked = shown,
-        onCheckedChange = onShown,
-        floatingPreview = true,
-        preview = { NavBarPreview(shown) },
-        modifier = modifier,
-    ) {
-        Text(
-            text = stringResource(R.string.customise_bottom_bar_desc),
-            style = CaptionStyle,
-            color = Color.White.copy(alpha = 0.5f),
-        )
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp), modifier = modifier) {
+        EffectCard(
+            title = stringResource(R.string.customise_bottom_bar),
+            checked = shown,
+            onCheckedChange = onShown,
+            floatingPreview = true,
+            preview = { NavBarPreview(shown) },
+        ) {
+            Text(
+                text = stringResource(R.string.customise_bottom_bar_desc),
+                style = CaptionStyle,
+                color = Color.White.copy(alpha = 0.5f),
+            )
+        }
+        com.mochyy.mochymusic.ui.screens.settings.MiniPlayerCustomiseCard()
     }
 }
 
