@@ -73,6 +73,82 @@ val ShowHomeSourceSwitcherKey = booleanPreferencesKey("showHomeSourceSwitcher")
 val ShowHomeRewrapBannerKey = booleanPreferencesKey("showHomeRewrapBanner")
 val HomeSourceAccentKey = booleanPreferencesKey("homeSourceAccent")
 
+// Full-app UI look presets (Mochy Liquid, Apple Music, Spotify, YouTube Music, SoundCloud, TIDAL HiFi)
+enum class AppUiLook(
+    val accentHex: Long,
+    val bgHex: Long,
+    val surfaceHex: Long,
+    val cardHex: Long,
+    val defaultHome: HomeStyle,
+    val defaultPlaylist: PlaylistStyle,
+    val defaultMiniPlayer: MiniPlayerStyle,
+    val defaultCoverRadius: Float,
+) {
+    MOCHY(
+        accentHex = 0xFFFFFFFF,
+        bgHex = 0xFF000000,
+        surfaceHex = 0xFF0E0E10,
+        cardHex = 0xFF1A1A1E,
+        defaultHome = HomeStyle.MOCHYY,
+        defaultPlaylist = PlaylistStyle.FLOW,
+        defaultMiniPlayer = MiniPlayerStyle.COLOROS_CAPSULE,
+        defaultCoverRadius = 22f,
+    ),
+    APPLE_MUSIC(
+        accentHex = 0xFFFA2D48,
+        bgHex = 0xFF0A0A0D,
+        surfaceHex = 0xFF161619,
+        cardHex = 0xFF1F1F24,
+        defaultHome = HomeStyle.LISTEN_NOW,
+        defaultPlaylist = PlaylistStyle.CLASSIC,
+        defaultMiniPlayer = MiniPlayerStyle.DYNAMIC_AMBIENT,
+        defaultCoverRadius = 14f,
+    ),
+    SPOTIFY(
+        accentHex = 0xFF1DB954,
+        bgHex = 0xFF121212,
+        surfaceHex = 0xFF181818,
+        cardHex = 0xFF242424,
+        defaultHome = HomeStyle.HOP_IN,
+        defaultPlaylist = PlaylistStyle.MINIMAL,
+        defaultMiniPlayer = MiniPlayerStyle.PROGRESS_FILL,
+        defaultCoverRadius = 8f,
+    ),
+    YOUTUBE_MUSIC(
+        accentHex = 0xFFFF0033,
+        bgHex = 0xFF030303,
+        surfaceHex = 0xFF121212,
+        cardHex = 0xFF1D1D1D,
+        defaultHome = HomeStyle.MOCHYY,
+        defaultPlaylist = PlaylistStyle.CLASSIC,
+        defaultMiniPlayer = MiniPlayerStyle.PROGRESS_FILL,
+        defaultCoverRadius = 10f,
+    ),
+    SOUNDCLOUD(
+        accentHex = 0xFFFF5500,
+        bgHex = 0xFF0D0B0A,
+        surfaceHex = 0xFF171310,
+        cardHex = 0xFF221B16,
+        defaultHome = HomeStyle.LISTEN_NOW,
+        defaultPlaylist = PlaylistStyle.FLOW,
+        defaultMiniPlayer = MiniPlayerStyle.VINYL_SPIN,
+        defaultCoverRadius = 12f,
+    ),
+    TIDAL_HIFI(
+        accentHex = 0xFF00FFFF,
+        bgHex = 0xFF000000,
+        surfaceHex = 0xFF0C0E12,
+        cardHex = 0xFF151820,
+        defaultHome = HomeStyle.MOCHYY,
+        defaultPlaylist = PlaylistStyle.MINIMAL,
+        defaultMiniPlayer = MiniPlayerStyle.MINIMAL_OLED,
+        defaultCoverRadius = 6f,
+    ),
+}
+
+val AppUiLookKey = stringPreferencesKey("appUiLook")
+val AppLookAutoLayoutKey = booleanPreferencesKey("appLookAutoLayout")
+
 // ColorOS 17 Mini Player & Capsule customisation
 enum class MiniPlayerStyle {
     COLOROS_CAPSULE,

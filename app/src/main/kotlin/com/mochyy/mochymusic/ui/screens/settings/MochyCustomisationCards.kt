@@ -37,6 +37,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.mochyy.mochymusic.R
+import com.mochyy.mochymusic.constants.AppLookAutoLayoutKey
+import com.mochyy.mochymusic.constants.AppUiLook
 import com.mochyy.mochymusic.constants.DefaultHomeSourceKey
 import com.mochyy.mochymusic.constants.HomeSourceAccentKey
 import com.mochyy.mochymusic.constants.MiniCapsuleGlassKey
@@ -60,9 +62,222 @@ import com.mochyy.mochymusic.utils.rememberPreference
 import com.mochyy.mochymusic.viewmodels.HomeViewModel
 import java.util.Locale
 
+internal const val AppLookHighlightKey = "App UI looks"
 internal const val MiniPlayerHighlightKey = "Mini player styles"
 
 internal fun customVi(): Boolean = Locale.getDefault().language.equals("vi", ignoreCase = true)
+
+internal fun appUiLookLabel(look: AppUiLook): String = if (customVi()) {
+    when (look) {
+        AppUiLook.MOCHY -> "Mochy Liquid"
+        AppUiLook.APPLE_MUSIC -> "Apple Music"
+        AppUiLook.SPOTIFY -> "Spotify"
+        AppUiLook.YOUTUBE_MUSIC -> "YouTube Music"
+        AppUiLook.SOUNDCLOUD -> "SoundCloud"
+        AppUiLook.TIDAL_HIFI -> "TIDAL HiFi"
+    }
+} else {
+    when (look) {
+        AppUiLook.MOCHY -> "Mochy Liquid"
+        AppUiLook.APPLE_MUSIC -> "Apple Music"
+        AppUiLook.SPOTIFY -> "Spotify"
+        AppUiLook.YOUTUBE_MUSIC -> "YouTube Music"
+        AppUiLook.SOUNDCLOUD -> "SoundCloud"
+        AppUiLook.TIDAL_HIFI -> "TIDAL HiFi"
+    }
+}
+
+@Composable
+internal fun AppUiLookPreview(
+    look: AppUiLook,
+    modifier: Modifier = Modifier,
+) {
+    val accent = Color(look.accentHex)
+    val bg = Color(look.bgHex)
+    val card = Color(look.cardHex)
+    val coverCorner = (look.defaultCoverRadius * 0.45f).coerceIn(3f, 10f).dp
+    val phoneShape = RoundedCornerShape(18.dp)
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .fillMaxSize()
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(phoneShape)
+                .background(bg)
+                .border(1.dp, accent.copy(alpha = if (look == AppUiLook.MOCHY) 0.22f else 0.50f), phoneShape)
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+        ) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                // Brand top bar mockup
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .size(9.dp)
+                                .clip(CircleShape)
+                                .background(accent),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .width(52.dp)
+                                .height(6.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.88f)),
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(12.dp)
+                            .clip(CircleShape)
+                            .background(card),
+                    )
+                }
+
+                // Signature Home layout per platform
+                when (look) {
+                    AppUiLook.SPOTIFY -> {
+                        // Spotify 2-col Hop In grid
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            repeat(2) { rowIdx ->
+                                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
+                                    repeat(2) { colIdx ->
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(19.dp)
+                                                .clip(RoundedCornerShape(4.dp))
+                                                .background(card),
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(19.dp)
+                                                    .background(
+                                                        if (rowIdx == 0 && colIdx == 0) accent.copy(alpha = 0.85f)
+                                                        else Color.White.copy(alpha = 0.16f),
+                                                    ),
+                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .padding(end = 5.dp)
+                                                    .height(4.dp)
+                                                    .clip(CircleShape)
+                                                    .background(Color.White.copy(alpha = 0.70f)),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    AppUiLook.APPLE_MUSIC, AppUiLook.SOUNDCLOUD -> {
+                        // Apple Music / SoundCloud featured cards row
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                            repeat(3) { idx ->
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(42.dp)
+                                        .clip(RoundedCornerShape(coverCorner))
+                                        .background(
+                                            if (idx == 0) Brush.linearGradient(listOf(accent.copy(alpha = 0.82f), card))
+                                            else Brush.linearGradient(listOf(card, Color.White.copy(alpha = 0.08f))),
+                                        ),
+                                )
+                            }
+                        }
+                    }
+                    else -> {
+                        // Hero + row (Mochy, YTM, TIDAL)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(42.dp)
+                                .clip(RoundedCornerShape(coverCorner))
+                                .background(
+                                    Brush.horizontalGradient(
+                                        listOf(accent.copy(alpha = 0.42f), card),
+                                    ),
+                                )
+                                .border(0.6.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(coverCorner)),
+                        )
+                    }
+                }
+
+                Spacer(Modifier.weight(1f))
+
+                // Miniature Mini Player bar
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(18.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(card)
+                        .border(0.6.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(50)),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(horizontal = 8.dp, vertical = 1.dp)
+                            .fillMaxWidth(0.55f)
+                            .height(1.8.dp)
+                            .clip(CircleShape)
+                            .background(accent),
+                    )
+                }
+
+                // Miniature Bottom Nav Bar with active tab in platform accent
+                Row(
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(16.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(Color.White.copy(alpha = 0.08f)),
+                ) {
+                    repeat(4) { idx ->
+                        Box(
+                            modifier = Modifier
+                                .size(if (idx == 0) 7.dp else 5.dp)
+                                .clip(CircleShape)
+                                .background(if (idx == 0) accent else Color.White.copy(alpha = 0.35f)),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun AppLookAutoLayoutCard(
+    modifier: Modifier = Modifier,
+) {
+    val vi = customVi()
+    val (autoLayout, setAutoLayout) = rememberPreference(AppLookAutoLayoutKey, true)
+    LabCard(padding = 16.dp, modifier = modifier) {
+        LabToggleRow(
+            title = if (vi) "Tự đồng bộ bố cục (Trang chủ, Mini Player, Bo góc)" else "Auto-apply layout preset (Home, Mini Player, Rounding)",
+            checked = autoLayout,
+            onCheckedChange = setAutoLayout,
+        )
+    }
+}
 
 internal fun miniPlayerStyleLabel(style: MiniPlayerStyle): String = if (customVi()) {
     when (style) {

@@ -14,7 +14,12 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import com.mochyy.mochymusic.constants.AppUiLook
+import com.mochyy.mochymusic.constants.AppUiLookKey
+import com.mochyy.mochymusic.utils.rememberEnumPreference
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.SaverScope
 import androidx.compose.ui.graphics.Color
@@ -32,6 +37,13 @@ import com.mochyy.mochymusic.modules.skin.ActiveTheme
 import com.mochyy.mochymusic.ui.component.FlickerTap
 
 val DefaultThemeColor = Color(0xFF8E8E8E)
+
+val LocalAppUiLook = compositionLocalOf { AppUiLook.MOCHY }
+
+fun AppUiLook.accentColor(): Color = Color(accentHex)
+fun AppUiLook.bgColor(): Color = Color(bgHex)
+fun AppUiLook.surfaceColor(): Color = Color(surfaceHex)
+fun AppUiLook.cardColor(): Color = Color(cardHex)
 
 // mochy renders dark only, the light palette was never finished since large parts of the ui hardcode white text and dark glass so on a light mode phone the app looked broken rather than light, pinned here as one switch instead of being decided at every call site
 const val ForceDarkTheme = true
@@ -79,36 +91,65 @@ fun MochyTheme(
     pureBlack: Boolean = false,
     content: @Composable () -> Unit,
 ) {
+    val uiLook by rememberEnumPreference(AppUiLookKey, defaultValue = AppUiLook.MOCHY)
     val baseColorScheme = if (darkTheme) DarkBaseColorScheme else LightBaseColorScheme
 
     val look = ActiveSkin.theme
-    val colorScheme = remember(baseColorScheme, pureBlack, darkTheme, look) {
+    val colorScheme = remember(baseColorScheme, pureBlack, darkTheme, look, uiLook) {
+        val looked = if (darkTheme) baseColorScheme.withAppUiLook(uiLook) else baseColorScheme
         if (darkTheme && pureBlack) {
-            baseColorScheme.pureBlack(true)
+            looked.pureBlack(true)
         } else {
-            baseColorScheme
+            looked
         }.withLook(look)
     }
 
     val resolvedFonts = AppFonts.resolvedFonts()
     val typography = remember(resolvedFonts) { appTypography(resolvedFonts) }
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = typography,
-        shapes = if (LookShapes.square) SquareShapes else DefaultShapes,
-    ) {
-        // material put its ripple here; a theme that flickers taps puts its flash on every plain tap instead
-        if (look?.flickerPress == true) {
-            CompositionLocalProvider(LocalIndication provides FlickerTap) {
-                ProvideTextStyle(value = typography.bodyLarge, content = content)
+    CompositionLocalProvider(LocalAppUiLook provides uiLook) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = typography,
+            shapes = if (LookShapes.square) SquareShapes else DefaultShapes,
+        ) {
+            // material put its ripple here; a theme that flickers taps puts its flash on every plain tap instead
+            if (look?.flickerPress == true) {
+                CompositionLocalProvider(LocalIndication provides FlickerTap) {
+                    ProvideTextStyle(value = typography.bodyLarge, content = content)
+                }
+            } else {
+                ProvideTextStyle(
+                    value = typography.bodyLarge,
+                    content = content
+                )
             }
-        } else {
-            ProvideTextStyle(
-                value = typography.bodyLarge,
-                content = content
-            )
         }
     }
+}
+
+private fun ColorScheme.withAppUiLook(uiLook: AppUiLook): ColorScheme {
+    if (uiLook == AppUiLook.MOCHY) return this
+    val accent = uiLook.accentColor()
+    val bg = uiLook.bgColor()
+    val surf = uiLook.surfaceColor()
+    val card = uiLook.cardColor()
+    val onAccent = if (accent.luminance() > 0.55f) Color.Black else Color.White
+    return copy(
+        primary = accent,
+        onPrimary = onAccent,
+        primaryContainer = accent.copy(alpha = 0.22f).compositeOver(card),
+        onPrimaryContainer = Color.White,
+        secondary = accent.copy(alpha = 0.78f).compositeOver(Color.White),
+        secondaryContainer = card,
+        onSecondaryContainer = Color.White,
+        background = bg,
+        surface = surf,
+        surfaceVariant = card,
+        surfaceContainer = surf,
+        surfaceContainerLow = bg,
+        surfaceContainerHigh = card,
+        surfaceContainerHighest = card,
+    )
 }
 
 fun Bitmap.extractThemeColor(): Color {

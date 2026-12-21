@@ -107,11 +107,14 @@ import coil3.size.Precision
 import coil3.size.Size as CoilSize
 import com.mochyy.mochymusic.R
 import com.mochyy.mochymusic.LocalPlayerConnection
+import com.mochyy.mochymusic.constants.AppUiLook
 import com.mochyy.mochymusic.constants.MiniPlayerShowLikeKey
 import com.mochyy.mochymusic.constants.MiniPlayerShowNextKey
 import com.mochyy.mochymusic.constants.MiniPlayerStyle
 import com.mochyy.mochymusic.constants.MiniPlayerStyleKey
 import com.mochyy.mochymusic.constants.ThumbnailCornerRadius
+import com.mochyy.mochymusic.ui.theme.LocalAppUiLook
+import com.mochyy.mochymusic.ui.theme.accentColor
 import com.mochyy.mochymusic.utils.rememberEnumPreference
 import com.mochyy.mochymusic.utils.rememberPreference
 import com.mochyy.mochymusic.extensions.togglePlayPause
@@ -2413,6 +2416,8 @@ private fun MiniPlayerBottomProgressBar(
     }
     if (!visible) return
     val playerConnection = LocalPlayerConnection.current
+    val uiLook = LocalAppUiLook.current
+    val lookAccent = if (uiLook == AppUiLook.MOCHY) null else uiLook.accentColor()
     val clock = remember(playerConnection) { PlaybackClock(playerConnection) }
     val fractionState = remember { mutableFloatStateOf(0f) }
 
@@ -2439,7 +2444,7 @@ private fun MiniPlayerBottomProgressBar(
             val frac = fractionState.floatValue.coerceIn(0f, 1f)
             if (miniStyle == MiniPlayerStyle.PROGRESS_FILL) {
                 if (frac > 0.002f) {
-                    val accent = miniAmbient?.tone(ToneAccent) ?: Color(0xFF8AB4F8)
+                    val accent = lookAccent ?: miniAmbient?.tone(ToneAccent) ?: Color(0xFF8AB4F8)
                     val fillW = (size.width * frac).coerceAtLeast(1f)
                     drawRect(
                         brush = Brush.horizontalGradient(
@@ -2482,11 +2487,11 @@ private fun MiniPlayerBottomProgressBar(
             if (frac > 0.002f) {
                 val fillTint = when (miniStyle) {
                     MiniPlayerStyle.VINYL_SPIN -> Color(0xFFE6C27A)
-                    MiniPlayerStyle.MINIMAL_OLED -> Color.White
-                    MiniPlayerStyle.DYNAMIC_AMBIENT -> miniAmbient?.tone(ToneAccent) ?: Color.White
+                    MiniPlayerStyle.MINIMAL_OLED -> lookAccent ?: Color.White
+                    MiniPlayerStyle.DYNAMIC_AMBIENT -> miniAmbient?.tone(ToneAccent) ?: lookAccent ?: Color.White
                     else -> {
-                        val accent = miniAmbient?.tone(ToneAccent) ?: Color.White
-                        androidx.compose.ui.graphics.lerp(Color.White, accent, 0.25f)
+                        val accent = lookAccent ?: miniAmbient?.tone(ToneAccent) ?: Color.White
+                        if (lookAccent != null) accent else androidx.compose.ui.graphics.lerp(Color.White, accent, 0.25f)
                     }
                 }
                 drawLine(

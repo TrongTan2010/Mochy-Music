@@ -60,6 +60,9 @@ import androidx.navigation.NavController
 import com.mochyy.mochymusic.LocalPlayerAwareWindowInsets
 import com.mochyy.mochymusic.LocalPlayerConnection
 import com.mochyy.mochymusic.R
+import com.mochyy.mochymusic.constants.AppLookAutoLayoutKey
+import com.mochyy.mochymusic.constants.AppUiLook
+import com.mochyy.mochymusic.constants.AppUiLookKey
 import com.mochyy.mochymusic.constants.HomeStyle
 import com.mochyy.mochymusic.constants.HomeStyleKey
 import com.mochyy.mochymusic.constants.MiniPlayerStyle
@@ -131,6 +134,7 @@ fun GestureScreen(navController: NavController) = CustomisationScreen(navControl
 
 // the customize page's parts in order, with what a search or a settings result can find each one by
 private enum class CustomiseSection(@StringRes val titleRes: Int, val keys: List<String>, val words: String) {
+    APP_LOOK(R.string.customise_title, listOf(com.mochyy.mochymusic.ui.screens.settings.AppLookHighlightKey), "theme look ui skin apple music spotify youtube music soundcloud tidal hifi mochy giao dien"),
     ICONS(R.string.customise_icons, listOf("Icons", "App icon"), "icon icons app launcher home screen mochy outline anime material you white black dark transparent"),
     FONT(R.string.customise_font, listOf(FontHighlightKey), "font typeface ttf otf import system heading subheading global bold italic light customizer 폰트 글꼴"),
     ROUNDING(R.string.customise_cover_rounding, listOf("Cover rounding"), "cover rounding corner radius square rounded art"),
@@ -311,6 +315,34 @@ fun CustomisationScreen(navController: NavController) {
 private fun CustomiseSectionContent(section: CustomiseSection, fontSectionState: FontSectionState, bleedPager: Boolean = true) {
     val pagerBleed = if (bleedPager) Modifier.bleedHorizontally(CustomisePageMargin) else Modifier
     when (section) {
+        CustomiseSection.APP_LOOK -> {
+            val (appUiLook, setAppUiLook) = rememberEnumPreference(AppUiLookKey, defaultValue = AppUiLook.MOCHY)
+            val (autoLayout) = rememberPreference(AppLookAutoLayoutKey, defaultValue = true)
+            val (_, setHomeStyle) = rememberEnumPreference(HomeStyleKey, defaultValue = HomeStyle.MOCHYY)
+            val (_, setPlaylistStyle) = rememberEnumPreference(PlaylistStyleKey, defaultValue = PlaylistStyle.FLOW)
+            val (_, setMiniStyle) = rememberEnumPreference(MiniPlayerStyleKey, defaultValue = MiniPlayerStyle.COLOROS_CAPSULE)
+            val (_, setCoverRadius) = rememberPreference(ThumbnailCornerRadiusKey, defaultValue = DefaultCoverRadius)
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                StylePagerSection(
+                    category = if (com.mochyy.mochymusic.ui.screens.settings.customVi()) "Giao diện ứng dụng" else "App UI themes",
+                    styles = AppUiLook.entries,
+                    selected = appUiLook,
+                    nameOf = { com.mochyy.mochymusic.ui.screens.settings.appUiLookLabel(it) },
+                    onSelect = { picked ->
+                        setAppUiLook(picked)
+                        if (autoLayout) {
+                            setHomeStyle(picked.defaultHome)
+                            setPlaylistStyle(picked.defaultPlaylist)
+                            setMiniStyle(picked.defaultMiniPlayer)
+                            setCoverRadius(picked.defaultCoverRadius)
+                            HomeCardCornerRadius = picked.defaultCoverRadius.dp
+                        }
+                    },
+                    modifier = pagerBleed,
+                ) { com.mochyy.mochymusic.ui.screens.settings.AppUiLookPreview(look = it) }
+                com.mochyy.mochymusic.ui.screens.settings.AppLookAutoLayoutCard()
+            }
+        }
         CustomiseSection.ICONS -> IconsSection()
         CustomiseSection.FONT -> FontSection(fontSectionState)
         CustomiseSection.ROUNDING -> {

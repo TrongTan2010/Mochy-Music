@@ -59,6 +59,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.size
 import com.mochyy.mochymusic.LocalGlassState
+import com.mochyy.mochymusic.constants.AppUiLook
 import com.mochyy.mochymusic.constants.MiniCapsuleGlassKey
 import com.mochyy.mochymusic.constants.MiniCapsuleGlassLevel
 import com.mochyy.mochymusic.constants.MiniCapsuleSideArcsKey
@@ -66,7 +67,9 @@ import com.mochyy.mochymusic.constants.MiniCapsuleSize
 import com.mochyy.mochymusic.constants.MiniCapsuleSizeKey
 import com.mochyy.mochymusic.constants.MiniPlayerStyle
 import com.mochyy.mochymusic.constants.MiniPlayerStyleKey
+import com.mochyy.mochymusic.ui.theme.LocalAppUiLook
 import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
+import com.mochyy.mochymusic.ui.theme.accentColor
 import com.mochyy.mochymusic.ui.theme.squarable
 import com.mochyy.mochymusic.utils.rememberEnumPreference
 import com.mochyy.mochymusic.utils.rememberPreference
@@ -446,6 +449,8 @@ internal fun RowScope.NavTab(
 ) {
     val viewConfiguration = LocalViewConfiguration.current
     val haptics = LocalMochyHaptics.current
+    val uiLook = LocalAppUiLook.current
+    val activeTint = if (uiLook == AppUiLook.MOCHY) Color.White else uiLook.accentColor()
     val interactionSource = remember { MutableInteractionSource() }
     val lastTap = remember { longArrayOf(0L) }
     val lit = animateFloatAsState(
@@ -493,9 +498,9 @@ internal fun RowScope.NavTab(
                 },
             ) {
                 if (screen == Screens.Library) {
-                    LibraryDownloadIcon { TabIcons(screen, unlitIcon, litIcon, iconSize, effectiveLit) }
+                    LibraryDownloadIcon { TabIcons(screen, unlitIcon, litIcon, iconSize, effectiveLit, activeTint) }
                 } else {
-                    TabIcons(screen, unlitIcon, litIcon, iconSize, effectiveLit)
+                    TabIcons(screen, unlitIcon, litIcon, iconSize, effectiveLit, activeTint)
                 }
             }
             Column(
@@ -518,7 +523,7 @@ internal fun RowScope.NavTab(
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = stringResource(screen.navLabelId),
-                    color = Color.White,
+                    color = if (isSelected) activeTint else Color.White,
                     fontSize = 10.5.sp,
                     lineHeight = 12.sp,
                     fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
@@ -544,6 +549,7 @@ private fun TabIcons(
     litIcon: androidx.compose.ui.graphics.painter.Painter,
     iconSize: androidx.compose.ui.unit.Dp,
     lit: () -> Float,
+    activeTint: Color = Color.White,
 ) {
     Box(contentAlignment = Alignment.Center) {
         Icon(
@@ -561,7 +567,7 @@ private fun TabIcons(
         Icon(
             painter = litIcon,
             contentDescription = null,
-            tint = Color.White,
+            tint = activeTint,
             modifier = Modifier
                 .size(iconSize)
                 .graphicsLayer {

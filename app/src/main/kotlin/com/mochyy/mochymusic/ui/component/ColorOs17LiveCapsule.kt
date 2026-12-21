@@ -72,10 +72,13 @@ import coil3.compose.AsyncImage
 import coil3.compose.rememberAsyncImagePainter
 import com.mochyy.mochymusic.LocalPlayerConnection
 import com.mochyy.mochymusic.R
+import com.mochyy.mochymusic.constants.AppUiLook
 import com.mochyy.mochymusic.constants.MiniCapsuleGlassLevel
 import com.mochyy.mochymusic.constants.MiniCapsuleSize
 import com.mochyy.mochymusic.constants.MiniPlayerStyle
 import com.mochyy.mochymusic.models.MediaMetadata
+import com.mochyy.mochymusic.ui.theme.LocalAppUiLook
+import com.mochyy.mochymusic.ui.theme.accentColor
 import com.mochyy.mochymusic.ui.player.PlaybackClock
 import com.mochyy.mochymusic.ui.screens.Screens
 import com.mochyy.mochymusic.ui.theme.CircleShape
@@ -664,6 +667,8 @@ private fun ColorOs17LiveCapsule(
     val currentHaptics by rememberUpdatedState(haptics)
     val currentOnExpand by rememberUpdatedState(onExpand)
 
+    val uiLook = LocalAppUiLook.current
+    val lookAccent = if (uiLook == AppUiLook.MOCHY) null else uiLook.accentColor()
     val capsuleShape = remember { RoundedCornerShape(50) }
 
     Box(
@@ -952,8 +957,8 @@ private fun ColorOs17LiveCapsule(
                             if (isPlaying) {
                                 val glow = when (miniStyle) {
                                     MiniPlayerStyle.VINYL_SPIN -> Color(0xFFE6C27A)
-                                    MiniPlayerStyle.DYNAMIC_AMBIENT -> accentWash?.invoke() ?: Color(0xFF56CCF2)
-                                    else -> Color(0xFF1DB954)
+                                    MiniPlayerStyle.DYNAMIC_AMBIENT -> accentWash?.invoke() ?: lookAccent ?: Color(0xFF56CCF2)
+                                    else -> lookAccent ?: Color(0xFF1DB954)
                                 }
                                 drawCircle(
                                     brush = Brush.radialGradient(
@@ -1095,6 +1100,8 @@ private fun ColorOs17GlassOrb(
     val haptics = LocalMochyHaptics.current
     val interaction = remember { MutableInteractionSource() }
     val lastTap = remember { longArrayOf(0L) }
+    val uiLook = LocalAppUiLook.current
+    val orbTint = if (uiLook == AppUiLook.MOCHY) Color.White else uiLook.accentColor()
     val iconPainter = rememberAsyncImagePainter(model = screen.iconIdActive)
 
     Box(
@@ -1146,7 +1153,7 @@ private fun ColorOs17GlassOrb(
         Icon(
             painter = iconPainter,
             contentDescription = stringResource(screen.titleId),
-            tint = Color.White,
+            tint = orbTint,
             modifier = Modifier.size(23.dp),
         )
     }
