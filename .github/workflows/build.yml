@@ -132,17 +132,16 @@ jobs:
           set -euo pipefail
           mkdir -p release-assets
           ARM64_APK=$(ls app/build/outputs/apk/arm64Foss/release/*.apk | head -n 1)
-          cp "$ARM64_APK" release-assets/MochyMusic-v1.5.9_arm64-v8a.apk
+          cp "$ARM64_APK" release-assets/MochyMusic-v1.6.0_arm64-v8a.apk
           cp apk-generated/packs/mochy-spotify.mochypck release-assets/mochy-spotify.mochypck
           cp apk-generated/packs/mochy-soundcloud.mochypck release-assets/mochy-soundcloud.mochypck
-          TAG="v1.5.9"
-          TITLE="Mochy Music v1.5.9"
-          NOTES="Mochy Music v1.5.9 (${GITHUB_SHA::8}) — Xem trang người đăng tải / nghệ sĩ SoundCloud & Spotify ngay bằng giao diện Mochy (ArtistScreen).
+          TAG="v1.6.0"
+          TITLE="Mochy Music v1.6.0"
+          NOTES="Mochy Music v1.6.0 (${GITHUB_SHA::8}) — Bổ sung Spotify làm nguồn phát nhạc trực tiếp trong mục «Phát từ» (Spotify v3.6.0 Widevine AAC 256 / 128).
 
-          • Xem trang người đăng tải SoundCloud & nghệ sĩ Spotify với giao diện Mochy gốc: ảnh bìa banner, ảnh đại diện tròn, màu nền thích ứng theo ảnh, số người theo dõi / số bài đăng, nút Phát tất cả & Thích lưu vào Thư viện, danh sách bài hát đã đăng / nổi bật, nghệ sĩ tương tự và phần giới thiệu.
-          • Hỗ trợ mở từ mọi nơi: chạm tên bài hát trong trình phát -> Xem <Nghệ sĩ/Người đăng tải>, giữ lâu bài hát -> Xem nghệ sĩ, chạm nghệ sĩ/người đăng tải hoặc nút nghệ sĩ trong Tìm kiếm SoundCloud & Spotify, hoặc chạm tiêu đề kệ nghệ sĩ trên Trang chủ.
-          • SoundCloud v1.3.4: bổ sung tìm kiếm người đăng tải (/search/users) song song cùng bài hát/playlist, hỗ trợ lấy hồ sơ người đăng tải (banner, avatar, bio, followers, toptracks & uploads) và gắn sẵn artistId trên mọi bài hát.
-          • Spotify v3.5.4: hỗ trợ lấy hồ sơ nghệ sĩ (Web API + fallback embed công khai), gắn sẵn artistId trên mọi bài hát từ Home, Tìm kiếm & Playlist.
+          • Thêm nguồn phát nhạc Spotify (SourceModule) vào «Phát từ» (ForceProviderSheet) và thứ tự nguồn phát với tuỳ chọn chất lượng Auto (AAC 256 / 128), AAC 256 (Premium) và AAC 128 (Free & Premium).
+          • Phát trực tiếp bằng tài khoản Spotify đã đăng nhập thông qua ExoPlayer + Android Widevine MediaDrm chính chủ (metadata/4/track, storage-resolve, seektables PSSH và widevine-license/v1/audio/license — tương tự Apple Music).
+          • Truyền thẳng ID bài hát svc:spotify: sang SpotifyModule khi phát từ Trang chủ/Tìm kiếm Spotify và cập nhật danh sách tên miền CDN chính thức của Spotify trong mochy-domains.txt.
           • Ký bằng keystore cố định — cập nhật đè trực tiếp lên v1.3.2+."
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \
             --title "$TITLE" \

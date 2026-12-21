@@ -2,6 +2,7 @@ package com.mochyy.mochymusic.module.spotify
 
 import com.mochyy.mochymusic.module.AccountState
 import com.mochyy.mochymusic.module.CatalogTrack
+import com.mochyy.mochymusic.module.DiagnosticStep
 import com.mochyy.mochymusic.module.HttpRequest
 import com.mochyy.mochymusic.module.HttpResponse
 import com.mochyy.mochymusic.module.IntegrationAlbum
@@ -13,16 +14,25 @@ import com.mochyy.mochymusic.module.IntegrationSearchResult
 import com.mochyy.mochymusic.module.IntegrationShelf
 import com.mochyy.mochymusic.module.IntegrationTopStats
 import com.mochyy.mochymusic.module.IntegrationTrack
+import com.mochyy.mochymusic.module.LicenseServer
 import com.mochyy.mochymusic.module.LyricsModule
+import com.mochyy.mochymusic.module.MatchedTrack
+import com.mochyy.mochymusic.module.ModuleChoice
 import com.mochyy.mochymusic.module.ModuleFeature
 import com.mochyy.mochymusic.module.ModuleHost
 import com.mochyy.mochymusic.module.ModuleIdentity
 import com.mochyy.mochymusic.module.ModuleInfo
+import com.mochyy.mochymusic.module.ResolveResult
 import com.mochyy.mochymusic.module.ResolvedLinkResult
 import com.mochyy.mochymusic.module.ServiceHeaders
 import com.mochyy.mochymusic.module.ServiceIds
 import com.mochyy.mochymusic.module.ServiceIntegrationModule
 import com.mochyy.mochymusic.module.SignInSpec
+import com.mochyy.mochymusic.module.SourceModule
+import com.mochyy.mochymusic.module.SourceStream
+import com.mochyy.mochymusic.module.StreamDrm
+import com.mochyy.mochymusic.module.StreamFormat
+import com.mochyy.mochymusic.module.StreamOption
 import com.mochyy.mochymusic.module.TrackMatcher
 import com.mochyy.mochymusic.module.TrackQuery
 import kotlinx.serialization.Serializable
@@ -39,6 +49,9 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
+import java.io.IOException
+import java.math.BigInteger
+import java.net.URI
 import java.net.URLEncoder
 import java.time.Instant
 import java.time.OffsetDateTime
@@ -51,24 +64,25 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
-/** spotify for importing, search, canvas, and synced color lyrics through your session */
-class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
+/** spotify for widevine audio streaming, importing, search, canvas, and synced color lyrics through your session */
+class SpotifyModule : SourceModule, ServiceIntegrationModule, LyricsModule, ModuleIdentity {
 
     override val info = ModuleInfo(
         id = Id,
         name = "Spotify",
-        version = "3.5.4",
-        description = "Import Spotify playlists, liked songs and albums, browse personalized Spotify home shelves & recommendations, search Spotify, use Spotify canvas, and fetch Spotify synced lyrics",
+        version = "3.6.0",
+        description = "Stream Spotify Widevine audio (AAC 256 / 128), import playlists, liked songs and albums, browse personalized Spotify home shelves & recommendations, search Spotify, use Spotify canvas, and fetch Spotify synced lyrics",
     )
 
-    override val adds: Set<ModuleFeature> = setOf(ModuleFeature.Integration, ModuleFeature.Lyrics)
+    override val adds: Set<ModuleFeature> = setOf(ModuleFeature.AudioSource, ModuleFeature.Integration, ModuleFeature.Lyrics)
 
-    override val category: String = "integrations"
+    override val category: String = "sources"
 
-    override val flairs: List<String> = listOf("Import", "Search", "Canvas", "Lyrics")
+    override val flairs: List<String> = listOf("Stream", "Import", "Search", "Canvas", "Lyrics")
 
-    // playlists, albums, search, personalized home/top stats/radio, canvas, and links; nothing streams audio from here or is written back
+    // widevine playback, playlists, albums, search, personalized home/top stats/radio, canvas, and links; nothing is written back
     override val integrationCapabilities: Set<IntegrationCapability> = setOf(
+        IntegrationCapability.Playback,
         IntegrationCapability.Playlists,
         IntegrationCapability.Albums,
         IntegrationCapability.LikedSongs,
@@ -79,6 +93,18 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
         IntegrationCapability.LinkCopy,
         IntegrationCapability.LinkResolve,
         IntegrationCapability.Canvas,
+    )
+
+    override val choices = listOf(
+        ModuleChoice(
+            id = ChoiceQuality,
+            label = "Quality",
+            options = listOf(
+                StreamOption(OptionAuto, "Auto (AAC 256 / 128)", "Uses AAC 256 on Premium, falls back to AAC 128"),
+                StreamOption(OptionAac256, "AAC 256", "High quality Spotify Web Player AAC 256 (Premium)"),
+                StreamOption(OptionAac128, "AAC 128", "Standard Spotify Web Player AAC 128 (Free & Premium)"),
+            ),
+        ),
     )
 
     override val signIn = SignInSpec(
@@ -121,6 +147,8 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
     }
     @Volatile private var cachedAnonToken: String? = null
     @Volatile private var cachedAnonExpiryMs: Long = 0L
+    @Volatile private var cachedSpClientHost: String? = null
+    @Volatile private var cachedSpClientHostAtMs: Long = 0L
 
     @Serializable
     internal data class SavedQuery(
@@ -324,6 +352,304 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
         missCache.clear()
         lyricsCache.clear()
         lyricsMissCache.clear()
+    }
+
+    // ---- SourceModule (official Spotify WebPlayer Widevine streaming via user's signed-in session) ---
+
+    override suspend fun resolve(track: TrackQuery, picks: Map<String, String>): ResolveResult =
+        diagnose(track, picks) {}
+
+    override suspend fun diagnose(
+        track: TrackQuery,
+        picks: Map<String, String>,
+        report: (DiagnosticStep) -> Unit,
+    ): ResolveResult {
+        val token = ensureToken()
+        if (token == null) {
+            report(DiagnosticStep("Account", false, "Sign in to Spotify to stream"))
+            return ResolveResult.SignInRequired("Sign in to Spotify to stream")
+        }
+        val market = candidateMarkets().firstOrNull() ?: "US"
+        report(DiagnosticStep("Find the song", null, "Matching on Spotify…"))
+
+        val directId = track.videoId
+            ?.trim()
+            ?.removePrefix("svc:spotify:")
+            ?.takeIf { SpotifyTrackIdRegex.matches(it) }
+
+        val matched: CatalogTrack? = if (directId != null) {
+            CatalogTrack(
+                id = directId,
+                title = track.title,
+                artist = track.artists.joinToString(", "),
+                album = track.album,
+                durationMs = track.durationMs,
+                isrc = track.isrc,
+            )
+        } else {
+            matchCatalogTrack(track, market) ?: run {
+                val leadArtist = track.artists.firstOrNull().orEmpty()
+                val cleanTitle = TrackMatcher.core(track.title)
+                val q = "$cleanTitle $leadArtist".trim().ifBlank { track.title.trim() }
+                if (q.isBlank()) null else {
+                    val searchTracks = search(q, limit = 10).tracks.mapNotNull { t ->
+                        val tid = t.id?.takeIf { SpotifyTrackIdRegex.matches(it) } ?: return@mapNotNull null
+                        CatalogTrack(
+                            id = tid,
+                            title = t.title,
+                            artist = t.artist,
+                            album = t.album,
+                            durationMs = t.durationMs,
+                            isrc = t.isrc,
+                        )
+                    }
+                    TrackMatcher.ranked(track, searchTracks).firstOrNull()?.track
+                }
+            }
+        }
+        if (matched == null) {
+            report(DiagnosticStep("Find the song", false, "Not found on Spotify"))
+            return ResolveResult.NotFound("No matching track on Spotify")
+        }
+        report(DiagnosticStep("Find the song", true, "${matched.title} · ${matched.artist}"))
+        report(DiagnosticStep("Stream", null, "Opening Spotify Widevine stream…"))
+
+        val qualityPref = picks[ChoiceQuality] ?: OptionAuto
+        return when (val attempt = resolveWebPlaybackStream(matched, track, qualityPref)) {
+            is StreamAttempt.Ok -> {
+                report(DiagnosticStep("Stream", true, attempt.stream.qualityLabel))
+                ResolveResult.Found(attempt.stream)
+            }
+            is StreamAttempt.AuthExpired -> {
+                report(DiagnosticStep("Stream", false, attempt.reason))
+                ResolveResult.SignInRequired(attempt.reason)
+            }
+            is StreamAttempt.Problem -> {
+                report(DiagnosticStep("Stream", false, attempt.reason))
+                ResolveResult.Unavailable(attempt.reason)
+            }
+        }
+    }
+
+    private sealed interface StreamAttempt {
+        class Ok(val stream: SourceStream) : StreamAttempt
+        class AuthExpired(val reason: String) : StreamAttempt
+        class Problem(val reason: String) : StreamAttempt
+    }
+
+    private fun resolveWebPlaybackStream(
+        song: CatalogTrack,
+        query: TrackQuery,
+        qualityPref: String,
+    ): StreamAttempt {
+        val gid = spotifyIdToGid(song.id) ?: return StreamAttempt.Problem("Invalid Spotify track ID")
+        val spHost = activeSpClientHost()
+        val metaResp = spClientGet(spHost, "/metadata/4/track/$gid")
+            ?: return StreamAttempt.Problem("Spotify metadata server didn't answer")
+        if (metaResp.code == 401) {
+            return StreamAttempt.AuthExpired("Spotify session expired — sign in again")
+        }
+        if (!metaResp.ok) {
+            return StreamAttempt.Problem("Spotify track metadata answered ${metaResp.code}")
+        }
+        val metaObj = parseObj(metaResp.text)
+            ?: return StreamAttempt.Problem("Invalid Spotify track metadata")
+
+        val files = collectTrackFiles(metaObj)
+        val ordered = orderAudioFiles(files, qualityPref)
+        if (ordered.isEmpty()) {
+            return StreamAttempt.Problem("No Widevine MP4 audio files available for this track")
+        }
+
+        var lastErr = "Spotify storage-resolve returned no playable CDN URL"
+        for ((fileId, formatName) in ordered) {
+            val storageResp = spClientGet(
+                spHost,
+                "/storage-resolve/v2/files/audio/interactive/11/$fileId?version=10000000&product=9&platform=39&alt=json",
+            ) ?: continue
+            if (storageResp.code == 401) {
+                return StreamAttempt.AuthExpired("Spotify session expired — sign in again")
+            }
+            if (!storageResp.ok) {
+                lastErr = "Spotify storage-resolve answered ${storageResp.code} for $formatName"
+                continue
+            }
+            val storageObj = parseObj(storageResp.text) ?: continue
+            val cdnUrls = (storageObj["cdnurl"] as? JsonArray).orEmpty()
+                .mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.takeIf { u -> u.startsWith("https://") } }
+            val chosenUrl = pickAllowedCdnUrl(cdnUrls) ?: continue
+            val pssh = fetchSeektablePssh(fileId)
+            val is256 = "256" in formatName
+            val qualityLabel = if (is256) "AAC 256" else "AAC 128"
+            val initData = if (pssh != null) listOf(pssh) else emptyList()
+            val license = LicenseServer { challenge -> acquireWidevineLicense(spHost, challenge) }
+            return StreamAttempt.Ok(
+                SourceStream(
+                    url = chosenUrl,
+                    format = StreamFormat.Progressive,
+                    headers = mapOf(
+                        "Origin" to "https://open.spotify.com",
+                        "Referer" to "https://open.spotify.com/",
+                        "User-Agent" to DesktopUserAgent,
+                    ),
+                    drm = StreamDrm.Widevine(license, initData),
+                    sourceLabel = "Spotify",
+                    qualityLabel = qualityLabel,
+                    codec = "AAC",
+                    sampleRateHz = 44_100,
+                    matched = MatchedTrack(
+                        id = song.id,
+                        title = song.title,
+                        artist = song.artist,
+                        album = song.album,
+                        durationMs = song.durationMs,
+                        confidence = if (query.videoId?.endsWith(song.id) == true) 1f else TrackMatcher.score(query, song),
+                    ),
+                ),
+            )
+        }
+        return StreamAttempt.Problem(lastErr)
+    }
+
+    private fun activeSpClientHost(): String {
+        val now = System.currentTimeMillis()
+        cachedSpClientHost?.takeIf { now - cachedSpClientHostAtMs < SpClientTtlMs }?.let { return it }
+        val resolved = runCatching {
+            val resp = host.http(
+                HttpRequest(
+                    url = "https://apresolve.spotify.com/?type=spclient",
+                    headers = mapOf("Accept" to "application/json", "User-Agent" to DesktopUserAgent),
+                ),
+            )
+            if (!resp.ok) return@runCatching null
+            (parseObj(resp.text)?.get("spclient") as? JsonArray).orEmpty()
+                .mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.substringBefore(':')?.trim()?.lowercase(Locale.ROOT) }
+                .firstOrNull { it in AllowedSpClientHosts }
+        }.getOrNull()
+        val chosen = resolved ?: DefaultSpClientHost
+        cachedSpClientHost = chosen
+        cachedSpClientHostAtMs = now
+        return chosen
+    }
+
+    private fun spClientHeaders(token: String, accept: String = "application/json"): Map<String, String> = buildMap {
+        put("Authorization", "Bearer $token")
+        put("Accept", accept)
+        put("app-platform", appPlatform ?: "WebPlayer")
+        put("Origin", "https://open.spotify.com")
+        put("Referer", "https://open.spotify.com/")
+        put("User-Agent", DesktopUserAgent)
+        ensureClientToken()?.takeIf { it.isNotBlank() }?.let { put("Client-Token", it) }
+    }
+
+    private fun spClientGet(spHost: String, pathAndQuery: String): HttpResponse? {
+        var token = ensureToken() ?: return null
+        val hosts = listOf(spHost, DefaultSpClientHost).distinct()
+        var lastResp: HttpResponse? = null
+        for (h in hosts) {
+            var resp = runCatching {
+                host.http(HttpRequest(url = "https://$h$pathAndQuery", headers = spClientHeaders(token)))
+            }.getOrNull() ?: continue
+            if (resp.code == 401 && refreshAccessTokenFromCookie()) {
+                token = accessToken ?: return resp
+                resp = runCatching {
+                    host.http(HttpRequest(url = "https://$h$pathAndQuery", headers = spClientHeaders(token)))
+                }.getOrNull() ?: continue
+            }
+            if (resp.ok) return resp
+            lastResp = resp
+            if (resp.code == 401 || resp.code == 403 || resp.code == 404) break
+        }
+        return lastResp
+    }
+
+    private fun acquireWidevineLicense(spHost: String, challenge: ByteArray): ByteArray {
+        var token = ensureToken() ?: throw IOException("Spotify session expired")
+        val hosts = listOf(spHost, DefaultSpClientHost).distinct()
+        var lastCode = 0
+        for (h in hosts) {
+            val url = "https://$h/widevine-license/v1/audio/license"
+            var resp = runCatching {
+                host.http(
+                    HttpRequest(
+                        url = url,
+                        method = "POST",
+                        headers = spClientHeaders(token, accept = "*/*"),
+                        body = challenge,
+                        contentType = "application/octet-stream",
+                    ),
+                )
+            }.getOrNull() ?: continue
+            if (resp.code == 401 && refreshAccessTokenFromCookie()) {
+                token = accessToken ?: throw IOException("Spotify session expired")
+                resp = runCatching {
+                    host.http(
+                        HttpRequest(
+                            url = url,
+                            method = "POST",
+                            headers = spClientHeaders(token, accept = "*/*"),
+                            body = challenge,
+                            contentType = "application/octet-stream",
+                        ),
+                    )
+                }.getOrNull() ?: continue
+            }
+            if (resp.ok && resp.body.isNotEmpty()) return resp.body
+            lastCode = resp.code
+            if (resp.code == 401 || resp.code == 403) break
+        }
+        throw IOException("Spotify Widevine license answered $lastCode")
+    }
+
+    private fun fetchSeektablePssh(fileId: String): ByteArray? {
+        val resp = runCatching {
+            host.http(
+                HttpRequest(
+                    url = "https://seektables.scdn.co/seektable/$fileId.json",
+                    headers = mapOf("Accept" to "application/json", "User-Agent" to DesktopUserAgent),
+                ),
+            )
+        }.getOrNull() ?: return null
+        if (!resp.ok) return null
+        val psshB64 = parseObj(resp.text)?.str("pssh")?.takeIf { it.isNotBlank() } ?: return null
+        return runCatching { Base64.getDecoder().decode(psshB64) }.getOrNull()?.takeIf { it.isNotEmpty() }
+    }
+
+    private fun collectTrackFiles(meta: JsonObject): List<Pair<String, String>> {
+        val out = LinkedHashMap<String, String>()
+        fun readFiles(arr: JsonArray?) {
+            arr.orEmpty().forEach { elem ->
+                val obj = elem as? JsonObject ?: return@forEach
+                val fid = obj.str("file_id")?.takeIf { it.isNotBlank() } ?: return@forEach
+                val fmt = obj.str("format")?.takeIf { it.isNotBlank() } ?: return@forEach
+                out.putIfAbsent(fid, fmt)
+            }
+        }
+        readFiles(meta["file"] as? JsonArray)
+        (meta["alternative"] as? JsonArray).orEmpty().forEach { alt ->
+            readFiles((alt as? JsonObject)?.get("file") as? JsonArray)
+        }
+        return out.entries.map { it.key to it.value }
+    }
+
+    private fun orderAudioFiles(files: List<Pair<String, String>>, qualityPref: String): List<Pair<String, String>> {
+        val mp4Only = files.filter { (_, fmt) -> fmt.startsWith("MP4_", ignoreCase = true) }
+        val rank = when (qualityPref) {
+            OptionAac128 -> listOf("MP4_128_DUAL", "MP4_128", "MP4_256_DUAL", "MP4_256")
+            else -> listOf("MP4_256_DUAL", "MP4_256", "MP4_128_DUAL", "MP4_128")
+        }
+        return mp4Only.sortedBy { (_, fmt) ->
+            val idx = rank.indexOfFirst { it.equals(fmt, ignoreCase = true) }
+            if (idx >= 0) idx else rank.size
+        }
+    }
+
+    private fun pickAllowedCdnUrl(urls: List<String>): String? {
+        if (urls.isEmpty()) return null
+        return urls.firstOrNull { url ->
+            val host = runCatching { URI(url).host?.lowercase(Locale.ROOT) }.getOrNull()
+            host != null && host in AllowedAudioCdnHosts
+        } ?: urls.firstOrNull()
     }
 
     private fun matchCatalogTrack(query: TrackQuery, market: String): CatalogTrack? {
@@ -2344,9 +2670,93 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
     companion object {
         const val Id = ServiceIds.SPOTIFY
         const val LikedId = "spotify:liked"
+        const val ChoiceQuality = "quality"
+        const val OptionAuto = "auto"
+        const val OptionAac256 = "high"
+        const val OptionAac128 = "standard"
         const val HeaderSpotifyToken = "mochy-spotify-token"
         const val HeaderWebPlayerQuery = "mochy-web-player-query"
         const val HeaderSpotifyCookie = ServiceHeaders.SPOTIFY_COOKIE
+
+        private const val Base62Chars = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+        private val SpotifyTrackIdRegex = Regex("^[A-Za-z0-9]{22}$")
+        private const val DefaultSpClientHost = "spclient.wg.spotify.com"
+        private const val SpClientTtlMs = 30L * 60L * 1000L
+
+        private val AllowedSpClientHosts = setOf(
+            "spclient.wg.spotify.com",
+            "gue1-spclient.spotify.com",
+            "gae2-spclient.spotify.com",
+            "gew4-spclient.spotify.com",
+            "gew1-spclient.spotify.com",
+            "guc3-spclient.spotify.com",
+            "guc2-spclient.spotify.com",
+            "ap-spclient.spotify.com",
+        )
+
+        private val AllowedAudioCdnHosts = setOf(
+            "audio-fa.scdn.co",
+            "audio-fa-tls13.scdn.co",
+            "audio4-fa.scdn.co",
+            "audio4-fa-tls13.scdn.co",
+            "audio-ak-spotify-com.akamaized.net",
+            "audio-akp-spotify-com.akamaized.net",
+            "audio-akp-quic-spotify-com.akamaized.net",
+            "audio-ak-quic-spotify-com.akamaized.net",
+            "audio4-ak-spotify-com.akamaized.net",
+            "audio4-akp-spotify-com.akamaized.net",
+            "audio4-ak.spotify.com.edgesuite.net",
+            "audio-gm-off.spotifycdn.com",
+            "audio-gm-fb.spotifycdn.com",
+            "audio4-gm-fb.spotifycdn.com",
+            "audio4-gm-t2.spotifycdn.com",
+            "audio4-gm-off.spotifycdn.com",
+            "audio4-gm-fb-dual.spotifycdn.com",
+            "audio-sp-sin.pscdn.co",
+            "audio-sp-tyo.pscdn.co",
+            "audio-sp-hkg.pscdn.co",
+            "audio-sp-sgn.pscdn.co",
+            "audio-sp-han.pscdn.co",
+            "audio-sp-bkk.pscdn.co",
+            "audio-sp-kul.pscdn.co",
+            "audio-sp-mnl.pscdn.co",
+            "audio-sp-cgk.pscdn.co",
+            "audio-sp-tpe.pscdn.co",
+            "audio-sp-icn.pscdn.co",
+            "audio-sp-bom.pscdn.co",
+            "audio-sp-syd.pscdn.co",
+            "audio-sp-iad.pscdn.co",
+            "audio-sp-dca.pscdn.co",
+            "audio-sp-sjc.pscdn.co",
+            "audio-sp-ord.pscdn.co",
+            "audio-sp-lax.pscdn.co",
+            "audio-sp-sea.pscdn.co",
+            "audio-sp-dfw.pscdn.co",
+            "audio-sp-atl.pscdn.co",
+            "audio-sp-fra.pscdn.co",
+            "audio-sp-ams.pscdn.co",
+            "audio-sp-lhr.pscdn.co",
+            "audio-sp-sto.pscdn.co",
+            "audio-sp-cdg.pscdn.co",
+            "audio-sp-gru.pscdn.co",
+            "heads-fa.scdn.co",
+            "heads4-ak-spotify-com.akamaized.net",
+        )
+
+        /** converts a 22-character base62 Spotify ID to its 32-character lowercase hex GID */
+        internal fun spotifyIdToGid(id: String): String? {
+            if (!SpotifyTrackIdRegex.matches(id)) return null
+            var value = BigInteger.ZERO
+            val base = BigInteger.valueOf(62L)
+            for (ch in id) {
+                val digit = Base62Chars.indexOf(ch)
+                if (digit < 0) return null
+                value = value.multiply(base).add(BigInteger.valueOf(digit.toLong()))
+            }
+            val hex = value.toString(16)
+            if (hex.length > 32) return null
+            return hex.padStart(32, '0')
+        }
 
         private val lyricsJson = Json { ignoreUnknownKeys = true; isLenient = true }
 

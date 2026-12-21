@@ -185,22 +185,24 @@ class SpotifyModuleTest {
     }
 
     @Test
-    fun `imports, searches, copies links, lends canvas and lyrics, nothing streams`() {
+    fun `streams widevine audio, imports, searches, copies links, lends canvas and lyrics`() {
         val module: MochyModule = SpotifyModule()
-        assertEquals(setOf(ModuleFeature.Integration, ModuleFeature.Lyrics), module.adds)
-        assertFalse(module is SourceModule)
+        assertEquals(setOf(ModuleFeature.AudioSource, ModuleFeature.Integration, ModuleFeature.Lyrics), module.adds)
+        assertTrue(module is SourceModule)
         val integration = module as SpotifyModule
         val caps = integration.integrationCapabilities
         assertTrue(
-            IntegrationCapability.Playlists in caps &&
+            IntegrationCapability.Playback in caps &&
+                IntegrationCapability.Playlists in caps &&
                 IntegrationCapability.MadeForYou in caps &&
                 IntegrationCapability.Search in caps &&
                 IntegrationCapability.LinkCopy in caps &&
                 IntegrationCapability.Canvas in caps,
         )
-        assertFalse(IntegrationCapability.Playback in caps || IntegrationCapability.History in caps)
+        assertFalse(IntegrationCapability.History in caps)
         assertFalse(IntegrationCapability.WriteLibrary in caps || IntegrationCapability.WritePlaylists in caps)
-        assertEquals("integrations", integration.category)
+        assertEquals("sources", integration.category)
+        assertTrue(integration.choices.any { it.id == SpotifyModule.ChoiceQuality })
     }
 
     @Test
@@ -413,5 +415,62 @@ class SpotifyModuleTest {
         assertEquals(1, resolved.tracks.size)
         assertEquals("Cruel Summer", resolved.tracks.first().title)
         assertEquals(artistId, resolved.tracks.first().artistId)
+    }
+
+    @Test
+    fun `converts base62 track id to gid and resolves widevine audio stream with license callback`() = runBlocking {
+        // Known Spotify base62 -> hex GID vector: 4cOdK2wGLETKBW3PvgPWqT (Never Gonna Give You Up)
+        val trackId = "4cOdK2wGLETKBW3PvgPWqT"
+        val expectedGid = SpotifyModule.spotifyIdToGid(trackId)
+        assertNotNull(expectedGid)
+        assertEquals(32, expectedGid!!.length)
+
+        val fakePssh = byteArrayOf(0x00, 0x00, 0x00, 0x10, 0x70, 0x73, 0x73, 0x68)
+        val fakePsshB64 = Base64.getEncoder().encodeToString(fakePssh)
+        val fakeLicense = byteArrayOf(0x08, 0x01, 0x12, 0x04, 0x55, 0x66, 0x77, 0x88.toByte())
+
+        val (module, _) = signedInModule { req ->
+            when {
+                req.url.contains("apresolve.spotify.com") -> HttpResponse(
+                    200,
+                    """{"spclient":["gue1-spclient.spotify.com:443"]}""".toByteArray(),
+                )
+                req.url.contains("/metadata/4/track/$expectedGid") -> HttpResponse(
+                    200,
+                    """{"file":[{"file_id":"f128abc","format":"MP4_128"},{"file_id":"f256xyz","format":"MP4_256"}]}""".toByteArray(),
+                )
+                req.url.contains("/storage-resolve/v2/files/audio/interactive/11/f256xyz") -> HttpResponse(
+                    200,
+                    """{"result":"CDN","cdnurl":["https://audio-fa.scdn.co/audio/f256xyz?token=ok"]}""".toByteArray(),
+                )
+                req.url.contains("seektables.scdn.co/seektable/f256xyz.json") -> HttpResponse(
+                    200,
+                    """{"pssh":"$fakePsshB64"}""".toByteArray(),
+                )
+                req.url.contains("/widevine-license/v1/audio/license") && req.method == "POST" -> HttpResponse(
+                    200,
+                    fakeLicense,
+                )
+                else -> null
+            }
+        }
+
+        val res = module.resolve(
+            com.mochyy.mochymusic.module.TrackQuery(
+                title = "Never Gonna Give You Up",
+                artists = listOf("Rick Astley"),
+                videoId = "svc:spotify:$trackId",
+            ),
+            mapOf(SpotifyModule.ChoiceQuality to SpotifyModule.OptionAuto),
+        )
+        assertTrue(res is com.mochyy.mochymusic.module.ResolveResult.Found)
+        val stream = (res as com.mochyy.mochymusic.module.ResolveResult.Found).stream
+        assertEquals("https://audio-fa.scdn.co/audio/f256xyz?token=ok", stream.url)
+        assertEquals("AAC 256", stream.qualityLabel)
+        assertEquals("AAC", stream.codec)
+        val drm = stream.drm as? com.mochyy.mochymusic.module.StreamDrm.Widevine
+        assertNotNull(drm)
+        assertEquals(1, drm!!.initData.size)
+        assertTrue(fakeLicense.contentEquals(drm.license.acquire(byteArrayOf(1, 2, 3))))
     }
 }

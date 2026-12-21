@@ -6339,7 +6339,7 @@ class MusicService :
         if (!restricted) moduleStreamHeaders[cacheKey] = stream.headers
         val guardedSource = if (restricted) {
             val source = ModuleStreamFactory(providerId, stream.url, stream.headers)
-            if (playerCacheLimit != 0 && stream.format == com.mochyy.mochymusic.module.StreamFormat.Progressive) {
+            if (playerCacheLimit != 0 && stream.drm == null && stream.format == com.mochyy.mochymusic.module.StreamFormat.Progressive) {
                 CacheDataSource.Factory().setCache(playerCache).setUpstreamDataSourceFactory(source)
                     .setFlags(FLAG_IGNORE_CACHE_ON_ERROR)
             } else source
@@ -6615,7 +6615,11 @@ class MusicService :
 
     /** the song as a module looks for it: its saved row, or the queue's own copy for a song played straight from search that isn't saved yet */
     private suspend fun trackQueryOf(mediaId: String): com.mochyy.mochymusic.module.TrackQuery? {
-        val externalId = if (mediaId.startsWith("svc:soundcloud:")) mediaId else com.mochyy.mochymusic.utils.youtubeIdOrNull(mediaId)
+        val externalId = if (mediaId.startsWith("svc:soundcloud:") || mediaId.startsWith("svc:spotify:")) {
+            mediaId
+        } else {
+            com.mochyy.mochymusic.utils.youtubeIdOrNull(mediaId)
+        }
         database.song(mediaId).first()?.let {
             return com.mochyy.mochymusic.module.TrackQuery(
                 title = it.song.title,
