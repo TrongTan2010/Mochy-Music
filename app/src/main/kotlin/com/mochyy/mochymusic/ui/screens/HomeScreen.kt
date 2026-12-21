@@ -1489,7 +1489,7 @@ fun HomeScreen(
                                 if (homeStyle == HomeStyle.MOCHYY) {
                                     Column {
                                         HeroCarouselBones()
-                                        HomeSectionBones(isCardRow = true)
+                                        HomeSectionBones()
                                     }
                                 } else {
                                     HomeCompactTopBones(isHopIn = homeStyle == HomeStyle.HOP_IN)
@@ -1630,21 +1630,15 @@ fun HomeScreen(
                                                                     title = song.title,
                                                                     subtitle = song.artists.joinToString(", ") { it.name },
                                                                     thumbnailUrl = song.thumbnail,
-                                                                    circular = false,
                                                                     isActive = song.id == mediaMetadataState.value?.id,
                                                                     isPlaying = isPlayingNow,
-                                                                    modifier = Modifier
-                                                                        .weight(1f)
-                                                                        .combinedClickable(
-                                                                            interactionSource = null,
-                                                                            indication = HomeCardHighlight,
-                                                                            onClick = {
-                                                                                playerConnection.playQueue(
-                                                                                    YouTubeQueue.forSong(song.endpoint, song.toMediaMetadata())
-                                                                                )
-                                                                            },
-                                                                            onLongClick = { showYtItemMenu(song) },
-                                                                        ),
+                                                                    onClick = {
+                                                                        playerConnection.playQueue(
+                                                                            YouTubeQueue.forSong(song.endpoint, song.toMediaMetadata())
+                                                                        )
+                                                                    },
+                                                                    onLongClick = { showYtItemMenu(song) },
+                                                                    modifier = Modifier.weight(1f),
                                                                 )
                                                             }
                                                             repeat(hopInColumns - rowItems.size) {

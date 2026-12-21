@@ -138,7 +138,8 @@ internal suspend fun buildServiceRewarpBundle(
         val tid = if (!t.id.isNullOrBlank()) "$prefix${t.id}" else "$prefix${t.title.hashCode()}"
         addCatalogTrack(tid, t.title, t.artist, t.album, t.artworkUrl, t.durationMs, (22 - idx).coerceAtLeast(3))
     }
-    liveHistory.forEachIndexed { idx, t ->
+    liveHistory.forEachIndexed { idx, entry ->
+        val t = entry.track
         val tid = if (!t.id.isNullOrBlank()) "$prefix${t.id}" else "$prefix${t.title.hashCode()}"
         addCatalogTrack(tid, t.title, t.artist, t.album, t.artworkUrl, t.durationMs, (14 - idx / 2).coerceAtLeast(2))
     }
@@ -174,7 +175,7 @@ internal suspend fun buildServiceRewarpBundle(
     }
     feed?.artistGroups.orEmpty().forEach { g ->
         val k = g.artistName.trim().lowercase()
-        if (k.isNotEmpty()) artistAvatars.putIfAbsent(k, (g.artistId ?: "$prefix$k") to g.artistAvatarUrl)
+        if (k.isNotEmpty()) artistAvatars.putIfAbsent(k, (g.artistId ?: "$prefix$k") to g.artistThumbnailUrl)
     }
 
     val topSongs = songMap.values
