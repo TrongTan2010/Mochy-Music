@@ -133,16 +133,20 @@ jobs:
           set -euo pipefail
           mkdir -p release-assets
           ARM64_APK=$(ls app/build/outputs/apk/arm64Foss/release/*.apk | head -n 1)
-          cp "$ARM64_APK" release-assets/MochyMusic-v1.6.4_arm64-v8a.apk
+          cp "$ARM64_APK" release-assets/MochyMusic-v1.6.5_arm64-v8a.apk
           cp apk-generated/packs/mochy-spotify.mochypck release-assets/mochy-spotify.mochypck
           cp apk-generated/packs/mochy-soundcloud.mochypck release-assets/mochy-soundcloud.mochypck
-          TAG="v1.6.4"
-          TITLE="Mochy Music v1.6.4"
-          NOTES="Mochy Music v1.6.4 (${GITHUB_SHA::8}) — Bổ sung bộ tùy biến Trang chủ & Nguồn nhạc và Mini Player / Capsule ColorOS 17 rải ngay vào các mục Cài đặt có sẵn (Giao diện, Trình phát, Chỉnh sửa Trang chủ).
+          TAG="v1.6.5"
+          TITLE="Mochy Music v1.6.5"
+          NOTES="Mochy Music v1.6.5 (${GITHUB_SHA::8}) — Thêm 5 kiểu Mini Player có xem trước trực tiếp (ColorOS 17, Ambient Glow, Đĩa Vinyl xoay, Tiến độ toàn thanh, OLED Tối giản) và gom toàn bộ tùy biến về đúng một chỗ trong mục Tùy chỉnh / Tùy biến.
 
-          • Tùy biến Trang chủ & Nguồn nhạc (Cài đặt → Tùy chỉnh → Trang chủ & bảng Chỉnh sửa Trang chủ): chọn tab mặc định khi mở app (YT Music / SoundCloud / Spotify), ẩn/hiện thanh chuyển nguồn, bật/tắt banner Rewrap trên Trang chủ, và bật/tắt màu nhấn theo từng nguồn nhạc (xanh Spotify / cam SoundCloud hay kính tối giản).
-          • Tùy biến Mini Player & Capsule ColorOS 17 (Cài đặt → Tùy chỉnh → Thanh điều hướng & Cài đặt → Đang phát): chỉnh 3 mức kích thước khi vuốt xuống (Nhỏ gọn / Vừa / To rõ), chỉnh 3 mức độ mờ kính & sáng viền (Tối giản / Vừa / Kính mờ đậm), bật/tắt 2 dấu ngoặc cong ( ), và hiện/ẩn nút Tim & nút Chuyển bài trên Mini Player.
-          • Giữ trọn toàn bộ tính năng từ v1.6.3 (giao diện Spotify & SoundCloud đồng bộ trang chủ chính, Spotify/SoundCloud Rewrap riêng, sửa nguồn phát Spotify v3.6.1, Shazam tự nhận dạng).
+          • 5 kiểu Mini Player mới (áp dụng đồng bộ cho cả thanh Mini Player nổi lẫn Capsule thu gọn khi vuốt xuống):
+            1. ColorOS 17 — kính lỏng mờ đặc trưng kèm sóng nhạc & thanh tiến độ mảnh.
+            2. Ambient Glow — ánh màu động lan tỏa theo ảnh bìa bài hát cùng viền sáng.
+            3. Đĩa Vinyl xoay — bề mặt satin tối viền vàng ấm, ảnh bìa đĩa xoay liên tục kèm lỗ đĩa trung tâm khi phát.
+            4. Tiến độ toàn thanh — dải màu trong suốt chạy đầy chiều cao thanh phát từ trái sang phải theo thời gian bài hát.
+            5. OLED Tối giản — nền đen tuyệt đối #060608 với viền mảnh sắc nét, tiết kiệm pin tối đa trên màn hình AMOLED.
+          • Gom toàn bộ tùy biến về đúng mục Cài đặt → Tùy chỉnh (Customise): chọn kiểu Mini Player bằng thẻ vuốt ngang có xem trước trực quan, kích thước khi vuốt xuống, độ mờ kính, 2 dấu ngoặc cong ( ), nút Tim/Chuyển bài, cùng toàn bộ tùy biến Trang chủ & Nguồn nhạc (tab mặc định, thanh chuyển nguồn, banner Rewrap, màu nhấn theo nguồn).
           • Ký bằng keystore cố định — cập nhật đè trực tiếp lên v1.3.2+."
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \
             --title "$TITLE" \

@@ -109,7 +109,10 @@ import com.mochyy.mochymusic.R
 import com.mochyy.mochymusic.LocalPlayerConnection
 import com.mochyy.mochymusic.constants.MiniPlayerShowLikeKey
 import com.mochyy.mochymusic.constants.MiniPlayerShowNextKey
+import com.mochyy.mochymusic.constants.MiniPlayerStyle
+import com.mochyy.mochymusic.constants.MiniPlayerStyleKey
 import com.mochyy.mochymusic.constants.ThumbnailCornerRadius
+import com.mochyy.mochymusic.utils.rememberEnumPreference
 import com.mochyy.mochymusic.utils.rememberPreference
 import com.mochyy.mochymusic.extensions.togglePlayPause
 import com.mochyy.mochymusic.ui.component.lookCover
@@ -2267,6 +2270,7 @@ private fun SheetPillGlass(
     val density = LocalDensity.current
     val startPx = with(density) { pillFrame.start.toPx() }
     val endPx = with(density) { pillFrame.end.toPx() }
+    val (miniStyle) = rememberEnumPreference(MiniPlayerStyleKey, defaultValue = MiniPlayerStyle.COLOROS_CAPSULE)
     Box(
         modifier = Modifier
             .sheetShapeLayout({ surfaceExtent.value }, endpointsPx, startPx, endPx)
@@ -2275,44 +2279,107 @@ private fun SheetPillGlass(
                 else Modifier
             ),
     ) {
-        FrostedChromeGlass(
-            state = glassState,
-            pureBlack = pureBlack,
-            accentWash = accentWash,
-            modifier = Modifier.fillMaxSize(),
-            surface = com.mochyy.mochymusic.ui.component.ChromeSurface.MiniPlayer,
-            obscured = if (fixedFrost) remember(covered) { { covered.value } } else null,
-        )
-        Spacer(
-            modifier = Modifier
-                .fillMaxSize()
-                .drawBehind {
-                    val p = progressProvider().coerceIn(0f, 1f)
-                    val pillAlpha = (1f - p / 0.10f).coerceIn(0f, 1f)
-                    if (pillAlpha <= 0.005f || com.mochyy.mochymusic.ui.theme.LookTheme.noBlur) return@drawBehind
-                    val accent = miniAmbient?.tone(ToneAccent) ?: Color(0xFF64B5F6)
-                    val seam = miniAmbient?.seam() ?: accent
-                    drawRect(
-                        brush = Brush.radialGradient(
-                            0f to accent.copy(alpha = 0.10f * pillAlpha),
-                            0.48f to seam.copy(alpha = 0.04f * pillAlpha),
-                            1f to Color.Transparent,
-                            center = Offset(32.dp.toPx(), size.height * 0.5f),
-                            radius = (size.height * 1.55f).coerceAtLeast(1f),
-                        ),
-                    )
-                    drawRect(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                accent.copy(alpha = 0.04f * pillAlpha),
-                                Color.Transparent,
-                            ),
-                            center = Offset(size.width * 0.86f, size.height * 0.5f),
-                            radius = (size.height * 1.3f).coerceAtLeast(1f),
-                        ),
-                    )
-                },
-        )
+        if (miniStyle == MiniPlayerStyle.MINIMAL_OLED) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0xFF060608))
+                    .drawBehind {
+                        val p = progressProvider().coerceIn(0f, 1f)
+                        val pillAlpha = (1f - p / 0.10f).coerceIn(0f, 1f)
+                        if (pillAlpha <= 0.005f) return@drawBehind
+                        val strokePx = 1.dp.toPx()
+                        val cr = size.height / 2f
+                        drawRoundRect(
+                            color = Color.White.copy(alpha = 0.20f * pillAlpha),
+                            topLeft = Offset(strokePx / 2f, strokePx / 2f),
+                            size = androidx.compose.ui.geometry.Size(size.width - strokePx, size.height - strokePx),
+                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(cr, cr),
+                            style = Stroke(strokePx),
+                        )
+                    },
+            )
+        } else {
+            FrostedChromeGlass(
+                state = glassState,
+                pureBlack = pureBlack,
+                accentWash = accentWash,
+                modifier = Modifier.fillMaxSize(),
+                surface = com.mochyy.mochymusic.ui.component.ChromeSurface.MiniPlayer,
+                obscured = if (fixedFrost) remember(covered) { { covered.value } } else null,
+            )
+            Spacer(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .drawBehind {
+                        val p = progressProvider().coerceIn(0f, 1f)
+                        val pillAlpha = (1f - p / 0.10f).coerceIn(0f, 1f)
+                        if (pillAlpha <= 0.005f) return@drawBehind
+                        val accent = miniAmbient?.tone(ToneAccent) ?: Color(0xFF64B5F6)
+                        val seam = miniAmbient?.seam() ?: accent
+                        when (miniStyle) {
+                            MiniPlayerStyle.DYNAMIC_AMBIENT -> {
+                                drawRect(
+                                    brush = Brush.horizontalGradient(
+                                        0f to accent.copy(alpha = 0.44f * pillAlpha),
+                                        0.55f to seam.copy(alpha = 0.28f * pillAlpha),
+                                        1f to accent.copy(alpha = 0.18f * pillAlpha),
+                                    ),
+                                )
+                                val strokePx = 1.2.dp.toPx()
+                                val cr = size.height / 2f
+                                drawRoundRect(
+                                    color = accent.copy(alpha = 0.52f * pillAlpha),
+                                    topLeft = Offset(strokePx / 2f, strokePx / 2f),
+                                    size = androidx.compose.ui.geometry.Size(size.width - strokePx, size.height - strokePx),
+                                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(cr, cr),
+                                    style = Stroke(strokePx),
+                                )
+                            }
+                            MiniPlayerStyle.VINYL_SPIN -> {
+                                drawRect(
+                                    brush = Brush.horizontalGradient(
+                                        0f to Color(0xFF14110E).copy(alpha = 0.62f * pillAlpha),
+                                        0.6f to Color(0xFF231C14).copy(alpha = 0.50f * pillAlpha),
+                                        1f to Color(0xFF151210).copy(alpha = 0.62f * pillAlpha),
+                                    ),
+                                )
+                                val strokePx = 1.1.dp.toPx()
+                                val cr = size.height / 2f
+                                drawRoundRect(
+                                    color = Color(0xFFE6C27A).copy(alpha = 0.40f * pillAlpha),
+                                    topLeft = Offset(strokePx / 2f, strokePx / 2f),
+                                    size = androidx.compose.ui.geometry.Size(size.width - strokePx, size.height - strokePx),
+                                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(cr, cr),
+                                    style = Stroke(strokePx),
+                                )
+                            }
+                            else -> {
+                                if (com.mochyy.mochymusic.ui.theme.LookTheme.noBlur) return@drawBehind
+                                drawRect(
+                                    brush = Brush.radialGradient(
+                                        0f to accent.copy(alpha = 0.10f * pillAlpha),
+                                        0.48f to seam.copy(alpha = 0.04f * pillAlpha),
+                                        1f to Color.Transparent,
+                                        center = Offset(32.dp.toPx(), size.height * 0.5f),
+                                        radius = (size.height * 1.55f).coerceAtLeast(1f),
+                                    ),
+                                )
+                                drawRect(
+                                    brush = Brush.radialGradient(
+                                        colors = listOf(
+                                            accent.copy(alpha = 0.04f * pillAlpha),
+                                            Color.Transparent,
+                                        ),
+                                        center = Offset(size.width * 0.86f, size.height * 0.5f),
+                                        radius = (size.height * 1.3f).coerceAtLeast(1f),
+                                    ),
+                                )
+                            }
+                        }
+                    },
+            )
+        }
         if (!merged) {
             MiniPlayerBottomProgressBar(
                 progressProvider = progressProvider,
@@ -2320,6 +2387,7 @@ private fun SheetPillGlass(
                 trackMediaId = trackMediaId,
                 isPlaying = isPlaying,
                 miniAmbient = miniAmbient,
+                miniStyle = miniStyle,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
@@ -2329,7 +2397,7 @@ private fun SheetPillGlass(
     }
 }
 
-// ColorOS 17 ultra-thin 2dp progress bar hugging the bottom edge of the floating Mini Player pill
+// Mini player progress indicator: bottom hairline for capsule/ambient/vinyl/oled, or full-height translucent wash for PROGRESS_FILL
 @Composable
 private fun MiniPlayerBottomProgressBar(
     progressProvider: () -> Float,
@@ -2337,6 +2405,7 @@ private fun MiniPlayerBottomProgressBar(
     trackMediaId: String,
     isPlaying: Boolean,
     miniAmbient: AmbientColors?,
+    miniStyle: MiniPlayerStyle = MiniPlayerStyle.COLOROS_CAPSULE,
     modifier: Modifier = Modifier,
 ) {
     val visible by remember(progressProvider, isDismissedProvider) {
@@ -2367,7 +2436,36 @@ private fun MiniPlayerBottomProgressBar(
             val p = progressProvider().coerceIn(0f, 1f)
             val pillAlpha = (1f - p / 0.10f).coerceIn(0f, 1f)
             if (pillAlpha <= 0.005f) return@drawBehind
-            val strokePx = 2.dp.toPx()
+            val frac = fractionState.floatValue.coerceIn(0f, 1f)
+            if (miniStyle == MiniPlayerStyle.PROGRESS_FILL) {
+                if (frac > 0.002f) {
+                    val accent = miniAmbient?.tone(ToneAccent) ?: Color(0xFF8AB4F8)
+                    val fillW = (size.width * frac).coerceAtLeast(1f)
+                    drawRect(
+                        brush = Brush.horizontalGradient(
+                            0f to accent.copy(alpha = 0.16f * pillAlpha),
+                            0.85f to accent.copy(alpha = 0.30f * pillAlpha),
+                            1f to Color.White.copy(alpha = 0.32f * pillAlpha),
+                            startX = 0f,
+                            endX = fillW,
+                        ),
+                        topLeft = Offset.Zero,
+                        size = androidx.compose.ui.geometry.Size(fillW, size.height),
+                    )
+                    drawLine(
+                        color = Color.White.copy(alpha = 0.42f * pillAlpha),
+                        start = Offset(fillW, 0f),
+                        end = Offset(fillW, size.height),
+                        strokeWidth = 1.5.dp.toPx(),
+                    )
+                }
+                return@drawBehind
+            }
+            val strokePx = when (miniStyle) {
+                MiniPlayerStyle.DYNAMIC_AMBIENT -> 2.4.dp.toPx()
+                MiniPlayerStyle.MINIMAL_OLED -> 1.5.dp.toPx()
+                else -> 2.dp.toPx()
+            }
             val insetPx = 20.dp.toPx()
             val y = size.height - strokePx
             val trackW = (size.width - insetPx * 2f).coerceAtLeast(0f)
@@ -2375,16 +2473,22 @@ private fun MiniPlayerBottomProgressBar(
             val start = Offset(insetPx, y)
             val end = Offset(insetPx + trackW, y)
             drawLine(
-                color = Color.White.copy(alpha = 0.18f * pillAlpha),
+                color = Color.White.copy(alpha = (if (miniStyle == MiniPlayerStyle.MINIMAL_OLED) 0.12f else 0.18f) * pillAlpha),
                 start = start,
                 end = end,
                 strokeWidth = strokePx,
                 cap = androidx.compose.ui.graphics.StrokeCap.Round,
             )
-            val frac = fractionState.floatValue.coerceIn(0f, 1f)
             if (frac > 0.002f) {
-                val accent = miniAmbient?.tone(ToneAccent) ?: Color.White
-                val fillTint = androidx.compose.ui.graphics.lerp(Color.White, accent, 0.25f)
+                val fillTint = when (miniStyle) {
+                    MiniPlayerStyle.VINYL_SPIN -> Color(0xFFE6C27A)
+                    MiniPlayerStyle.MINIMAL_OLED -> Color.White
+                    MiniPlayerStyle.DYNAMIC_AMBIENT -> miniAmbient?.tone(ToneAccent) ?: Color.White
+                    else -> {
+                        val accent = miniAmbient?.tone(ToneAccent) ?: Color.White
+                        androidx.compose.ui.graphics.lerp(Color.White, accent, 0.25f)
+                    }
+                }
                 drawLine(
                     color = fillTint.copy(alpha = 0.95f * pillAlpha),
                     start = start,

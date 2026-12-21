@@ -62,6 +62,8 @@ import com.mochyy.mochymusic.LocalPlayerConnection
 import com.mochyy.mochymusic.R
 import com.mochyy.mochymusic.constants.HomeStyle
 import com.mochyy.mochymusic.constants.HomeStyleKey
+import com.mochyy.mochymusic.constants.MiniPlayerStyle
+import com.mochyy.mochymusic.constants.MiniPlayerStyleKey
 import com.mochyy.mochymusic.constants.PlayerStyle
 import com.mochyy.mochymusic.constants.PlayerStyleKey
 import com.mochyy.mochymusic.constants.PlaylistStyle
@@ -134,7 +136,8 @@ private enum class CustomiseSection(@StringRes val titleRes: Int, val keys: List
     ROUNDING(R.string.customise_cover_rounding, listOf("Cover rounding"), "cover rounding corner radius square rounded art"),
     PLAYLIST(R.string.customise_playlist_styles, listOf("Playlist styles"), "playlist styles flow classic minimal header"),
     PLAYER(R.string.customise_player_styles, listOf("Player styles"), "player styles flagship turntable ipod poster timeline lyrics editor customize"),
-    HOME(R.string.customise_home_styles, listOf("Home styles"), "home styles mochyy listen now hop in hero"),
+    MINI_PLAYER(R.string.customise_player_styles, listOf(com.mochyy.mochymusic.ui.screens.settings.MiniPlayerHighlightKey), "mini player styles capsule coloros 17 ambient glow vinyl disc progress fill oled size glass arcs heart next"),
+    HOME(R.string.customise_home_styles, listOf("Home styles"), "home styles mochyy listen now hop in hero spotify soundcloud rewrap source accent switcher"),
     BLUR(R.string.appearance_blur, listOf("Blur", "Progressive blur", "Blur quality", "Blur strength"), "blur glass frosted progressive flat quality low high strength px"),
     ELEMENT_BLUR(R.string.customise_element_blur, listOf("Element blur"), "element blur lyrics lines cover zoom titles menus page swipes"),
     ANIMATION(R.string.appearance_animation, listOf("Animation", "Animation speed"), "animation speed motion transitions off faster slower"),
@@ -333,6 +336,20 @@ private fun CustomiseSectionContent(section: CustomiseSection, fontSectionState:
             ) { PlaylistStylePreview(style = it, coverRadius = coverRadiusPx.dp) }
         }
         CustomiseSection.PLAYER -> PlayerSection()
+        CustomiseSection.MINI_PLAYER -> {
+            val (miniStyle, setMiniStyle) = rememberEnumPreference(MiniPlayerStyleKey, defaultValue = MiniPlayerStyle.COLOROS_CAPSULE)
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                StylePagerSection(
+                    category = if (com.mochyy.mochymusic.ui.screens.settings.customVi()) "Kiểu Mini Player" else "Mini player styles",
+                    styles = MiniPlayerStyle.entries,
+                    selected = miniStyle,
+                    nameOf = com.mochyy.mochymusic.ui.screens.settings::miniPlayerStyleLabel,
+                    onSelect = setMiniStyle,
+                    modifier = pagerBleed,
+                ) { com.mochyy.mochymusic.ui.screens.settings.MiniPlayerStylePreview(style = it) }
+                com.mochyy.mochymusic.ui.screens.settings.MiniPlayerCustomiseCard()
+            }
+        }
         CustomiseSection.HOME -> {
             val (coverRadiusPx) = rememberPreference(ThumbnailCornerRadiusKey, defaultValue = 25f)
             val (homeStyle, onHomeStyleChange) = rememberEnumPreference(HomeStyleKey, defaultValue = HomeStyle.MOCHYY)

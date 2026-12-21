@@ -10,20 +10,33 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import com.mochyy.mochymusic.R
 import com.mochyy.mochymusic.constants.DefaultHomeSourceKey
 import com.mochyy.mochymusic.constants.HomeSourceAccentKey
 import com.mochyy.mochymusic.constants.MiniCapsuleGlassKey
@@ -33,11 +46,13 @@ import com.mochyy.mochymusic.constants.MiniCapsuleSize
 import com.mochyy.mochymusic.constants.MiniCapsuleSizeKey
 import com.mochyy.mochymusic.constants.MiniPlayerShowLikeKey
 import com.mochyy.mochymusic.constants.MiniPlayerShowNextKey
+import com.mochyy.mochymusic.constants.MiniPlayerStyle
 import com.mochyy.mochymusic.constants.ShowHomeRewrapBannerKey
 import com.mochyy.mochymusic.constants.ShowHomeSourceSwitcherKey
 import com.mochyy.mochymusic.ui.screens.audiolab.LabCard
 import com.mochyy.mochymusic.ui.screens.audiolab.LabColors
 import com.mochyy.mochymusic.ui.screens.audiolab.LabToggleRow
+import com.mochyy.mochymusic.ui.theme.CircleShape
 import com.mochyy.mochymusic.ui.theme.InterFontFamily
 import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
 import com.mochyy.mochymusic.utils.rememberEnumPreference
@@ -45,7 +60,27 @@ import com.mochyy.mochymusic.utils.rememberPreference
 import com.mochyy.mochymusic.viewmodels.HomeViewModel
 import java.util.Locale
 
+internal const val MiniPlayerHighlightKey = "Mini player styles"
+
 internal fun customVi(): Boolean = Locale.getDefault().language.equals("vi", ignoreCase = true)
+
+internal fun miniPlayerStyleLabel(style: MiniPlayerStyle): String = if (customVi()) {
+    when (style) {
+        MiniPlayerStyle.COLOROS_CAPSULE -> "ColorOS 17"
+        MiniPlayerStyle.DYNAMIC_AMBIENT -> "Ambient Glow"
+        MiniPlayerStyle.VINYL_SPIN -> "Đĩa Vinyl xoay"
+        MiniPlayerStyle.PROGRESS_FILL -> "Tiến độ toàn thanh"
+        MiniPlayerStyle.MINIMAL_OLED -> "OLED Tối giản"
+    }
+} else {
+    when (style) {
+        MiniPlayerStyle.COLOROS_CAPSULE -> "ColorOS 17"
+        MiniPlayerStyle.DYNAMIC_AMBIENT -> "Ambient Glow"
+        MiniPlayerStyle.VINYL_SPIN -> "Vinyl Disc"
+        MiniPlayerStyle.PROGRESS_FILL -> "Progress Fill"
+        MiniPlayerStyle.MINIMAL_OLED -> "Minimal OLED"
+    }
+}
 
 internal fun miniCapsuleSizeLabel(size: MiniCapsuleSize): String = if (customVi()) {
     when (size) {
@@ -72,6 +107,223 @@ internal fun miniCapsuleGlassLabel(level: MiniCapsuleGlassLevel): String = if (c
         MiniCapsuleGlassLevel.SUBTLE -> "Subtle"
         MiniCapsuleGlassLevel.BALANCED -> "Balanced"
         MiniCapsuleGlassLevel.FROSTED -> "Deep glass"
+    }
+}
+
+@Composable
+internal fun MiniPlayerStylePreview(
+    style: MiniPlayerStyle,
+    modifier: Modifier = Modifier,
+) {
+    val pillShape = RoundedCornerShape(50)
+    val pillBg = when (style) {
+        MiniPlayerStyle.COLOROS_CAPSULE -> Brush.horizontalGradient(listOf(Color(0xFF282B32), Color(0xFF1E2026)))
+        MiniPlayerStyle.DYNAMIC_AMBIENT -> Brush.horizontalGradient(listOf(Color(0xFF1F4E5F), Color(0xFF3E294D)))
+        MiniPlayerStyle.VINYL_SPIN -> Brush.horizontalGradient(listOf(Color(0xFF1A1714), Color(0xFF2B2219)))
+        MiniPlayerStyle.PROGRESS_FILL -> Brush.horizontalGradient(listOf(Color(0xFF23262E), Color(0xFF1A1C22)))
+        MiniPlayerStyle.MINIMAL_OLED -> Brush.horizontalGradient(listOf(Color(0xFF060608), Color(0xFF060608)))
+    }
+    val borderCol = when (style) {
+        MiniPlayerStyle.COLOROS_CAPSULE -> Color.White.copy(alpha = 0.24f)
+        MiniPlayerStyle.DYNAMIC_AMBIENT -> Color(0xFF7FD8FF).copy(alpha = 0.55f)
+        MiniPlayerStyle.VINYL_SPIN -> Color(0xFFE6C27A).copy(alpha = 0.45f)
+        MiniPlayerStyle.PROGRESS_FILL -> Color.White.copy(alpha = 0.22f)
+        MiniPlayerStyle.MINIMAL_OLED -> Color.White.copy(alpha = 0.20f)
+    }
+    val accentCol = when (style) {
+        MiniPlayerStyle.COLOROS_CAPSULE -> Color(0xFF1DB954)
+        MiniPlayerStyle.DYNAMIC_AMBIENT -> Color(0xFF7FD8FF)
+        MiniPlayerStyle.VINYL_SPIN -> Color(0xFFE6C27A)
+        MiniPlayerStyle.PROGRESS_FILL -> Color(0xFF8AB4F8)
+        MiniPlayerStyle.MINIMAL_OLED -> Color.White
+    }
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .fillMaxSize()
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            // Miniature expanded Mini Player preview
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp)
+                    .clip(pillShape)
+                    .background(pillBg)
+                    .border(1.dp, borderCol, pillShape),
+            ) {
+                if (style == MiniPlayerStyle.PROGRESS_FILL) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .fillMaxWidth(0.62f)
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(
+                                        accentCol.copy(alpha = 0.16f),
+                                        accentCol.copy(alpha = 0.34f),
+                                    ),
+                                ),
+                            ),
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 8.dp),
+                ) {
+                    // Miniature cover / vinyl disc
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(if (style == MiniPlayerStyle.VINYL_SPIN || style == MiniPlayerStyle.COLOROS_CAPSULE) CircleShape else RoundedCornerShape(8.dp))
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(accentCol.copy(alpha = 0.85f), Color(0xFF2A2D36)),
+                                ),
+                            )
+                            .border(0.8.dp, Color.White.copy(alpha = 0.35f), if (style == MiniPlayerStyle.VINYL_SPIN || style == MiniPlayerStyle.COLOROS_CAPSULE) CircleShape else RoundedCornerShape(8.dp)),
+                    ) {
+                        if (style == MiniPlayerStyle.VINYL_SPIN) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF12100E))
+                                    .border(0.7.dp, Color(0xFFE6C27A), CircleShape),
+                            )
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(0.78f)
+                                .height(6.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.88f)),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(0.48f)
+                                .height(4.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.42f)),
+                        )
+                    }
+                    Icon(
+                        painter = painterResource(R.drawable.pause),
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Icon(
+                        painter = painterResource(R.drawable.skip_next),
+                        contentDescription = null,
+                        tint = Color.White.copy(alpha = 0.82f),
+                        modifier = Modifier.size(14.dp),
+                    )
+                }
+                if (style != MiniPlayerStyle.PROGRESS_FILL) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(horizontal = 14.dp, vertical = 1.dp)
+                            .fillMaxWidth(0.58f)
+                            .height(2.dp)
+                            .clip(CircleShape)
+                            .background(accentCol.copy(alpha = 0.92f)),
+                    )
+                }
+            }
+
+            // Miniature scroll-collapsed ColorOS 17 row preview
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .drawBehind {
+                        val pillW = size.width * 0.56f
+                        val pillH = 26.dp.toPx()
+                        val left = (size.width - pillW) / 2f
+                        val top = (size.height - pillH) / 2f
+                        val r = pillH / 2f + 4.dp.toPx()
+                        val cy = top + pillH / 2f
+                        val arcSize = Size(r * 2f, r * 2f)
+                        val stroke = Stroke(1.6.dp.toPx(), cap = StrokeCap.Round)
+                        val arcColor = Color.White.copy(alpha = if (style == MiniPlayerStyle.MINIMAL_OLED) 0.25f else 0.50f)
+                        drawArc(arcColor, 156f, 48f, false, Offset(left + pillH / 2f - r, cy - r), arcSize, style = stroke)
+                        drawArc(arcColor, -24f, 48f, false, Offset(left + pillW - pillH / 2f - r, cy - r), arcSize, style = stroke)
+                    },
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(24.dp)
+                        .clip(CircleShape)
+                        .background(if (style == MiniPlayerStyle.MINIMAL_OLED) Color(0xFF060608) else Color.White.copy(alpha = 0.12f))
+                        .border(0.8.dp, borderCol, CircleShape),
+                )
+                Box(
+                    modifier = Modifier
+                        .width(96.dp)
+                        .height(26.dp)
+                        .clip(pillShape)
+                        .background(pillBg)
+                        .border(0.9.dp, borderCol, pillShape),
+                ) {
+                    if (style == MiniPlayerStyle.PROGRESS_FILL) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .fillMaxWidth(0.62f)
+                                .background(accentCol.copy(alpha = 0.28f)),
+                        )
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 5.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(16.dp)
+                                .clip(CircleShape)
+                                .background(accentCol.copy(alpha = 0.78f)),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .width(34.dp)
+                                .height(4.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.75f)),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(16.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.20f)),
+                        )
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .size(24.dp)
+                        .clip(CircleShape)
+                        .background(if (style == MiniPlayerStyle.MINIMAL_OLED) Color(0xFF060608) else Color.White.copy(alpha = 0.12f))
+                        .border(0.8.dp, borderCol, CircleShape),
+                )
+            }
+        }
     }
 }
 
@@ -119,7 +371,7 @@ internal fun SegmentedChoiceStrip(
     }
 }
 
-/** Home & Sources customization card used in Customise > Home and Edit Home sheet */
+/** Home & Sources customization card inside Customise > Home */
 @Composable
 internal fun HomeSourcesCustomiseCard(
     modifier: Modifier = Modifier,
@@ -186,7 +438,7 @@ internal fun HomeSourcesCustomiseCard(
     }
 }
 
-/** ColorOS 17 Mini Player & Capsule customization card used in Customise > Bottom Bar */
+/** ColorOS 17 Mini Player & Capsule customization card inside Customise > Mini Player */
 @Composable
 internal fun MiniPlayerCustomiseCard(
     modifier: Modifier = Modifier,
@@ -203,7 +455,7 @@ internal fun MiniPlayerCustomiseCard(
 
     LabCard(padding = 18.dp, modifier = modifier) {
         Text(
-            text = if (vi) "Mini Player & Capsule ColorOS 17" else "Mini Player & ColorOS 17 Capsule",
+            text = if (vi) "Chi tiết Mini Player & Capsule" else "Mini Player & Capsule Details",
             fontFamily = InterFontFamily,
             fontWeight = FontWeight.Bold,
             fontSize = 19.sp,

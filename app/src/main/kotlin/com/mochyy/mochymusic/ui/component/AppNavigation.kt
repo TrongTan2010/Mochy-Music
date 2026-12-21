@@ -64,6 +64,8 @@ import com.mochyy.mochymusic.constants.MiniCapsuleGlassLevel
 import com.mochyy.mochymusic.constants.MiniCapsuleSideArcsKey
 import com.mochyy.mochymusic.constants.MiniCapsuleSize
 import com.mochyy.mochymusic.constants.MiniCapsuleSizeKey
+import com.mochyy.mochymusic.constants.MiniPlayerStyle
+import com.mochyy.mochymusic.constants.MiniPlayerStyleKey
 import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
 import com.mochyy.mochymusic.ui.theme.squarable
 import com.mochyy.mochymusic.utils.rememberEnumPreference
@@ -260,6 +262,7 @@ fun AppNavigationBar(
     val liveGlassPill = remember(glassPill, mergesMini, scrollCollapse) {
         { bar: Size -> if (mergesMini && compactFold() > 0.01f) null else glassPill(bar) }
     }
+    val (miniStyle) = rememberEnumPreference(MiniPlayerStyleKey, defaultValue = MiniPlayerStyle.COLOROS_CAPSULE)
     val (capsuleSize) = rememberEnumPreference(MiniCapsuleSizeKey, defaultValue = MiniCapsuleSize.MEDIUM)
     val (showSideArcs) = rememberPreference(MiniCapsuleSideArcsKey, defaultValue = true)
     val (glassLevel) = rememberEnumPreference(MiniCapsuleGlassKey, defaultValue = MiniCapsuleGlassLevel.BALANCED)
@@ -388,6 +391,7 @@ fun AppNavigationBar(
                     fold = compactFold,
                     rowHeight = expandedBarHeight,
                     orbSize = collapsedOrbSize,
+                    miniStyle = miniStyle,
                     capsuleSize = capsuleSize,
                     showSideArcs = showSideArcs,
                     glassLevel = glassLevel,

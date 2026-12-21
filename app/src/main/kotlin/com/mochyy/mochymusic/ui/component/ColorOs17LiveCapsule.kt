@@ -5,6 +5,7 @@ package com.mochyy.mochymusic.ui.component
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
@@ -73,6 +74,7 @@ import com.mochyy.mochymusic.LocalPlayerConnection
 import com.mochyy.mochymusic.R
 import com.mochyy.mochymusic.constants.MiniCapsuleGlassLevel
 import com.mochyy.mochymusic.constants.MiniCapsuleSize
+import com.mochyy.mochymusic.constants.MiniPlayerStyle
 import com.mochyy.mochymusic.models.MediaMetadata
 import com.mochyy.mochymusic.ui.player.PlaybackClock
 import com.mochyy.mochymusic.ui.screens.Screens
@@ -450,6 +452,7 @@ internal fun ColorOs17CollapsedLiveRow(
     fold: () -> Float,
     rowHeight: Dp,
     orbSize: Dp,
+    miniStyle: MiniPlayerStyle = MiniPlayerStyle.COLOROS_CAPSULE,
     capsuleSize: MiniCapsuleSize = MiniCapsuleSize.MEDIUM,
     showSideArcs: Boolean = true,
     glassLevel: MiniCapsuleGlassLevel = MiniCapsuleGlassLevel.BALANCED,
@@ -504,6 +507,7 @@ internal fun ColorOs17CollapsedLiveRow(
                     ColorOs17GlassOrb(
                         screen = activeScreen,
                         size = orbSize,
+                        miniStyle = miniStyle,
                         glassLevel = glassLevel,
                         glassState = glassState,
                         accentWash = accentWash,
@@ -524,6 +528,7 @@ internal fun ColorOs17CollapsedLiveRow(
                     ColorOs17LiveCapsule(
                         media = current,
                         isPlaying = playing,
+                        miniStyle = miniStyle,
                         capsuleSize = capsuleSize,
                         glassLevel = glassLevel,
                         capsuleFinalWidth = capsuleFinalWidth,
@@ -554,6 +559,7 @@ internal fun ColorOs17CollapsedLiveRow(
                     ColorOs17GlassOrb(
                         screen = rightOrbScreen,
                         size = orbSize,
+                        miniStyle = miniStyle,
                         glassLevel = glassLevel,
                         glassState = glassState,
                         accentWash = accentWash,
@@ -634,6 +640,7 @@ internal fun ColorOs17CollapsedLiveRow(
 private fun ColorOs17LiveCapsule(
     media: MediaMetadata,
     isPlaying: Boolean,
+    miniStyle: MiniPlayerStyle,
     capsuleSize: MiniCapsuleSize,
     glassLevel: MiniCapsuleGlassLevel,
     capsuleFinalWidth: IntArray,
@@ -755,28 +762,91 @@ private fun ColorOs17LiveCapsule(
                 currentSheetState?.expandSoft()
             },
     ) {
-        FrostedChromeGlass(
-            state = glassState,
-            pureBlack = pureBlack,
-            accentWash = accentWash,
-            surface = ChromeSurface.MiniPlayer,
-            modifier = Modifier.fillMaxSize(),
-            fallbackBlur = true,
-            obscured = obscured,
-        )
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.White.copy(alpha = glassLevel.overlayAlpha)),
-        )
+        if (miniStyle == MiniPlayerStyle.MINIMAL_OLED) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0xFF060608))
+                    .border(1.dp, Color.White.copy(alpha = 0.20f), capsuleShape),
+            )
+        } else {
+            FrostedChromeGlass(
+                state = glassState,
+                pureBlack = pureBlack,
+                accentWash = accentWash,
+                surface = ChromeSurface.MiniPlayer,
+                modifier = Modifier.fillMaxSize(),
+                fallbackBlur = true,
+                obscured = obscured,
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .drawBehind {
+                        when (miniStyle) {
+                            MiniPlayerStyle.DYNAMIC_AMBIENT -> {
+                                val wash = accentWash?.invoke() ?: Color(0xFF56CCF2)
+                                drawRect(
+                                    brush = Brush.horizontalGradient(
+                                        0f to wash.copy(alpha = 0.42f),
+                                        0.6f to wash.copy(alpha = 0.20f),
+                                        1f to Color.White.copy(alpha = glassLevel.overlayAlpha),
+                                    ),
+                                )
+                                val strokePx = 1.1.dp.toPx()
+                                val cr = size.height / 2f
+                                drawRoundRect(
+                                    color = wash.copy(alpha = 0.52f),
+                                    topLeft = Offset(strokePx / 2f, strokePx / 2f),
+                                    size = Size(size.width - strokePx, size.height - strokePx),
+                                    cornerRadius = CornerRadius(cr, cr),
+                                    style = Stroke(strokePx),
+                                )
+                            }
+                            MiniPlayerStyle.VINYL_SPIN -> {
+                                drawRect(Color(0xFF16120E).copy(alpha = 0.54f))
+                                val strokePx = 1.dp.toPx()
+                                val cr = size.height / 2f
+                                drawRoundRect(
+                                    color = Color(0xFFE6C27A).copy(alpha = 0.40f),
+                                    topLeft = Offset(strokePx / 2f, strokePx / 2f),
+                                    size = Size(size.width - strokePx, size.height - strokePx),
+                                    cornerRadius = CornerRadius(cr, cr),
+                                    style = Stroke(strokePx),
+                                )
+                            }
+                            else -> {
+                                drawRect(Color.White.copy(alpha = glassLevel.overlayAlpha))
+                            }
+                        }
+                    },
+            )
+        }
 
         LiveCapsuleProgressBar(
             trackMediaId = media.id,
             isPlaying = isPlaying,
+            miniStyle = miniStyle,
+            accentColor = accentWash?.invoke(),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxSize(),
         )
+
+        val vinylSpinDeg = if (miniStyle == MiniPlayerStyle.VINYL_SPIN && isPlaying) {
+            val spin = rememberInfiniteTransition(label = "vinylCapsuleSpin")
+            spin.animateFloat(
+                initialValue = 0f,
+                targetValue = 360f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 8500, easing = LinearEasing),
+                    repeatMode = RepeatMode.Restart,
+                ),
+                label = "vinylAngle",
+            ).value
+        } else {
+            0f
+        }
 
         Row(
             modifier = Modifier
@@ -795,17 +865,36 @@ private fun ColorOs17LiveCapsule(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .fillMaxSize()
+                        .graphicsLayer {
+                            if (miniStyle == MiniPlayerStyle.VINYL_SPIN) rotationZ = vinylSpinDeg
+                        }
                         .clip(CircleShape)
                         .background(Color.White.copy(alpha = 0.08f))
-                        .border(0.8.dp, Color.White.copy(alpha = glassLevel.borderAlpha), CircleShape),
+                        .border(
+                            width = if (miniStyle == MiniPlayerStyle.VINYL_SPIN) 1.2.dp else 0.8.dp,
+                            color = if (miniStyle == MiniPlayerStyle.VINYL_SPIN) Color(0xFFE6C27A).copy(alpha = 0.65f)
+                            else Color.White.copy(alpha = glassLevel.borderAlpha),
+                            shape = CircleShape,
+                        ),
                 )
-                ColorOs17CoverWaveBadge(
-                    isPlaying = isPlaying,
-                    size = (capsuleSize.coverDp * 0.37f).dp,
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .offset(x = 2.dp, y = 2.dp),
-                )
+                if (miniStyle == MiniPlayerStyle.VINYL_SPIN) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .size((capsuleSize.coverDp * 0.24f).dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF141210))
+                            .border(0.8.dp, Color(0xFFE6C27A).copy(alpha = 0.75f), CircleShape),
+                    )
+                } else {
+                    ColorOs17CoverWaveBadge(
+                        isPlaying = isPlaying,
+                        size = (capsuleSize.coverDp * 0.37f).dp,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .offset(x = 2.dp, y = 2.dp),
+                    )
+                }
             }
 
             Column(
@@ -849,28 +938,45 @@ private fun ColorOs17LiveCapsule(
                     .pressBounce(playInteraction, pressedScale = 0.88f)
                     .clip(CircleShape)
                     .drawBehind {
-                        drawRect(
-                            brush = Brush.verticalGradient(
-                                colors = listOf(
-                                    Color.White.copy(alpha = if (isPlaying) 0.28f else 0.20f),
-                                    Color.White.copy(alpha = 0.13f),
-                                ),
-                            ),
-                        )
-                        if (isPlaying) {
-                            drawCircle(
-                                brush = Brush.radialGradient(
+                        if (miniStyle == MiniPlayerStyle.MINIMAL_OLED) {
+                            drawRect(Color.White.copy(alpha = if (isPlaying) 0.14f else 0.08f))
+                        } else {
+                            drawRect(
+                                brush = Brush.verticalGradient(
                                     colors = listOf(
-                                        Color(0xFF1DB954).copy(alpha = 0.24f),
-                                        Color.Transparent,
+                                        Color.White.copy(alpha = if (isPlaying) 0.28f else 0.20f),
+                                        Color.White.copy(alpha = 0.13f),
                                     ),
-                                    center = Offset(size.width / 2f, size.height / 2f),
-                                    radius = size.minDimension * 0.72f,
                                 ),
                             )
+                            if (isPlaying) {
+                                val glow = when (miniStyle) {
+                                    MiniPlayerStyle.VINYL_SPIN -> Color(0xFFE6C27A)
+                                    MiniPlayerStyle.DYNAMIC_AMBIENT -> accentWash?.invoke() ?: Color(0xFF56CCF2)
+                                    else -> Color(0xFF1DB954)
+                                }
+                                drawCircle(
+                                    brush = Brush.radialGradient(
+                                        colors = listOf(
+                                            glow.copy(alpha = 0.28f),
+                                            Color.Transparent,
+                                        ),
+                                        center = Offset(size.width / 2f, size.height / 2f),
+                                        radius = size.minDimension * 0.72f,
+                                    ),
+                                )
+                            }
                         }
                     }
-                    .border(0.9.dp, Color.White.copy(alpha = (glassLevel.borderAlpha + 0.06f).coerceAtMost(0.50f)), CircleShape)
+                    .border(
+                        width = 0.9.dp,
+                        color = when (miniStyle) {
+                            MiniPlayerStyle.VINYL_SPIN -> Color(0xFFE6C27A).copy(alpha = 0.45f)
+                            MiniPlayerStyle.MINIMAL_OLED -> Color.White.copy(alpha = 0.22f)
+                            else -> Color.White.copy(alpha = (glassLevel.borderAlpha + 0.06f).coerceAtMost(0.50f))
+                        },
+                        shape = CircleShape,
+                    )
                     .clickable(
                         interactionSource = playInteraction,
                         indication = RemoteFocus,
@@ -894,6 +1000,8 @@ private fun ColorOs17LiveCapsule(
 private fun LiveCapsuleProgressBar(
     trackMediaId: String,
     isPlaying: Boolean,
+    miniStyle: MiniPlayerStyle = MiniPlayerStyle.COLOROS_CAPSULE,
+    accentColor: Color? = null,
     modifier: Modifier = Modifier,
 ) {
     val playerConnection = LocalPlayerConnection.current
@@ -917,7 +1025,26 @@ private fun LiveCapsuleProgressBar(
 
     Spacer(
         modifier = modifier.drawBehind {
-            val strokePx = 1.8.dp.toPx()
+            val frac = fractionState.floatValue.coerceIn(0f, 1f)
+            if (miniStyle == MiniPlayerStyle.PROGRESS_FILL) {
+                if (frac > 0.002f) {
+                    val accent = accentColor ?: Color(0xFF8AB4F8)
+                    val fillW = (size.width * frac).coerceAtLeast(1f)
+                    drawRect(
+                        brush = Brush.horizontalGradient(
+                            0f to accent.copy(alpha = 0.16f),
+                            0.85f to accent.copy(alpha = 0.30f),
+                            1f to Color.White.copy(alpha = 0.30f),
+                            startX = 0f,
+                            endX = fillW,
+                        ),
+                        topLeft = Offset.Zero,
+                        size = Size(fillW, size.height),
+                    )
+                }
+                return@drawBehind
+            }
+            val strokePx = if (miniStyle == MiniPlayerStyle.MINIMAL_OLED) 1.5.dp.toPx() else 1.8.dp.toPx()
             val insetPx = 28.dp.toPx()
             val y = size.height - strokePx
             val trackW = (size.width - insetPx * 2f).coerceAtLeast(0f)
@@ -930,10 +1057,14 @@ private fun LiveCapsuleProgressBar(
                 strokeWidth = strokePx,
                 cap = StrokeCap.Round,
             )
-            val frac = fractionState.floatValue.coerceIn(0f, 1f)
             if (frac > 0.002f) {
+                val fillTint = when (miniStyle) {
+                    MiniPlayerStyle.VINYL_SPIN -> Color(0xFFE6C27A)
+                    MiniPlayerStyle.DYNAMIC_AMBIENT -> accentColor ?: Color.White
+                    else -> Color.White
+                }
                 drawLine(
-                    color = Color.White.copy(alpha = 0.92f),
+                    color = fillTint.copy(alpha = 0.92f),
                     start = start,
                     end = Offset(insetPx + trackW * frac, y),
                     strokeWidth = strokePx,
@@ -948,6 +1079,7 @@ private fun LiveCapsuleProgressBar(
 private fun ColorOs17GlassOrb(
     screen: Screens,
     size: Dp,
+    miniStyle: MiniPlayerStyle = MiniPlayerStyle.COLOROS_CAPSULE,
     glassLevel: MiniCapsuleGlassLevel = MiniCapsuleGlassLevel.BALANCED,
     glassState: GlassState,
     accentWash: (() -> Color)?,
@@ -983,20 +1115,34 @@ private fun ColorOs17GlassOrb(
                 tabTapped(lastTap, viewConfiguration.doubleTapTimeoutMillis, onDoubleTap, haptics, onTap)
             },
     ) {
-        FrostedChromeGlass(
-            state = glassState,
-            pureBlack = pureBlack,
-            accentWash = accentWash,
-            modifier = Modifier.fillMaxSize(),
-            fallbackBlur = true,
-            obscured = obscured,
-        )
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.White.copy(alpha = glassLevel.orbOverlayAlpha))
-                .border(0.85.dp, Color.White.copy(alpha = glassLevel.borderAlpha), CircleShape),
-        )
+        if (miniStyle == MiniPlayerStyle.MINIMAL_OLED) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0xFF060608))
+                    .border(0.9.dp, Color.White.copy(alpha = 0.20f), CircleShape),
+            )
+        } else {
+            FrostedChromeGlass(
+                state = glassState,
+                pureBlack = pureBlack,
+                accentWash = accentWash,
+                modifier = Modifier.fillMaxSize(),
+                fallbackBlur = true,
+                obscured = obscured,
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.White.copy(alpha = glassLevel.orbOverlayAlpha))
+                    .border(
+                        width = 0.85.dp,
+                        color = if (miniStyle == MiniPlayerStyle.VINYL_SPIN) Color(0xFFE6C27A).copy(alpha = 0.36f)
+                        else Color.White.copy(alpha = glassLevel.borderAlpha),
+                        shape = CircleShape,
+                    ),
+            )
+        }
         Icon(
             painter = iconPainter,
             contentDescription = stringResource(screen.titleId),

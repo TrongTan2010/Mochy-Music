@@ -74,6 +74,16 @@ val ShowHomeRewrapBannerKey = booleanPreferencesKey("showHomeRewrapBanner")
 val HomeSourceAccentKey = booleanPreferencesKey("homeSourceAccent")
 
 // ColorOS 17 Mini Player & Capsule customisation
+enum class MiniPlayerStyle {
+    COLOROS_CAPSULE,
+    DYNAMIC_AMBIENT,
+    VINYL_SPIN,
+    PROGRESS_FILL,
+    MINIMAL_OLED,
+}
+
+val MiniPlayerStyleKey = stringPreferencesKey("miniPlayerStyle")
+
 enum class MiniCapsuleSize(
     val orbDp: Float,
     val coverDp: Float,
