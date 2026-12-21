@@ -55,7 +55,7 @@ class SoundCloudModule : SourceModule, ServiceIntegrationModule, ModuleIdentity 
     override val info = ModuleInfo(
         id = Id,
         name = "SoundCloud",
-        version = "1.3.2",
+        version = "1.3.3",
         description = "Stream, search, discover personalized mixes & trending charts, smart radio, and resolve SoundCloud links — optional sign-in for likes, history and playlists",
     )
 
@@ -120,8 +120,10 @@ class SoundCloudModule : SourceModule, ServiceIntegrationModule, ModuleIdentity 
     private fun <T> asyncIo(block: () -> T): CompletableFuture<T?> =
         CompletableFuture.supplyAsync({ runCatching(block).getOrNull() }, ioPool)
 
-    private fun <T> CompletableFuture<T?>.awaitSec(seconds: Long = 7L): T? =
-        runCatching { get(seconds, TimeUnit.SECONDS) }.getOrNull()
+    private fun <T> CompletableFuture<T?>.awaitUntil(deadlineMs: Long): T? {
+        val remaining = (deadlineMs - System.currentTimeMillis()).coerceAtLeast(1L)
+        return runCatching { get(remaining, TimeUnit.MILLISECONDS) }.getOrNull()
+    }
 
     @Volatile private var cachedClientId: String? = null
     @Volatile private var cachedClientIdAtMs: Long = 0L
@@ -476,9 +478,11 @@ class SoundCloudModule : SourceModule, ServiceIntegrationModule, ModuleIdentity 
     }
 
     override suspend fun playlistTracks(playlist: IntegrationPlaylist): List<IntegrationTrack> {
+        val maxTracks = if (playlist.description == HOME_PREVIEW_MARKER) 25 else Int.MAX_VALUE
         if (playlist.isLiked) {
             if (oauthToken == null) return emptyList()
-            val root = apiGet("/me/likes/tracks?limit=50", useOAuth = true, requireOAuth = true)?.first ?: return emptyList()
+            val limit = if (maxTracks < Int.MAX_VALUE) maxTracks else 50
+            val root = apiGet("/me/likes/tracks?limit=$limit", useOAuth = true, requireOAuth = true)?.first ?: return emptyList()
             return root.arr("collection").orEmpty().mapNotNull { elem ->
                 val obj = elem as? JsonObject ?: return@mapNotNull null
                 val trackObj = obj.obj("track") ?: obj
@@ -492,7 +496,7 @@ class SoundCloudModule : SourceModule, ServiceIntegrationModule, ModuleIdentity 
             "/playlists/$cleanId"
         }
         val (root, activeClientId) = apiGet(path, useOAuth = true) ?: return emptyList()
-        return hydratePlaylistTracks(root, activeClientId)
+        return hydratePlaylistTracks(root, activeClientId, maxTracks)
     }
 
     override suspend fun listeningHistory(limit: Int): List<IntegrationHistoryEntry> {
@@ -515,21 +519,24 @@ class SoundCloudModule : SourceModule, ServiceIntegrationModule, ModuleIdentity 
     override suspend fun topStats(timeRange: String, limit: Int): IntegrationTopStats {
         if (oauthToken == null) return IntegrationTopStats(timeRange)
         val maxItems = limit.coerceIn(1, 50)
+        val deadlineMs = System.currentTimeMillis() + 2_500L
+        val histFut = asyncIo {
+            val hist = apiGet("/me/play-history/tracks?limit=30", useOAuth = true, requireOAuth = true)?.first
+            hist?.arr("collection").orEmpty().mapNotNull { elem ->
+                val obj = elem as? JsonObject ?: return@mapNotNull null
+                parseTrack(obj.obj("track") ?: obj)
+            }
+        }
+        val likesFut = asyncIo {
+            val likes = apiGet("/me/likes/tracks?limit=30", useOAuth = true, requireOAuth = true)?.first
+            likes?.arr("collection").orEmpty().mapNotNull { elem ->
+                val obj = elem as? JsonObject ?: return@mapNotNull null
+                parseTrack(obj.obj("track") ?: obj)
+            }
+        }
         val combined = mutableListOf<ScTrack>()
-        runCatching {
-            val hist = apiGet("/me/play-history/tracks?limit=50", useOAuth = true, requireOAuth = true)?.first
-            hist?.arr("collection").orEmpty().forEach { elem ->
-                val obj = elem as? JsonObject ?: return@forEach
-                parseTrack(obj.obj("track") ?: obj)?.let { combined += it }
-            }
-        }
-        runCatching {
-            val likes = apiGet("/me/likes/tracks?limit=50", useOAuth = true, requireOAuth = true)?.first
-            likes?.arr("collection").orEmpty().forEach { elem ->
-                val obj = elem as? JsonObject ?: return@forEach
-                parseTrack(obj.obj("track") ?: obj)?.let { combined += it }
-            }
-        }
+        combined += histFut.awaitUntil(deadlineMs).orEmpty()
+        combined += likesFut.awaitUntil(deadlineMs).orEmpty()
         if (combined.isEmpty()) {
             runCatching {
                 val stream = apiGet("/stream?limit=25", useOAuth = true, requireOAuth = true)?.first
@@ -583,6 +590,8 @@ class SoundCloudModule : SourceModule, ServiceIntegrationModule, ModuleIdentity 
 
         // Prime client_id once before parallel requests so they all reuse the same ID without racing
         getClientId(forceRefresh = false)
+        // Single shared wall-clock deadline (3.2s max total) across all parallel requests so slow endpoints never stall UI
+        val deadlineMs = System.currentTimeMillis() + 3_200L
 
         val hasOAuth = oauthToken != null
         val histFuture = if (hasOAuth) asyncIo {
@@ -655,10 +664,10 @@ class SoundCloudModule : SourceModule, ServiceIntegrationModule, ModuleIdentity 
         }
 
         if (hasOAuth) {
-            val histTracks = histFuture?.awaitSec().orEmpty()
-            val streamTracks = streamFuture?.awaitSec().orEmpty()
-            val likedTracks = likesFuture?.awaitSec().orEmpty()
-            val pls = playlistsFuture?.awaitSec().orEmpty()
+            val histTracks = histFuture?.awaitUntil(deadlineMs).orEmpty()
+            val streamTracks = streamFuture?.awaitUntil(deadlineMs).orEmpty()
+            val likedTracks = likesFuture?.awaitUntil(deadlineMs).orEmpty()
+            val pls = playlistsFuture?.awaitUntil(deadlineMs).orEmpty()
 
             if (histTracks.isNotEmpty()) {
                 addShelf(
@@ -706,8 +715,8 @@ class SoundCloudModule : SourceModule, ServiceIntegrationModule, ModuleIdentity 
             }
         }
 
-        mixedFuture.awaitSec().orEmpty().forEach(::addShelf)
-        chartFutures.forEach { fut -> fut.awaitSec()?.let(::addShelf) }
+        mixedFuture.awaitUntil(deadlineMs).orEmpty().forEach(::addShelf)
+        chartFutures.forEach { fut -> fut.awaitUntil(deadlineMs)?.let(::addShelf) }
         return shelves
     }
 
@@ -846,8 +855,13 @@ class SoundCloudModule : SourceModule, ServiceIntegrationModule, ModuleIdentity 
 
     // ---- HTTP & client_id discovery ------------------------------------------------------------
 
-    private fun hydratePlaylistTracks(root: JsonObject, activeClientId: String): List<IntegrationTrack> {
+    private fun hydratePlaylistTracks(
+        root: JsonObject,
+        activeClientId: String,
+        maxTracks: Int = Int.MAX_VALUE,
+    ): List<IntegrationTrack> {
         val rawTracks = root.arr("tracks")?.mapNotNull { it as? JsonObject }.orEmpty()
+            .let { list -> if (maxTracks < Int.MAX_VALUE) list.take(maxTracks) else list }
         val ready = LinkedHashMap<Long, ScTrack>(rawTracks.size)
         val missingIds = mutableListOf<Long>()
         val orderedIds = mutableListOf<Long>()
@@ -1122,6 +1136,7 @@ class SoundCloudModule : SourceModule, ServiceIntegrationModule, ModuleIdentity 
             "Referer" to "https://soundcloud.com/",
         )
 
+        private const val HOME_PREVIEW_MARKER = "__mochy_home_preview__"
         private val ScriptRegex = Regex("""https://a-v2\.sndcdn\.com/assets/[^"'\s<>]+\.js""")
         private val ClientIdRegex = Regex("""client_id\s*[:=]\s*["']([a-zA-Z0-9]{32})["']""")
         private val ClientIdQueryRegex = Regex("""client_id=([a-zA-Z0-9]{32})""")

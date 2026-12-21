@@ -57,7 +57,7 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
     override val info = ModuleInfo(
         id = Id,
         name = "Spotify",
-        version = "3.5.2",
+        version = "3.5.3",
         description = "Import Spotify playlists, liked songs and albums, browse personalized Spotify home shelves & recommendations, search Spotify, use Spotify canvas, and fetch Spotify synced lyrics",
     )
 
@@ -106,6 +106,8 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
     private val missCache = ConcurrentHashMap<String, Long>()
     private val lyricsCache = ConcurrentHashMap<String, String>()
     private val lyricsMissCache = ConcurrentHashMap<String, Long>()
+    private val tokenLock = Any()
+    private val clientTokenLock = Any()
     private val ioPool = Executors.newFixedThreadPool(6) { r ->
         Thread(r, "sp-home-io").apply { isDaemon = true }
     }
@@ -113,8 +115,10 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
     private fun <T> asyncIo(block: () -> T): CompletableFuture<T?> =
         CompletableFuture.supplyAsync({ runCatching(block).getOrNull() }, ioPool)
 
-    private fun <T> CompletableFuture<T?>.awaitSec(seconds: Long = 7L): T? =
-        runCatching { get(seconds, TimeUnit.SECONDS) }.getOrNull()
+    private fun <T> CompletableFuture<T?>.awaitUntil(deadlineMs: Long): T? {
+        val remaining = (deadlineMs - System.currentTimeMillis()).coerceAtLeast(1L)
+        return runCatching { get(remaining, TimeUnit.MILLISECONDS) }.getOrNull()
+    }
     @Volatile private var cachedAnonToken: String? = null
     @Volatile private var cachedAnonExpiryMs: Long = 0L
 
@@ -582,6 +586,8 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
 
     override suspend fun personalizedShelves(): List<IntegrationShelf> {
         if (ensureToken() == null) return emptyList()
+        // Prime client-token once before spawning parallel IO threads so they never race
+        ensureClientToken()
         val shelves = mutableListOf<IntegrationShelf>()
         val seenTitles = HashSet<String>()
 
@@ -592,7 +598,8 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
             }
         }
 
-        // Run home Pathfinder, recently played, short/medium top tracks, library playlists + liked songs, and saved albums in parallel (~1-2s total)
+        // Single shared wall-clock deadline (3.2s max total) across all 6 parallel requests so slow endpoints never stall UI
+        val deadlineMs = System.currentTimeMillis() + 3_200L
         val homeVars = buildJsonObject {
             put("timeZone", TimeZone.getDefault().id)
             put("sp_t", "")
@@ -632,7 +639,7 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
             val playlists = fetchPlaylistsSync(limit = 25)
             val liked = playlists.firstOrNull { it.isLiked }
             val likedTracks = if (liked != null) {
-                runCatching { fetchPlaylistTracksSync(liked).take(25) }.getOrDefault(emptyList())
+                runCatching { fetchPlaylistTracksSync(liked, maxTracks = 25) }.getOrDefault(emptyList())
             } else {
                 emptyList()
             }
@@ -642,9 +649,9 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
             fetchSavedAlbumsSync(limit = 20)
         }
 
-        homeFuture.awaitSec(7L).orEmpty().forEach(::addShelf)
+        homeFuture.awaitUntil(deadlineMs).orEmpty().forEach(::addShelf)
 
-        val recentTracks = recentFuture.awaitSec(6L).orEmpty()
+        val recentTracks = recentFuture.awaitUntil(deadlineMs).orEmpty()
         if (recentTracks.isNotEmpty()) {
             addShelf(
                 IntegrationShelf(
@@ -657,7 +664,7 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
             )
         }
 
-        val topTracks = topFuture.awaitSec(6L).orEmpty()
+        val topTracks = topFuture.awaitUntil(deadlineMs).orEmpty()
         if (topTracks.isNotEmpty()) {
             addShelf(
                 IntegrationShelf(
@@ -670,7 +677,7 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
             )
         }
 
-        val mediumTopTracks = mediumTopFuture.awaitSec(6L).orEmpty()
+        val mediumTopTracks = mediumTopFuture.awaitUntil(deadlineMs).orEmpty()
         val topTrackIds = topTracks.mapNotNull { it.id }.toSet()
         val distinctMediumTracks = mediumTopTracks.filter { it.id == null || it.id !in topTrackIds }
         if (distinctMediumTracks.size >= 4) {
@@ -686,7 +693,8 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
         }
 
         // 3. Liked songs, user playlists & saved albums
-        val (playlists, likedTracks) = playlistsAndLikedFuture.awaitSec(7L) ?: (emptyList<IntegrationPlaylist>() to emptyList())
+        val (playlists, likedTracks) = playlistsAndLikedFuture.awaitUntil(deadlineMs)
+            ?: (emptyList<IntegrationPlaylist>() to emptyList())
         if (likedTracks.isNotEmpty()) {
             addShelf(
                 IntegrationShelf(
@@ -710,7 +718,7 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
                 ),
             )
         }
-        val albums = albumsFuture.awaitSec(6L).orEmpty()
+        val albums = albumsFuture.awaitUntil(deadlineMs).orEmpty()
         if (albums.isNotEmpty()) {
             addShelf(
                 IntegrationShelf(
@@ -732,24 +740,22 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
             "long_term", "medium_term", "short_term" -> timeRange.lowercase(Locale.ROOT)
             else -> "short_term"
         }
-        val topTracks = mutableListOf<IntegrationTrack>()
-        val topArtists = mutableListOf<IntegrationArtist>()
-
-        runCatching {
+        val deadlineMs = System.currentTimeMillis() + 2_500L
+        val tracksFut = asyncIo {
             val root = webApiGetJson("$ApiBase/me/top/tracks?limit=$maxItems&time_range=$range")
-            (root?.get("items") as? JsonArray).orEmpty().forEach { elem ->
-                (elem as? JsonObject)?.let(::parseWebApiTrack)?.let { topTracks += it }
+            (root?.get("items") as? JsonArray).orEmpty().mapNotNull { elem ->
+                (elem as? JsonObject)?.let(::parseWebApiTrack)
             }
         }
-        runCatching {
+        val artistsFut = asyncIo {
             val root = webApiGetJson("$ApiBase/me/top/artists?limit=${maxItems.coerceAtMost(15)}&time_range=$range")
-            (root?.get("items") as? JsonArray).orEmpty().forEach { elem ->
-                val a = elem as? JsonObject ?: return@forEach
-                val id = a.str("id") ?: return@forEach
-                val name = a.str("name") ?: return@forEach
+            (root?.get("items") as? JsonArray).orEmpty().mapNotNull { elem ->
+                val a = elem as? JsonObject ?: return@mapNotNull null
+                val id = a.str("id") ?: return@mapNotNull null
+                val name = a.str("name") ?: return@mapNotNull null
                 val genres = (a["genres"] as? JsonArray).orEmpty()
                     .mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank) }
-                topArtists += IntegrationArtist(
+                IntegrationArtist(
                     id = id,
                     name = name,
                     genres = genres,
@@ -759,6 +765,8 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
                 )
             }
         }
+        val topTracks = tracksFut.awaitUntil(deadlineMs).orEmpty().toMutableList()
+        val topArtists = artistsFut.awaitUntil(deadlineMs).orEmpty().toMutableList()
 
         // Fallback when web-player token cannot access /me/top/*: derive rotation from recently played + Liked Songs
         if (topTracks.isEmpty()) {
@@ -771,9 +779,9 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
             }
         }
         if (topTracks.isEmpty()) {
-            val liked = runCatching { playlists(limit = 10).firstOrNull { it.isLiked } }.getOrNull()
+            val liked = runCatching { fetchPlaylistsSync(limit = 10).firstOrNull { it.isLiked } }.getOrNull()
             if (liked != null) {
-                topTracks += runCatching { playlistTracks(liked).take(maxItems) }.getOrDefault(emptyList())
+                topTracks += runCatching { fetchPlaylistTracksSync(liked, maxTracks = maxItems) }.getOrDefault(emptyList())
             }
         }
 
@@ -1009,28 +1017,36 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
     }
 
     override suspend fun playlistTracks(playlist: IntegrationPlaylist): List<IntegrationTrack> =
-        fetchPlaylistTracksSync(playlist)
+        fetchPlaylistTracksSync(
+            playlist = playlist,
+            maxTracks = if (playlist.description == HOME_PREVIEW_MARKER) 25 else Int.MAX_VALUE,
+        )
 
-    private fun fetchPlaylistTracksSync(playlist: IntegrationPlaylist): List<IntegrationTrack> {
+    private fun fetchPlaylistTracksSync(
+        playlist: IntegrationPlaylist,
+        maxTracks: Int = Int.MAX_VALUE,
+    ): List<IntegrationTrack> {
         ensureToken()
 
         // 1. Pathfinder when captured
         val pfCandidates = if (playlist.isLiked) likedQueries() else playlistQueries()
         for (query in pfCandidates) {
-            val tracks = readTracksViaPathfinder(query, playlist)
+            val tracks = readTracksViaPathfinder(query, playlist, maxTracks)
             if (tracks != null && (tracks.isNotEmpty() || (playlist.trackCount ?: 0) == 0)) {
-                return tracks
+                return if (maxTracks < Int.MAX_VALUE) tracks.take(maxTracks) else tracks
             }
         }
 
         // 2. Spotify Web API (trying /tracks and /items, plus market fallbacks)
-        val webTracks = readPlaylistTracksViaWebApi(playlist)
-        if (webTracks.isNotEmpty()) return webTracks
+        val webTracks = readPlaylistTracksViaWebApi(playlist, maxTracks)
+        if (webTracks.isNotEmpty()) return if (maxTracks < Int.MAX_VALUE) webTracks.take(maxTracks) else webTracks
 
         // 3. Public embed fallback for non-liked playlists
         if (!playlist.isLiked) {
             val embed = resolveViaEmbed("playlist", playlist.id)
-            if (embed != null && embed.tracks.isNotEmpty()) return embed.tracks
+            if (embed != null && embed.tracks.isNotEmpty()) {
+                return if (maxTracks < Int.MAX_VALUE) embed.tracks.take(maxTracks) else embed.tracks
+            }
         }
         return emptyList()
     }
@@ -1367,33 +1383,42 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
 
     // ---- Web API & Pathfinder helpers ----------------------------------------------------------
 
-    private fun readPlaylistTracksViaWebApi(playlist: IntegrationPlaylist): List<IntegrationTrack> {
-        val markets = candidateMarkets()
+    private fun readPlaylistTracksViaWebApi(
+        playlist: IntegrationPlaylist,
+        maxTracks: Int = Int.MAX_VALUE,
+    ): List<IntegrationTrack> {
+        val markets = if (maxTracks < Int.MAX_VALUE) candidateMarkets().take(2) else candidateMarkets()
+        val pageLimit = if (maxTracks < Int.MAX_VALUE) {
+            maxTracks.coerceIn(1, if (playlist.isLiked) 50 else 100)
+        } else {
+            if (playlist.isLiked) 50 else 100
+        }
         for (market in markets) {
             val tracks = mutableListOf<IntegrationTrack>()
             var next: String? = if (playlist.isLiked) {
-                "$ApiBase/me/tracks?limit=50&market=$market"
+                "$ApiBase/me/tracks?limit=$pageLimit&market=$market"
             } else {
-                "$ApiBase/playlists/${playlist.id}/tracks?limit=100&market=$market"
+                "$ApiBase/playlists/${playlist.id}/tracks?limit=$pageLimit&market=$market"
             }
             var triedItems = playlist.isLiked
             var pages = 0
-            while (next != null && pages++ < MaxPages) {
+            while (next != null && pages++ < MaxPages && tracks.size < maxTracks) {
                 val res = webApiGet(next, retryRefresh = true) ?: break
                 if ((res.code == 403 || res.code == 404) && !triedItems) {
                     triedItems = true
-                    next = "$ApiBase/playlists/${playlist.id}/items?limit=100&market=$market"
+                    next = "$ApiBase/playlists/${playlist.id}/items?limit=$pageLimit&market=$market"
                     continue
                 }
                 if (!res.ok) break
                 triedItems = true
                 val page = parseObj(res.text) ?: break
                 (page["items"] as? JsonArray).orEmpty().forEach { elem ->
+                    if (tracks.size >= maxTracks) return@forEach
                     val entry = elem as? JsonObject ?: return@forEach
                     val tObj = entry.obj("track") ?: entry.obj("item") ?: return@forEach
                     parseWebApiTrack(tObj, addedAtMs = parseIsoMs(entry.str("added_at")))?.let { tracks += it }
                 }
-                next = page.str("next")?.takeIf { it.startsWith(ApiBase) }
+                next = if (tracks.size >= maxTracks) null else page.str("next")?.takeIf { it.startsWith(ApiBase) }
             }
             if (tracks.isNotEmpty()) return tracks
         }
@@ -1449,15 +1474,20 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
         return listOf(liked) + playlists.values
     }
 
-    private fun readTracksViaPathfinder(query: SavedQuery, playlist: IntegrationPlaylist): List<IntegrationTrack>? {
+    private fun readTracksViaPathfinder(
+        query: SavedQuery,
+        playlist: IntegrationPlaylist,
+        maxTracks: Int = Int.MAX_VALUE,
+    ): List<IntegrationTrack>? {
         val uri = if (playlist.isLiked) null else "spotify:playlist:${playlist.id}"
         val tracks = mutableListOf<IntegrationTrack>()
         var offset = 0
         var pages = 0
-        while (pages++ < MaxPages) {
+        val pageLimit = if (maxTracks < Int.MAX_VALUE) maxTracks.coerceIn(1, 100) else 100
+        while (pages++ < MaxPages && tracks.size < maxTracks) {
             val vars = buildJsonObject {
                 put("offset", offset)
-                put("limit", 100)
+                put("limit", pageLimit)
                 if (uri != null) put("uri", uri)
                 if (query.name == "fetchPlaylist" || query.name == "fetchPlaylistWithGatedEntityRelations") {
                     put("enableWatchFeedEntrypoint", false)
@@ -1478,6 +1508,7 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
             }
             if (found.isEmpty()) break
             tracks += found
+            if (tracks.size >= maxTracks) break
             val pageCount = items?.size ?: found.size
             val total = trackPageTotal(page, playlist.isLiked)
             offset += pageCount
@@ -1564,8 +1595,15 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
         if (tok != null && (exp == 0L || System.currentTimeMillis() < exp - 30_000L)) {
             return tok
         }
-        if (refreshAccessTokenFromCookie()) return accessToken
-        return tok?.takeIf { exp == 0L || System.currentTimeMillis() < exp }
+        synchronized(tokenLock) {
+            val reTok = accessToken
+            val reExp = accessTokenExpiresAtMs
+            if (reTok != null && (reExp == 0L || System.currentTimeMillis() < reExp - 30_000L)) {
+                return reTok
+            }
+            if (refreshAccessTokenFromCookie()) return accessToken
+            return reTok?.takeIf { reExp == 0L || System.currentTimeMillis() < reExp }
+        }
     }
 
     private fun refreshAccessTokenFromCookie(): Boolean {
@@ -1653,38 +1691,41 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
 
     private fun ensureClientToken(): String? {
         clientToken?.takeIf { it.isNotBlank() }?.let { return it }
-        val cid = clientId ?: return null
-        val ver = clientVersion ?: fetchClientVersion() ?: return null
-        val body = buildJsonObject {
-            putJsonObject("client_data") {
-                put("client_version", ver)
-                put("client_id", cid)
-                putJsonObject("js_sdk_data") {
-                    put("device_brand", "unknown")
-                    put("device_model", "unknown")
-                    put("os", "windows")
-                    put("os_version", "NT 10.0")
-                    put("device_id", UUID.randomUUID().toString())
-                    put("device_type", "computer")
+        synchronized(clientTokenLock) {
+            clientToken?.takeIf { it.isNotBlank() }?.let { return it }
+            val cid = clientId ?: return null
+            val ver = clientVersion ?: fetchClientVersion() ?: return null
+            val body = buildJsonObject {
+                putJsonObject("client_data") {
+                    put("client_version", ver)
+                    put("client_id", cid)
+                    putJsonObject("js_sdk_data") {
+                        put("device_brand", "unknown")
+                        put("device_model", "unknown")
+                        put("os", "windows")
+                        put("os_version", "NT 10.0")
+                        put("device_id", UUID.randomUUID().toString())
+                        put("device_type", "computer")
+                    }
                 }
-            }
-        }.toString().toByteArray()
-        val resp = runCatching {
-            host.http(
-                HttpRequest(
-                    "https://clienttoken.spotify.com/v1/clienttoken",
-                    method = "POST",
-                    headers = mapOf("Accept" to "application/json", "User-Agent" to DesktopUserAgent),
-                    body = body,
-                    contentType = "application/json",
-                ),
-            )
-        }.getOrNull() ?: return null
-        if (!resp.ok) return null
-        val granted = parseObj(resp.text)?.path("granted_token")?.let { it as? JsonObject }?.str("token")
-            ?.takeIf { it.isNotBlank() } ?: return null
-        clientToken = granted
-        return granted
+            }.toString().toByteArray()
+            val resp = runCatching {
+                host.http(
+                    HttpRequest(
+                        "https://clienttoken.spotify.com/v1/clienttoken",
+                        method = "POST",
+                        headers = mapOf("Accept" to "application/json", "User-Agent" to DesktopUserAgent),
+                        body = body,
+                        contentType = "application/json",
+                    ),
+                )
+            }.getOrNull() ?: return null
+            if (!resp.ok) return null
+            val granted = parseObj(resp.text)?.path("granted_token")?.let { it as? JsonObject }?.str("token")
+                ?.takeIf { it.isNotBlank() } ?: return null
+            clientToken = granted
+            return granted
+        }
     }
 
     private fun fetchClientVersion(): String? {
@@ -2272,6 +2313,7 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
         }
 
         private const val ApiBase = "https://api.spotify.com/v1"
+        private const val HOME_PREVIEW_MARKER = "__mochy_home_preview__"
         private const val MaxPages = 200
         private const val MissTtlMs = 20L * 60 * 1000
         private const val DEFAULT_APP_VERSION = "896000000"

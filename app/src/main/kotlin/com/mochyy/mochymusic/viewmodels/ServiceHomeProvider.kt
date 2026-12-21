@@ -31,7 +31,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.ConcurrentHashMap
@@ -55,6 +57,7 @@ data class ServiceHomeFeed(
 object ServiceHomeProvider {
 
     private const val MAX_TRACKS_PER_ROW = 25
+    private const val HOME_PREVIEW_MARKER = "__mochy_home_preview__"
 
     /** the signed-in service that fills home ahead of the catalog, from the app graph's home stack */
     fun activeHomeModule(): ServiceIntegrationModule? = AppRoutes.homeServiceId()?.let(ServiceIntegrationBackend::module)
@@ -135,11 +138,41 @@ object ServiceHomeProvider {
         val gate = Semaphore(4)
         val matchedCache = ConcurrentHashMap<String, SongItem>()
 
-        suspend fun resolveTracks(tracks: List<IntegrationTrack>, limit: Int = MAX_TRACKS_PER_ROW): List<SongItem> =
-            coroutineScope {
-                tracks
-                    .distinctBy { it.id ?: "${it.title.lowercase()}|${it.artist.lowercase()}" }
-                    .take(limit)
+        fun toDirectSongItem(track: IntegrationTrack): SongItem {
+            val syntheticId = "svc:$serviceId:${track.id ?: "${track.title}_${track.artist}".hashCode()}"
+            val artistRefs = track.artist
+                .split(",", "&", "feat.", "ft.")
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .ifEmpty { listOf(track.artist.ifBlank { "Unknown" }) }
+                .map { CatalogArtistRef(name = it, id = null) }
+            return SongItem(
+                id = syntheticId,
+                title = track.title,
+                artists = artistRefs,
+                album = track.album?.takeIf { it.isNotBlank() }?.let { CatalogAlbumRef(name = it, id = "svc:$serviceId:alb:${it.hashCode()}") },
+                duration = track.durationMs?.takeIf { it > 0 }?.let { (it / 1000L).toInt() },
+                thumbnail = track.artworkUrl.orEmpty(),
+                explicit = false,
+                externalShareUrl = track.shareUrl,
+            )
+        }
+
+        suspend fun resolveTracks(tracks: List<IntegrationTrack>, limit: Int = MAX_TRACKS_PER_ROW): List<SongItem> {
+            val deduped = tracks
+                .distinctBy { it.id ?: "${it.title.lowercase()}|${it.artist.lowercase()}" }
+                .take(limit)
+            if (matcher == null) {
+                return deduped
+                    .map { track ->
+                        val key = track.id ?: "${track.title.lowercase()}|${track.artist.lowercase()}"
+                        matchedCache.getOrPut(key) { toDirectSongItem(track) }
+                    }
+                    .distinctBy { it.id }
+                    .let { list -> if (hideExplicit) list.filterExplicit(true) else list }
+            }
+            return coroutineScope {
+                deduped
                     .map { track ->
                         async {
                             val key = track.id ?: "${track.title.lowercase()}|${track.artist.lowercase()}"
@@ -152,374 +185,393 @@ object ServiceHomeProvider {
                     .distinctBy { it.id }
                     .let { list -> if (hideExplicit) list.filterExplicit(true) else list }
             }
+        }
 
         try {
             val localRecentSongs = runCatching { database.recentEvents(20).first().map { it.song } }.getOrDefault(emptyList())
             val localLikedSongs = runCatching { database.likedSongsByCreateDateAsc().first().takeLast(15).reversed() }.getOrDefault(emptyList())
             val localSeedSongs = (localRecentSongs + localLikedSongs).distinctBy { it.id }
 
-            val (shelves, shortStats, longStats, recentHistory, userPlaylists) = coroutineScope {
+            return coroutineScope {
+                // Kick off shelves, stats, and history concurrently, but NEVER block Stage 1 UI on stats/history!
                 val shelvesDef = async {
-                    withTimeoutOrNull(9_000L) {
+                    withTimeoutOrNull(4_500L) {
                         runCatching { mod.personalizedShelves() }.getOrDefault(emptyList())
                     }.orEmpty()
                 }
                 val shortDef = async {
                     if (IntegrationCapability.TopStats in caps) {
-                        withTimeoutOrNull(7_000L) {
+                        withTimeoutOrNull(3_500L) {
                             runCatching { mod.topStats("short_term", 20) }.getOrNull()
                         }
                     } else null
                 }
                 val longDef = async {
                     if (!fastHome && IntegrationCapability.TopStats in caps) {
-                        withTimeoutOrNull(7_000L) {
+                        withTimeoutOrNull(5_000L) {
                             runCatching { mod.topStats("long_term", 20) }.getOrNull()
                         }
                     } else null
                 }
                 val historyDef = async {
                     if (IntegrationCapability.History in caps) {
-                        withTimeoutOrNull(6_000L) {
+                        withTimeoutOrNull(3_000L) {
                             runCatching { mod.listeningHistory(limit = 25) }.getOrDefault(emptyList())
                         }.orEmpty()
                     } else emptyList()
                 }
                 val playlistsDef = async {
                     if (!fastHome) {
-                        withTimeoutOrNull(7_000L) {
+                        withTimeoutOrNull(5_000L) {
                             runCatching { mod.playlists(limit = 25) }.getOrDefault(emptyList())
                         }.orEmpty()
                     } else emptyList()
                 }
-                Tuple5(
-                    shelvesDef.await(),
-                    shortDef.await(),
-                    longDef.await(),
-                    historyDef.await(),
-                    playlistsDef.await(),
-                )
-            }
 
-            val categories = mutableListOf<HomeCategory>()
-            val homeSections = mutableListOf<HomePage.Section>()
+                val categories = mutableListOf<HomeCategory>()
+                val homeSections = mutableListOf<HomePage.Section>()
+                val emitMutex = Mutex()
+                var emittedCount = 0
 
-            // 1. Add track shelves immediately, and expand playlist/album shelves in parallel with strict timeouts
-            val playlistsToExpand = mutableListOf<com.mochyy.mochymusic.module.IntegrationPlaylist>()
-            val seenPlaylistIds = HashSet<String>()
-            val albumShelvesToExpand = mutableListOf<com.mochyy.mochymusic.module.IntegrationShelf>()
-            for (shelf in shelves) {
-                if (shelf.tracks.isNotEmpty()) {
-                    val items = resolveTracks(shelf.tracks)
-                    if (items.isNotEmpty()) {
-                        homeSections += HomePage.Section(
-                            title = shelf.title,
-                            label = serviceName,
-                            thumbnail = shelf.tracks.firstOrNull()?.artworkUrl,
-                            items = items,
+                suspend fun emitSnapshot(
+                    daily: List<DailyDiscoverItem> = emptyList(),
+                    hits: List<SongItem> = emptyList(),
+                    artists: List<ArtistGroup> = emptyList(),
+                ) {
+                    val cb = onPartial ?: return
+                    val snapshot = emitMutex.withLock {
+                        if (homeSections.isEmpty() && categories.isEmpty() && daily.isEmpty()) return@withLock null
+                        emittedCount++
+                        ServiceHomeFeed(
+                            serviceId = serviceId,
+                            serviceName = serviceName,
+                            dailyDiscover = daily,
+                            categories = categories.toList(),
+                            homePage = HomePage(chips = null, sections = homeSections.toList(), continuation = null),
+                            allTimeHits = hits,
+                            artistGroups = artists,
+                        )
+                    }
+                    if (snapshot != null) cb(snapshot)
+                }
+
+                // Stage 1 (~0.6-1.5s): Await ONLY shelves first and push every ready track shelf immediately!
+                val shelves = shelvesDef.await()
+                val playlistsToExpand = mutableListOf<com.mochyy.mochymusic.module.IntegrationPlaylist>()
+                val seenPlaylistIds = HashSet<String>()
+                val albumShelvesToExpand = mutableListOf<com.mochyy.mochymusic.module.IntegrationShelf>()
+                for (shelf in shelves) {
+                    if (shelf.tracks.isNotEmpty()) {
+                        val items = resolveTracks(shelf.tracks)
+                        if (items.isNotEmpty()) {
+                            homeSections += HomePage.Section(
+                                title = shelf.title,
+                                label = serviceName,
+                                thumbnail = shelf.tracks.firstOrNull()?.artworkUrl,
+                                items = items,
+                            )
+                        }
+                    }
+                    if (shelf.playlists.isNotEmpty() && playlistsToExpand.size < 10) {
+                        val remaining = 10 - playlistsToExpand.size
+                        playlistsToExpand += shelf.playlists
+                            .filter { seenPlaylistIds.add(it.id) }
+                            .take(minOf(3, remaining))
+                    }
+                    if (shelf.albums.isNotEmpty() && albumShelvesToExpand.size < 3) {
+                        albumShelvesToExpand += shelf
+                    }
+                }
+                if (playlistsToExpand.size < 10) {
+                    for (shelf in shelves) {
+                        if (playlistsToExpand.size >= 10) break
+                        val remaining = 10 - playlistsToExpand.size
+                        playlistsToExpand += shelf.playlists
+                            .filter { seenPlaylistIds.add(it.id) }
+                            .take(remaining)
+                    }
+                }
+
+                if (homeSections.isNotEmpty()) {
+                    emitSnapshot()
+                }
+
+                // Stage 2: Expand playlists & album shelves in parallel and STREAM rows to UI as each finishes!
+                // Using HOME_PREVIEW_MARKER tells Spotify/SoundCloud to fetch just 1 page (25 tracks) instead of 200 pages.
+                val expandGate = Semaphore(6)
+                var streamedExpansions = 0
+                coroutineScope {
+                    val plDefs = playlistsToExpand.map { pl ->
+                        async {
+                            val previewPl = pl.copy(description = HOME_PREVIEW_MARKER)
+                            val plTracks = expandGate.withPermit {
+                                withTimeoutOrNull(3_500L) {
+                                    runCatching { mod.playlistTracks(previewPl) }.getOrDefault(emptyList())
+                                }.orEmpty()
+                            }
+                            val items = resolveTracks(plTracks)
+                            if (items.isNotEmpty()) {
+                                val cat = HomeCategory(
+                                    id = "svc_${serviceId}_pl_${pl.id}",
+                                    kind = HomeCategory.Kind.ServiceShelf,
+                                    title = pl.name,
+                                    items = items,
+                                    thumbnailUrl = pl.artworkUrl ?: items.firstOrNull()?.thumbnail,
+                                    label = serviceName,
+                                )
+                                val shouldEmit = emitMutex.withLock {
+                                    categories += cat
+                                    streamedExpansions++
+                                    emittedCount == 0 || streamedExpansions == 2 || streamedExpansions % 3 == 0
+                                }
+                                if (shouldEmit) emitSnapshot()
+                            }
+                        }
+                    }
+                    val albDefs = albumShelvesToExpand.map { shelf ->
+                        async {
+                            val featuredAlbumTracks = expandGate.withPermit {
+                                withTimeoutOrNull(3_500L) {
+                                    expandAlbumsSample(mod, shelf.albums.take(4))
+                                }.orEmpty()
+                            }
+                            val items = resolveTracks(featuredAlbumTracks)
+                            if (items.isNotEmpty()) {
+                                val cat = HomeCategory(
+                                    id = "svc_${serviceId}_alb_${shelf.id}",
+                                    kind = HomeCategory.Kind.NewFromArtists,
+                                    title = shelf.title,
+                                    items = items,
+                                    thumbnailUrl = shelf.albums.firstOrNull()?.artworkUrl,
+                                    label = serviceName,
+                                )
+                                val shouldEmit = emitMutex.withLock {
+                                    categories += cat
+                                    streamedExpansions++
+                                    emittedCount == 0 || streamedExpansions % 3 == 0
+                                }
+                                if (shouldEmit) emitSnapshot()
+                            }
+                        }
+                    }
+                    plDefs.awaitAll()
+                    albDefs.awaitAll()
+                }
+
+                // Collect background stats/history (already finished or nearly done while Stage 1+2 ran)
+                val shortStats = shortDef.await()
+                val longStats = longDef.await()
+                val recentHistory = historyDef.await()
+                val userPlaylists = playlistsDef.await()
+
+                val shortRotationItems = if (shortStats != null && shortStats.topTracks.isNotEmpty()) {
+                    resolveTracks(shortStats.topTracks)
+                } else {
+                    emptyList()
+                }
+                if (shortRotationItems.isNotEmpty()) {
+                    emitMutex.withLock {
+                        homeSections.add(
+                            0,
+                            HomePage.Section(
+                                title = "Your $serviceName Rotation",
+                                label = serviceName,
+                                thumbnail = shortRotationItems.firstOrNull()?.thumbnail,
+                                items = shortRotationItems,
+                            ),
                         )
                     }
                 }
-                if (shelf.playlists.isNotEmpty() && playlistsToExpand.size < 10) {
-                    val remaining = 10 - playlistsToExpand.size
-                    playlistsToExpand += shelf.playlists
-                        .filter { seenPlaylistIds.add(it.id) }
-                        .take(minOf(3, remaining))
-                }
-                if (shelf.albums.isNotEmpty() && albumShelvesToExpand.size < 3) {
-                    albumShelvesToExpand += shelf
-                }
-            }
-            if (playlistsToExpand.size < 10) {
-                for (shelf in shelves) {
-                    if (playlistsToExpand.size >= 10) break
-                    val remaining = 10 - playlistsToExpand.size
-                    playlistsToExpand += shelf.playlists
-                        .filter { seenPlaylistIds.add(it.id) }
-                        .take(remaining)
-                }
-            }
+                emitSnapshot(hits = shortRotationItems)
 
-            val shortRotationItems = if (shortStats != null && shortStats.topTracks.isNotEmpty()) {
-                resolveTracks(shortStats.topTracks)
-            } else {
-                emptyList()
-            }
-            if (shortRotationItems.isNotEmpty()) {
-                homeSections.add(
-                    0,
-                    HomePage.Section(
-                        title = "Your $serviceName Rotation",
-                        label = serviceName,
-                        thumbnail = shortRotationItems.firstOrNull()?.thumbnail,
-                        items = shortRotationItems,
-                    ),
-                )
-            }
-
-            // Emit fast partial feed right away so the user never stares at a skeleton loader!
-            if (onPartial != null && homeSections.isNotEmpty()) {
-                onPartial(
-                    ServiceHomeFeed(
-                        serviceId = serviceId,
-                        serviceName = serviceName,
-                        dailyDiscover = emptyList(),
-                        categories = categories.toList(),
-                        homePage = HomePage(chips = null, sections = homeSections.toList(), continuation = null),
-                        allTimeHits = shortRotationItems,
-                        artistGroups = emptyList(),
-                    ),
-                )
-            }
-
-            // Expand playlists & album shelves in parallel with bounded concurrency (never sequentially!)
-            val expandGate = Semaphore(4)
-            coroutineScope {
-                val plDefs = playlistsToExpand.map { pl ->
-                    async {
-                        val plTracks = expandGate.withPermit {
-                            withTimeoutOrNull(5_000L) {
-                                runCatching { mod.playlistTracks(pl) }.getOrDefault(emptyList())
-                            }.orEmpty()
-                        }
-                        val items = resolveTracks(plTracks)
-                        if (items.isNotEmpty()) {
-                            HomeCategory(
-                                id = "svc_${serviceId}_pl_${pl.id}",
-                                kind = HomeCategory.Kind.ServiceShelf,
-                                title = pl.name,
-                                items = items,
-                                thumbnailUrl = pl.artworkUrl ?: items.firstOrNull()?.thumbnail,
-                                label = serviceName,
-                            )
-                        } else null
+                // Stage 3: Service Algorithm rows ("Because you like" / "More like"), streamed in parallel
+                val personalShelfTracks = shelves
+                    .filterNot { it.subtitle.equals("SoundCloud Charts", ignoreCase = true) }
+                    .flatMap { it.tracks }
+                val localFallbackArtists = localSeedSongs
+                    .mapNotNull { s -> s.artists.firstOrNull()?.name?.trim()?.takeIf { it.isNotBlank() && !it.equals("Unknown", ignoreCase = true) } }
+                    .groupingBy { it.lowercase() }
+                    .eachCount()
+                    .entries
+                    .sortedByDescending { it.value }
+                    .mapNotNull { (lower, _) ->
+                        val sample = localSeedSongs.firstOrNull { it.artists.firstOrNull()?.name?.trim()?.lowercase() == lower }
+                        val displayName = sample?.artists?.firstOrNull()?.name?.trim() ?: return@mapNotNull null
+                        IntegrationArtist(
+                            id = "name:$displayName",
+                            name = displayName,
+                            artworkUrl = sample.thumbnailUrl,
+                        )
                     }
-                }
-                val albDefs = albumShelvesToExpand.map { shelf ->
-                    async {
-                        val featuredAlbumTracks = expandGate.withPermit {
-                            withTimeoutOrNull(5_000L) {
-                                expandAlbumsSample(mod, shelf.albums.take(4))
-                            }.orEmpty()
-                        }
-                        val items = resolveTracks(featuredAlbumTracks)
-                        if (items.isNotEmpty()) {
-                            HomeCategory(
-                                id = "svc_${serviceId}_alb_${shelf.id}",
-                                kind = HomeCategory.Kind.NewFromArtists,
-                                title = shelf.title,
-                                items = items,
-                                thumbnailUrl = shelf.albums.firstOrNull()?.artworkUrl,
-                                label = serviceName,
-                            )
-                        } else null
-                    }
-                }
-                plDefs.awaitAll().filterNotNull().forEach { categories += it }
-                albDefs.awaitAll().filterNotNull().forEach { categories += it }
-            }
-
-            if (onPartial != null && (homeSections.isNotEmpty() || categories.isNotEmpty())) {
-                onPartial(
-                    ServiceHomeFeed(
-                        serviceId = serviceId,
-                        serviceName = serviceName,
-                        dailyDiscover = emptyList(),
-                        categories = categories.toList(),
-                        homePage = HomePage(chips = null, sections = homeSections.toList(), continuation = null),
-                        allTimeHits = shortRotationItems,
-                        artistGroups = emptyList(),
-                    ),
-                )
-            }
-
-            // 2. Service Algorithm rows: More Like <Top Artist> + Because You Like <Top Track>
-            // Prefer the service's own top stats / history / personalized shelves, falling back to the user's
-            // local listening history so SoundCloud & Spotify are ALWAYS personalized to the user's taste.
-            val personalShelfTracks = shelves
-                .filterNot { it.subtitle.equals("SoundCloud Charts", ignoreCase = true) }
-                .flatMap { it.tracks }
-            val localFallbackArtists = localSeedSongs
-                .mapNotNull { s -> s.artists.firstOrNull()?.name?.trim()?.takeIf { it.isNotBlank() && !it.equals("Unknown", ignoreCase = true) } }
-                .groupingBy { it.lowercase() }
-                .eachCount()
-                .entries
-                .sortedByDescending { it.value }
-                .mapNotNull { (lower, _) ->
-                    val sample = localSeedSongs.firstOrNull { it.artists.firstOrNull()?.name?.trim()?.lowercase() == lower }
-                    val displayName = sample?.artists?.firstOrNull()?.name?.trim() ?: return@mapNotNull null
-                    IntegrationArtist(
-                        id = "name:$displayName",
-                        name = displayName,
-                        artworkUrl = sample.thumbnailUrl,
+                    .take(5)
+                val localFallbackTracks = localSeedSongs.take(6).mapNotNull { s ->
+                    val title = s.song.title.trim().takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                    val leadArtist = s.artists.firstOrNull()?.name?.trim().orEmpty()
+                    val directServiceId = if (s.id.startsWith("svc:$serviceId:")) s.id.substringAfter("svc:$serviceId:") else null
+                    IntegrationTrack(
+                        id = directServiceId ?: "query:$title $leadArtist".trim(),
+                        title = title,
+                        artist = leadArtist,
+                        artworkUrl = s.thumbnailUrl,
                     )
                 }
-                .take(5)
-            val localFallbackTracks = localSeedSongs.take(6).mapNotNull { s ->
-                val title = s.song.title.trim().takeIf { it.isNotBlank() } ?: return@mapNotNull null
-                val leadArtist = s.artists.firstOrNull()?.name?.trim().orEmpty()
-                val directServiceId = if (s.id.startsWith("svc:$serviceId:")) s.id.substringAfter("svc:$serviceId:") else null
-                IntegrationTrack(
-                    id = directServiceId ?: "query:$title $leadArtist".trim(),
-                    title = title,
-                    artist = leadArtist,
-                    artworkUrl = s.thumbnailUrl,
+
+                val seedTopArtists = shortStats?.topArtists.orEmpty()
+                    .ifEmpty { longStats?.topArtists.orEmpty() }
+                    .ifEmpty { localFallbackArtists }
+                val seedTopTracks = shortStats?.topTracks.orEmpty()
+                    .ifEmpty { recentHistory.map { it.track } }
+                    .ifEmpty { personalShelfTracks }
+                    .ifEmpty { localFallbackTracks }
+
+                val personalizationCategories = mutableListOf<HomeCategory>()
+                val recGate = Semaphore(6)
+                coroutineScope {
+                    val artistRowDefs = seedTopArtists.take(4).map { artist ->
+                        async {
+                            val recs = recGate.withPermit {
+                                withTimeoutOrNull(3_000L) {
+                                    runCatching {
+                                        mod.recommendations(seedArtists = listOf(artist.id), limit = 20)
+                                    }.getOrDefault(emptyList())
+                                }.orEmpty()
+                            }
+                            val items = resolveTracks(recs)
+                            if (items.isNotEmpty()) {
+                                HomeCategory(
+                                    id = "svc_${serviceId}_artist_${artist.id}",
+                                    kind = HomeCategory.Kind.MoreLikeArtist,
+                                    title = artist.name,
+                                    items = items,
+                                    thumbnailUrl = artist.artworkUrl,
+                                    label = "More like",
+                                )
+                            } else null
+                        }
+                    }
+                    val trackSeeds = seedTopTracks.filter { !it.id.isNullOrBlank() }.distinctBy { it.title.lowercase() }.take(4)
+                    val trackRowDefs = trackSeeds.map { trackSeed ->
+                        async {
+                            val recs = recGate.withPermit {
+                                withTimeoutOrNull(3_000L) {
+                                    runCatching {
+                                        mod.recommendations(seedTracks = listOf(trackSeed.id!!), limit = 20)
+                                    }.getOrDefault(emptyList())
+                                }.orEmpty()
+                            }
+                            val items = resolveTracks(recs)
+                            if (items.isNotEmpty()) {
+                                HomeCategory(
+                                    id = "svc_${serviceId}_track_${trackSeed.id}",
+                                    kind = HomeCategory.Kind.BecauseYouLike,
+                                    title = trackSeed.title,
+                                    items = items,
+                                    thumbnailUrl = trackSeed.artworkUrl,
+                                    label = "Because you like",
+                                )
+                            } else null
+                        }
+                    }
+                    trackRowDefs.awaitAll().filterNotNull().forEach { personalizationCategories += it }
+                    artistRowDefs.awaitAll().filterNotNull().forEach { personalizationCategories += it }
+                }
+                if (personalizationCategories.isNotEmpty()) {
+                    emitMutex.withLock {
+                        categories.addAll(0, personalizationCategories)
+                    }
+                }
+
+                // 3. All-Time Favorites & Library fallback sections on HomePage
+                val longFavItems = if (longStats != null && longStats.topTracks.isNotEmpty()) {
+                    resolveTracks(longStats.topTracks)
+                } else {
+                    emptyList()
+                }
+                if (longFavItems.isNotEmpty()) {
+                    homeSections += HomePage.Section(
+                        title = "All-Time $serviceName Favorites",
+                        label = serviceName,
+                        thumbnail = longFavItems.firstOrNull()?.thumbnail,
+                        items = longFavItems,
+                    )
+                }
+
+                if (homeSections.isEmpty() && categories.isEmpty()) {
+                    val fallbackPlaylists = userPlaylists.ifEmpty {
+                        withTimeoutOrNull(4_000L) { runCatching { mod.playlists(limit = 10) }.getOrDefault(emptyList()) }.orEmpty()
+                    }
+                    val ordered = listOfNotNull(fallbackPlaylists.firstOrNull { it.isLiked }) + fallbackPlaylists.filterNot { it.isLiked }
+                    var added = 0
+                    for (pl in ordered) {
+                        if (added >= 2) break
+                        val plTracks = withTimeoutOrNull(3_500L) {
+                            runCatching { mod.playlistTracks(pl.copy(description = HOME_PREVIEW_MARKER)) }.getOrDefault(emptyList())
+                        }.orEmpty()
+                        val items = resolveTracks(plTracks)
+                        if (items.isNotEmpty()) {
+                            homeSections += HomePage.Section(
+                                title = pl.name,
+                                label = serviceName,
+                                thumbnail = pl.artworkUrl ?: items.firstOrNull()?.thumbnail,
+                                items = items,
+                            )
+                            added++
+                        }
+                    }
+                }
+
+                // 4. Hero Carousel (DailyDiscover): reuse already-computed personalized tracks or quick recommendation call
+                val heroSeeds = seedTopTracks.take(6)
+                val alreadyPersonalized = personalizationCategories.flatMap { it.items.filterIsInstance<SongItem>() }.distinctBy { it.id }
+                val resolvedHeroRecs = if (alreadyPersonalized.size >= 12) {
+                    alreadyPersonalized.take(16)
+                } else {
+                    val heroRecs = withTimeoutOrNull(3_000L) {
+                        runCatching {
+                            mod.recommendations(
+                                seedTracks = heroSeeds.mapNotNull { it.id }.take(2),
+                                seedArtists = seedTopArtists.map { it.id }.take(2),
+                                limit = 18,
+                            )
+                        }.getOrDefault(emptyList())
+                    }.orEmpty()
+                        .ifEmpty { personalShelfTracks.ifEmpty { shelves.flatMap { it.tracks }.ifEmpty { recentHistory.map { it.track } } } }
+                    (alreadyPersonalized + resolveTracks(heroRecs, limit = 16)).distinctBy { it.id }.take(16)
+                }
+                val dailyDiscover = buildDailyDiscover(
+                    recommendations = resolvedHeroRecs,
+                    seedTracks = heroSeeds,
+                    localFallbackSeeds = localSeedSongs,
+                    serviceId = serviceId,
+                )
+
+                // 5. All-Time Hits row & Top Artist groups
+                val allTimeHits = longFavItems.ifEmpty {
+                    homeSections.firstOrNull { "Top" in it.title || "Chart" in it.title }
+                        ?.items?.filterIsInstance<SongItem>().orEmpty()
+                }.ifEmpty { shortRotationItems }
+
+                val artistGroups = buildArtistGroups(
+                    topArtists = seedTopArtists,
+                    allResolvedSongs = (
+                        resolvedHeroRecs +
+                            shortRotationItems +
+                            longFavItems +
+                            homeSections.flatMap { it.items.filterIsInstance<SongItem>() } +
+                            categories.flatMap { it.items.filterIsInstance<SongItem>() }
+                        ).distinctBy { it.id },
+                )
+
+                ServiceHomeFeed(
+                    serviceId = serviceId,
+                    serviceName = serviceName,
+                    dailyDiscover = dailyDiscover,
+                    categories = categories.toList(),
+                    homePage = HomePage(chips = null, sections = homeSections.toList(), continuation = null),
+                    allTimeHits = allTimeHits,
+                    artistGroups = artistGroups,
                 )
             }
-
-            val seedTopArtists = shortStats?.topArtists.orEmpty()
-                .ifEmpty { longStats?.topArtists.orEmpty() }
-                .ifEmpty { localFallbackArtists }
-            val seedTopTracks = shortStats?.topTracks.orEmpty()
-                .ifEmpty { recentHistory.map { it.track } }
-                .ifEmpty { personalShelfTracks }
-                .ifEmpty { localFallbackTracks }
-
-            val personalizationCategories = mutableListOf<HomeCategory>()
-            val recGate = Semaphore(4)
-            coroutineScope {
-                val artistRowDefs = seedTopArtists.take(4).map { artist ->
-                    async {
-                        val recs = recGate.withPermit {
-                            withTimeoutOrNull(5_000L) {
-                                runCatching {
-                                    mod.recommendations(seedArtists = listOf(artist.id), limit = 20)
-                                }.getOrDefault(emptyList())
-                            }.orEmpty()
-                        }
-                        val items = resolveTracks(recs)
-                        if (items.isNotEmpty()) {
-                            HomeCategory(
-                                id = "svc_${serviceId}_artist_${artist.id}",
-                                kind = HomeCategory.Kind.MoreLikeArtist,
-                                title = artist.name,
-                                items = items,
-                                thumbnailUrl = artist.artworkUrl,
-                                label = "More like",
-                            )
-                        } else null
-                    }
-                }
-                val trackSeeds = seedTopTracks.filter { !it.id.isNullOrBlank() }.distinctBy { it.title.lowercase() }.take(4)
-                val trackRowDefs = trackSeeds.map { trackSeed ->
-                    async {
-                        val recs = recGate.withPermit {
-                            withTimeoutOrNull(5_000L) {
-                                runCatching {
-                                    mod.recommendations(seedTracks = listOf(trackSeed.id!!), limit = 20)
-                                }.getOrDefault(emptyList())
-                            }.orEmpty()
-                        }
-                        val items = resolveTracks(recs)
-                        if (items.isNotEmpty()) {
-                            HomeCategory(
-                                id = "svc_${serviceId}_track_${trackSeed.id}",
-                                kind = HomeCategory.Kind.BecauseYouLike,
-                                title = trackSeed.title,
-                                items = items,
-                                thumbnailUrl = trackSeed.artworkUrl,
-                                label = "Because you like",
-                            )
-                        } else null
-                    }
-                }
-                trackRowDefs.awaitAll().filterNotNull().forEach { personalizationCategories += it }
-                artistRowDefs.awaitAll().filterNotNull().forEach { personalizationCategories += it }
-            }
-            // Place direct personalized algorithm rows ("Because you like" / "More like") ahead of generic shelves
-            if (personalizationCategories.isNotEmpty()) {
-                categories.addAll(0, personalizationCategories)
-            }
-
-            // 3. All-Time Favorites & Library fallback sections on HomePage
-            val longFavItems = if (longStats != null && longStats.topTracks.isNotEmpty()) {
-                resolveTracks(longStats.topTracks)
-            } else {
-                emptyList()
-            }
-            if (longFavItems.isNotEmpty()) {
-                homeSections += HomePage.Section(
-                    title = "All-Time $serviceName Favorites",
-                    label = serviceName,
-                    thumbnail = longFavItems.firstOrNull()?.thumbnail,
-                    items = longFavItems,
-                )
-            }
-
-            // Always ensure rich content from user's own playlists/liked songs on that service if shelves were sparse
-            if (homeSections.isEmpty() && categories.isEmpty()) {
-                val fallbackPlaylists = userPlaylists.ifEmpty {
-                    withTimeoutOrNull(5_000L) { runCatching { mod.playlists(limit = 10) }.getOrDefault(emptyList()) }.orEmpty()
-                }
-                val ordered = listOfNotNull(fallbackPlaylists.firstOrNull { it.isLiked }) + fallbackPlaylists.filterNot { it.isLiked }
-                var added = 0
-                for (pl in ordered) {
-                    if (added >= 2) break
-                    val plTracks = withTimeoutOrNull(4_500L) { runCatching { mod.playlistTracks(pl) }.getOrDefault(emptyList()) }.orEmpty()
-                    val items = resolveTracks(plTracks)
-                    if (items.isNotEmpty()) {
-                        homeSections += HomePage.Section(
-                            title = pl.name,
-                            label = serviceName,
-                            thumbnail = pl.artworkUrl ?: items.firstOrNull()?.thumbnail,
-                            items = items,
-                        )
-                        added++
-                    }
-                }
-            }
-
-            // 4. Hero Carousel (DailyDiscover): reuse already-computed personalized tracks or quick recommendation call
-            val heroSeeds = seedTopTracks.take(6)
-            val alreadyPersonalized = personalizationCategories.flatMap { it.items.filterIsInstance<SongItem>() }.distinctBy { it.id }
-            val resolvedHeroRecs = if (alreadyPersonalized.size >= 12) {
-                alreadyPersonalized.take(16)
-            } else {
-                val heroRecs = withTimeoutOrNull(5_000L) {
-                    runCatching {
-                        mod.recommendations(
-                            seedTracks = heroSeeds.mapNotNull { it.id }.take(2),
-                            seedArtists = seedTopArtists.map { it.id }.take(2),
-                            limit = 18,
-                        )
-                    }.getOrDefault(emptyList())
-                }.orEmpty()
-                    .ifEmpty { personalShelfTracks.ifEmpty { shelves.flatMap { it.tracks }.ifEmpty { recentHistory.map { it.track } } } }
-                (alreadyPersonalized + resolveTracks(heroRecs, limit = 16)).distinctBy { it.id }.take(16)
-            }
-            val dailyDiscover = buildDailyDiscover(
-                recommendations = resolvedHeroRecs,
-                seedTracks = heroSeeds,
-                localFallbackSeeds = localSeedSongs,
-                serviceId = serviceId,
-            )
-
-            // 5. All-Time Hits row & Top Artist groups
-            val allTimeHits = longFavItems.ifEmpty {
-                homeSections.firstOrNull { "Top" in it.title || "Chart" in it.title }
-                    ?.items?.filterIsInstance<SongItem>().orEmpty()
-            }.ifEmpty { shortRotationItems }
-
-            val artistGroups = buildArtistGroups(
-                topArtists = seedTopArtists,
-                allResolvedSongs = (
-                    resolvedHeroRecs +
-                        shortRotationItems +
-                        longFavItems +
-                        homeSections.flatMap { it.items.filterIsInstance<SongItem>() } +
-                        categories.flatMap { it.items.filterIsInstance<SongItem>() }
-                    ).distinctBy { it.id },
-            )
-
-            return ServiceHomeFeed(
-                serviceId = serviceId,
-                serviceName = serviceName,
-                dailyDiscover = dailyDiscover,
-                categories = categories,
-                homePage = HomePage(chips = null, sections = homeSections, continuation = null),
-                allTimeHits = allTimeHits,
-                artistGroups = artistGroups,
-            )
         } finally {
             matcher?.flush()
         }
