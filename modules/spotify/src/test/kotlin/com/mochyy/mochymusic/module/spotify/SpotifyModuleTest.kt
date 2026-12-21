@@ -350,4 +350,40 @@ class SpotifyModuleTest {
         assertEquals("Rest Hit", restRes.tracks[0].title)
         assertTrue(seenRestUrls.any { "limit=10" in it })
     }
+
+    @Test
+    fun `provides topStats with liked fallback and recommendations fallback`() = runBlocking {
+        val (module, _) = signedInModule { req ->
+            when {
+                req.url.contains("/v1/me/top/") -> HttpResponse(403, ByteArray(0))
+                req.url.contains("/v1/me/player/recently-played") -> HttpResponse(
+                    200,
+                    """{"items":[{"track":{"id":"0123456789abcdefghijkl","name":"Night Vibe","artists":[{"id":"ar12345678901234567890","name":"Luna"}],"album":{"name":"Moon"},"duration_ms":200000}}]}""".toByteArray(),
+                )
+                req.url.contains("/v1/recommendations") -> HttpResponse(404, ByteArray(0))
+                req.url.contains("/v1/artists/ar12345678901234567890/top-tracks") -> HttpResponse(
+                    200,
+                    """{"tracks":[{"id":"recTrack12345678901234","name":"Starlight","artists":[{"name":"Luna"}],"duration_ms":190000}]}""".toByteArray(),
+                )
+                req.url.contains("/v1/search?") -> HttpResponse(
+                    200,
+                    """{"tracks":{"items":[{"id":"searchRec1","name":"Lunar Mix","artists":[{"name":"Luna"}],"duration_ms":185000}]}}""".toByteArray(),
+                )
+                else -> null
+            }
+        }
+        assertTrue(IntegrationCapability.TopStats in module.integrationCapabilities)
+        assertTrue(IntegrationCapability.Radio in module.integrationCapabilities)
+
+        val stats = module.topStats("short_term", 10)
+        assertEquals(1, stats.topTracks.size)
+        assertEquals("Night Vibe", stats.topTracks.first().title)
+        assertEquals("Luna", stats.topArtists.first().name)
+
+        val recsByArtistId = module.recommendations(seedArtists = listOf("ar12345678901234567890"), limit = 10)
+        assertTrue(recsByArtistId.any { it.title == "Starlight" })
+
+        val recsByArtistName = module.recommendations(seedArtists = listOf("name:Luna"), limit = 10)
+        assertTrue(recsByArtistName.any { it.title == "Lunar Mix" })
+    }
 }

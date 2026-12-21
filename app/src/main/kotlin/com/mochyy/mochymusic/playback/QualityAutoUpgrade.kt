@@ -50,6 +50,15 @@ internal object QualityAutoUpgrade {
         else -> 1
     }
 
+    fun isLosslessTier(codec: String, sampleRateHz: Int = 0): Boolean =
+        codecTier(codec, sampleRateHz) >= 3
+
+    fun canAutoUpgradeFrom(providerId: String?, codec: String?, sampleRateHz: Int = 0): Boolean {
+        if (providerId.isNullOrBlank()) return false
+        if (providerId == PlayingFrom.Device || providerId == PlayingFrom.Downloads) return false
+        return codecTier(codec ?: "OPUS", sampleRateHz) < 3
+    }
+
     fun isHigherTier(
         fromCodec: String,
         toCodec: String,
@@ -87,6 +96,7 @@ internal object QualityAutoUpgrade {
     fun spoken(codec: String): String = when (codec.uppercase()) {
         "OPUS" -> "Opus"
         "VORBIS" -> "Vorbis"
+        "MP3" -> "MP3"
         else -> codec
     }
 

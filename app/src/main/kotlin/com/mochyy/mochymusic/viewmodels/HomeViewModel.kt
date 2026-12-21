@@ -180,6 +180,7 @@ class HomeViewModel @Inject constructor(
     val quickSourceFeed = MutableStateFlow<ServiceHomeFeed?>(null)
     val quickSourceLoading = MutableStateFlow(false)
     val quickSourceNeedsSignIn = MutableStateFlow(false)
+    val quickSourceAccountSignedIn = MutableStateFlow(false)
     private val quickSourceCache = ConcurrentHashMap<String, Pair<String, ServiceHomeFeed>>()
     private var quickSourceJob: kotlinx.coroutines.Job? = null
 
@@ -189,6 +190,7 @@ class HomeViewModel @Inject constructor(
         if (source == QuickHomeSource.YOUTUBE) {
             quickSourceLoading.value = false
             quickSourceNeedsSignIn.value = false
+            quickSourceAccountSignedIn.value = false
             return
         }
         val module = ServiceIntegrationBackend.module(source.id)
@@ -196,10 +198,18 @@ class HomeViewModel @Inject constructor(
             quickSourceFeed.value = null
             quickSourceLoading.value = false
             quickSourceNeedsSignIn.value = source == QuickHomeSource.SPOTIFY
+            quickSourceAccountSignedIn.value = false
             return
         }
         val state = runCatching { module.accountState() }.getOrNull()
-        if (source == QuickHomeSource.SPOTIFY && state !is com.mochyy.mochymusic.module.AccountState.SignedIn) {
+        val profile = runCatching { module.profile() }.getOrNull()
+        val hasPersonalAccount = when (source) {
+            QuickHomeSource.SPOTIFY -> state is com.mochyy.mochymusic.module.AccountState.SignedIn
+            QuickHomeSource.SOUNDCLOUD -> profile != null
+            QuickHomeSource.YOUTUBE -> false
+        }
+        quickSourceAccountSignedIn.value = hasPersonalAccount
+        if (source == QuickHomeSource.SPOTIFY && !hasPersonalAccount) {
             quickSourceCache.remove(source.id)
             quickSourceFeed.value = null
             quickSourceLoading.value = false
@@ -207,19 +217,29 @@ class HomeViewModel @Inject constructor(
             return
         }
         quickSourceNeedsSignIn.value = false
-        val identity = when (state) {
-            is com.mochyy.mochymusic.module.AccountState.SignedIn -> "${source.id}:in:${state.label}"
+        val baseIdentity = when {
+            hasPersonalAccount -> "${source.id}:in:${profile?.handle ?: (state as? com.mochyy.mochymusic.module.AccountState.SignedIn)?.label.orEmpty()}"
             else -> "${source.id}:anon"
         }
         val cached = quickSourceCache[source.id]
-        if (!forceRefresh && cached != null && cached.first == identity) {
+        if (!forceRefresh && cached != null && cached.first.startsWith("$baseIdentity|")) {
             quickSourceFeed.value = cached.second
             quickSourceLoading.value = false
             return
         }
-        quickSourceFeed.value = if (cached != null && cached.first == identity) cached.second else null
+        quickSourceFeed.value = if (cached != null && cached.first.startsWith("$baseIdentity|")) cached.second else null
         quickSourceLoading.value = true
         quickSourceJob = viewModelScope.launch(Dispatchers.IO) {
+            val latestLocalSeed = runCatching { database.recentEvents(1).first().firstOrNull()?.song?.id.orEmpty() }.getOrDefault("")
+            val identity = "$baseIdentity|$latestLocalSeed"
+            val currentCached = quickSourceCache[source.id]
+            if (!forceRefresh && currentCached != null && currentCached.first == identity) {
+                if (quickHomeSource.value == source) {
+                    quickSourceFeed.value = currentCached.second
+                    quickSourceLoading.value = false
+                }
+                return@launch
+            }
             val hideExplicit = context.dataStore.get(HideExplicitKey, false)
             val loaded = runCatching {
                 ServiceHomeProvider.loadHomeFeed(context, database, hideExplicit, module)
@@ -230,11 +250,12 @@ class HomeViewModel @Inject constructor(
             if (quickHomeSource.value == source) {
                 val effective = loaded ?: quickSourceCache[source.id]?.takeIf { it.first == identity }?.second
                 quickSourceFeed.value = effective
-                val isEmpty = effective == null || (effective.homePage.sections.isEmpty() && effective.categories.isEmpty())
+                val isEmpty = effective == null || (effective.homePage.sections.isEmpty() && effective.categories.isEmpty() && effective.dailyDiscover.isEmpty())
                 if (source == QuickHomeSource.SPOTIFY && isEmpty) {
                     val freshState = runCatching { module.accountState() }.getOrNull()
                     if (freshState !is com.mochyy.mochymusic.module.AccountState.SignedIn) {
                         quickSourceNeedsSignIn.value = true
+                        quickSourceAccountSignedIn.value = false
                     }
                 }
                 quickSourceLoading.value = false
@@ -1415,6 +1436,11 @@ class HomeViewModel @Inject constructor(
     }
 
     fun refresh() {
+        val activeQuick = quickHomeSource.value
+        if (activeQuick != QuickHomeSource.YOUTUBE) {
+            selectQuickHomeSource(activeQuick, forceRefresh = true)
+            return
+        }
         if (isRefreshing.value) return
         viewModelScope.launch(Dispatchers.IO) {
             try {
@@ -1546,9 +1572,10 @@ class HomeViewModel @Inject constructor(
                     clearOnlineHomeForProviderSwitch()
                     load()
                 }
+                quickSourceCache.clear()
                 val activeQuick = quickHomeSource.value
                 if (activeQuick != QuickHomeSource.YOUTUBE) {
-                    selectQuickHomeSource(activeQuick, forceRefresh = false)
+                    selectQuickHomeSource(activeQuick, forceRefresh = true)
                 }
             }
         }

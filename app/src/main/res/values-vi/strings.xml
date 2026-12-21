@@ -362,6 +362,9 @@
     <string name="home_source_signin_title">Đăng nhập %1$s</string>
     <string name="home_source_signin_body">Kết nối tài khoản %1$s để xem playlist, album và gợi ý cá nhân hoá ngay tại đây.</string>
     <string name="home_source_signin_button">Đăng nhập</string>
+    <string name="home_source_personalize_title">Cá nhân hoá %1$s</string>
+    <string name="home_source_personalize_body">Đăng nhập để đồng bộ Feed, Bài đã thích, Lịch sử và Playlist %1$s của bạn.</string>
+    <string name="home_source_for_you">Gợi ý cho bạn</string>
     <string name="home_source_empty">Chưa tải được dữ liệu từ %1$s.</string>
     <string name="home_source_retry">Thử lại</string>
     <string name="nav_tab_home">Trang chủ</string>

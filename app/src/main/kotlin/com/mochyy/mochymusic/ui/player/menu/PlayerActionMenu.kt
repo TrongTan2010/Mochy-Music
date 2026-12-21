@@ -570,6 +570,34 @@ fun PlayerActionMenu(
                         },
                     )
                 }
+                val upgradeNotice by playerConnection.qualityUpgrade.collectAsState()
+                val isUpgradingCurrent = upgradeNotice?.mediaId == songId
+                val canUpgradeCurrent = remember(songId, upgradeNotice) {
+                    songId != null && !songId.startsWith("LOCAL_") && playerConnection.canUpgradeCurrentTrack()
+                }
+                if (steered == null && (canUpgradeCurrent || isUpgradingCurrent)) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    MenuRow(
+                        icon = R.drawable.graphic_eq,
+                        title = stringResource(R.string.aq_upgrade_quality_now),
+                        trailing = if (isUpgradingCurrent) {
+                            { TrailingValue(stringResource(R.string.aq_upgrading_short)) }
+                        } else {
+                            null
+                        },
+                        onClick = {
+                            if (!isUpgradingCurrent) {
+                                val started = playerConnection.triggerQualityUpgrade()
+                                if (!started) {
+                                    com.mochyy.mochymusic.ui.component.TopToaster.show(
+                                        text = context.getString(R.string.aq_upgrade_none_found),
+                                    )
+                                }
+                                onDismiss()
+                            }
+                        },
+                    )
+                }
 
                 Spacer(modifier = Modifier.height(SectionGap))
 

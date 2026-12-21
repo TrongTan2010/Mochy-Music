@@ -6394,6 +6394,17 @@ class MusicService :
         }
     }
 
+    // any usable higher-tier module across the streaming order (excluding youtube and the provider already playing)
+    private fun canUpgradeOnline(currentProviderId: String?, skip: Set<String>): Boolean {
+        val youTube = com.mochyy.mochymusic.modules.SourceModules.YouTubeId
+        return sourceModules.order.value.any { id ->
+            if (id == youTube || id == currentProviderId || id in skip) return@any false
+            val module = sourceModules.module(id) ?: return@any false
+            sourceModules.isUsableForStream(id) &&
+                QualityAutoUpgrade.isUpgradeCandidate(module, sourceModules.playbackPicks(id, module))
+        }
+    }
+
     // a copy found for this song a little while ago plays straight away, its start likely still in the cache
     private fun reusableUpgrade(mediaId: String, skip: Set<String>): com.mochyy.mochymusic.playback.custom.CustomStreamResult? {
         val found = upgradedStreams[mediaId] ?: return null
@@ -6410,26 +6421,69 @@ class MusicService :
     private fun missedRecently(mediaId: String): Boolean =
         upgradeMissedAt[mediaId]?.let { System.currentTimeMillis() - it < QualityAutoUpgrade.MissedMemoryMs } == true
 
-    // a song fast start began on youtube moves over to its lossless copy once it's playing
+    private fun currentCodecAndRate(mediaId: String): Pair<String, Int> {
+        val facts = streamFacts.value[mediaId]
+        val fmt = player.takeIf { it.currentMediaItem?.mediaId == mediaId }?.audioFormat
+        val codec = facts?.codec ?: fmt?.let { StreamFacts.codecOf(it.sampleMimeType) } ?: "OPUS"
+        val rate = facts?.sampleRate ?: fmt?.sampleRate ?: 0
+        return codec to rate
+    }
+
+    fun canUpgradeCurrentTrack(): Boolean {
+        if (roomMode.value) return false
+        val mediaId = player.currentMediaItem?.mediaId ?: return false
+        if (mediaId.startsWith("LOCAL_") || isFullyDownloaded(mediaId)) return false
+        val playingProvider = _playingFrom.value[mediaId]?.providerId
+        val (codec, rate) = currentCodecAndRate(mediaId)
+        if (!QualityAutoUpgrade.canAutoUpgradeFrom(playingProvider, codec, rate)) return false
+        return canUpgradeOnline(playingProvider, recentFailures(mediaId))
+    }
+
+    fun triggerQualityUpgrade(mediaId: String? = player.currentMediaItem?.mediaId): Boolean {
+        if (roomMode.value || mediaId.isNullOrBlank()) return false
+        if (player.currentMediaItem?.mediaId != mediaId) return false
+        if (mediaId.startsWith("LOCAL_") || isFullyDownloaded(mediaId)) return false
+        val playingProvider = _playingFrom.value[mediaId]?.providerId
+        val (codec, rate) = currentCodecAndRate(mediaId)
+        if (!QualityAutoUpgrade.canAutoUpgradeFrom(playingProvider, codec, rate)) return false
+        if (!canUpgradeOnline(playingProvider, emptySet())) return false
+        upgradeMissedAt.remove(mediaId)
+        forcedRoutes.remove(mediaId)
+        failedSources.remove(mediaId)
+        qualityUpgrader.start(mediaId)
+        return true
+    }
+
+    // any lossy online song (YouTube, SoundCloud, JioSaavn, etc.) moves over to a higher-tier / lossless copy once it's playing
     private fun maybeStartQualityUpgrade(mediaId: String) {
         if (roomMode.value) return
         if (!fastStartUpgrade || player.currentMediaItem?.mediaId != mediaId) return
-        if (_playingFrom.value[mediaId]?.providerId != com.mochyy.mochymusic.modules.SourceModules.YouTubeId) return
+        if (mediaId.startsWith("LOCAL_") || isFullyDownloaded(mediaId)) return
+        val playingProvider = _playingFrom.value[mediaId]?.providerId
+        val (codec, rate) = currentCodecAndRate(mediaId)
+        if (!QualityAutoUpgrade.canAutoUpgradeFrom(playingProvider, codec, rate)) return
         if (forcedRoutes.containsKey(mediaId) || missedRecently(mediaId) || !fastStartAllowed()) return
         qualityUpgrader.start(mediaId)
     }
 
     private fun cancelQualityUpgrade() = qualityUpgrader.cancel()
 
-    // the copy a provider ahead of youtube has of the song, in the order's own say on who goes first
+    // the higher-tier copy any enabled audio provider has of the song, skipping YouTube and the provider currently playing
     private suspend fun findBetterCopy(mediaId: String): QualityUpgradeDirector.Found? {
-        val skip = recentFailures(mediaId)
-        if (!canFastStart(skip)) return null
+        val currentProviderId = _playingFrom.value[mediaId]?.providerId
+        val failures = recentFailures(mediaId)
+        if (!canUpgradeOnline(currentProviderId, failures)) return null
+        val skip = buildSet {
+            addAll(failures)
+            add(com.mochyy.mochymusic.modules.SourceModules.YouTubeId)
+            currentProviderId?.let(::add)
+        }
         val track = trackQueryOf(mediaId) ?: return null
         val route = sourceModules.route(track, skip, startAtCd = true) as? com.mochyy.mochymusic.modules.SourceModules.Route.Module ?: return null
-        val from = streamFacts.value[mediaId]?.codec ?: "OPUS"
+        val (from, fromRate) = currentCodecAndRate(mediaId)
         val to = QualityAutoUpgrade.codecOf(route.stream)
-        if (!QualityAutoUpgrade.isHigherTier(from, to)) return null
+        val toRate = route.stream.sampleRateHz ?: 0
+        if (!QualityAutoUpgrade.isHigherTier(from, to, fromRate, toRate)) return null
         return QualityUpgradeDirector.Found(
             mediaId = mediaId,
             providerId = route.module.info.id,
@@ -6486,6 +6540,7 @@ class MusicService :
             com.mochyy.mochymusic.utils.PlaybackLogManager.log(com.mochyy.mochymusic.utils.PlaybackLogLevel.ERROR, "Notification didn't move to the better copy", e.toString())
         }
         // the badge turns over as the copy fades in, and the next play of the song reuses it
+        val previousProviderId = _playingFrom.value[mediaId]?.providerId ?: com.mochyy.mochymusic.modules.SourceModules.YouTubeId
         val result = moduleStreamResult(mediaId, found.providerId, found.providerName, found.stream)
         noteModuleStream(mediaId, found.providerId, found.providerName, found.stream)
         StreamFacts.selectedAudio(standby.currentTracks)?.let { recordDecodedFormat(mediaId, it) }
@@ -6503,7 +6558,7 @@ class MusicService :
                     upgradedStreams.remove(mediaId)
                     upgradeMissedAt[mediaId] = System.currentTimeMillis()
                     ProviderSwitchHost().switchTo(mediaId,
-                        ForcedRoute(com.mochyy.mochymusic.modules.SourceModules.YouTubeId, null),
+                        ForcedRoute(previousProviderId, null),
                         play = player.playWhenReady, fromStart = false)
                 }
             },
@@ -6815,7 +6870,7 @@ class MusicService :
         override suspend fun higher(previous: QualityUpgradeDirector.Found): QualityUpgradeDirector.Found? {
             if (QualityAutoUpgrade.codecTier(previous.toCodec) < 3) {
                 val track = trackQueryOf(previous.mediaId) ?: return null
-                val skip = recentFailures(previous.mediaId) + previous.providerId
+                val skip = recentFailures(previous.mediaId) + previous.providerId + com.mochyy.mochymusic.modules.SourceModules.YouTubeId
                 val route = sourceModules.route(track, skip, startAtCd = true) as? com.mochyy.mochymusic.modules.SourceModules.Route.Module ?: return null
                 val to = QualityAutoUpgrade.codecOf(route.stream)
                 if (QualityAutoUpgrade.codecTier(to) < 3) return null

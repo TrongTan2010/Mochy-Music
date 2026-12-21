@@ -227,4 +227,52 @@ class SoundCloudModuleTest {
         )
         assertTrue(remixSearch is com.mochyy.mochymusic.module.ResolveResult.Found)
     }
+
+    @Test
+    fun `builds personalized play history, top stats, and text-seeded recommendations`() = runBlocking {
+        val sampleId = "d".repeat(32)
+        val t1 = """{"kind":"track","id":101,"title":"Dem Nay (Remix)","duration":210000,"full_duration":210000,"policy":"ALLOW","user":{"id":501,"username":"DJ Viet","avatar_url":"https://i1.sndcdn.com/u1-large.jpg","permalink_url":"https://soundcloud.com/djviet"},"media":{"transcodings":[{"url":"https://sc/101","snipped":false,"format":{"protocol":"progressive","mime_type":"audio/mpeg"}}]}}"""
+        val t2 = """{"kind":"track","id":102,"title":"Related Remix","duration":200000,"full_duration":200000,"policy":"ALLOW","user":{"id":502,"username":"DJ Two"},"media":{"transcodings":[{"url":"https://sc/102","snipped":false,"format":{"protocol":"progressive","mime_type":"audio/mpeg"}}]}}"""
+        val host = object : ModuleHost {
+            val map = HashMap<String, String>()
+            override val storage = object : ModuleStorage {
+                override fun get(key: String) = map[key]
+                override fun set(key: String, value: String?) {
+                    if (value == null) map.remove(key) else map[key] = value
+                }
+            }
+            override fun http(request: HttpRequest): HttpResponse = when {
+                request.url == "https://soundcloud.com" -> HttpResponse(200, """var x={client_id:"$sampleId"};""".toByteArray())
+                request.url.contains("/me/play-history/tracks") -> HttpResponse(200, """{"collection":[{"played_at":1700000000000,"track":$t1}]}""".toByteArray())
+                request.url.contains("/me/likes/tracks") -> HttpResponse(200, """{"collection":[{"track":$t1}]}""".toByteArray())
+                request.url.contains("/tracks/101/related") -> HttpResponse(200, """{"collection":[$t2]}""".toByteArray())
+                request.url.contains("/search/tracks?") -> HttpResponse(200, """{"collection":[$t1,$t2]}""".toByteArray())
+                request.url.contains("/users/501/tracks") -> HttpResponse(200, """{"collection":[$t1]}""".toByteArray())
+                else -> HttpResponse(404, ByteArray(0))
+            }
+            override fun log(message: String) = Unit
+            override val folder: File = createTempDirectory("soundcloud-personal").toFile()
+        }
+        val module = SoundCloudModule().also { it.attach(host) }
+        assertTrue(IntegrationCapability.TopStats in module.integrationCapabilities)
+        assertTrue(IntegrationCapability.History in module.integrationCapabilities)
+
+        // Works anonymously via text/artist seeds (local history personalization)
+        val anonRecs = module.recommendations(seedTracks = listOf("query:Dem Nay Remix"), limit = 10)
+        assertTrue(anonRecs.any { it.id == "102" })
+
+        val artistRecs = module.recommendations(seedArtists = listOf("name:DJ Viet"), limit = 10)
+        assertTrue(artistRecs.isNotEmpty())
+
+        // Works with signed-in OAuth for history and top stats
+        assertTrue(module.onSignInHeader(ServiceHeaders.SOUNDCLOUD_TOKEN, "sc_token_personal_123", "https://soundcloud.com/"))
+        val hist = module.listeningHistory(limit = 10)
+        assertEquals(1, hist.size)
+        assertEquals("Dem Nay (Remix)", hist.first().track.title)
+
+        val stats = module.topStats("short_term", 10)
+        assertEquals(1, stats.topTracks.size)
+        assertEquals("DJ Viet", stats.topArtists.first().name)
+        assertEquals("501", stats.topArtists.first().id)
+    }
 }

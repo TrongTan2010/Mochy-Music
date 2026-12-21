@@ -108,6 +108,7 @@ fun StreamInfoSheet(onDismiss: () -> Unit) {
                     Spacer(Modifier.height(12.dp))
                     ProviderRow(
                         service = service,
+                        songId = song.id,
                         from = from,
                         onForce = { showForce = true },
                         onSearch = { showProviderSearch = true },
@@ -157,16 +158,23 @@ fun StreamInfoSheet(onDismiss: () -> Unit) {
 @Composable
 private fun ProviderRow(
     service: MusicService,
+    songId: String,
     from: PlayingFrom?,
     onForce: () -> Unit,
     onSearch: () -> Unit,
 ) {
     val uriHandler = LocalUriHandler.current
+    val context = LocalContext.current
     val modules = service.sourceModules
     val order by modules.order.collectAsState()
     val youTubeOn by modules.youTubeEnabled.collectAsState()
     val entries by modules.entries.collectAsState()
+    val upgradeNotice by service.qualityUpgrade.collectAsState()
+    val isUpgradingThis = upgradeNotice?.mediaId == songId
     val hasProviders = remember(order, youTubeOn, entries) { order.any { modules.isUsable(it) } }
+    val canUpgrade = remember(from, order, youTubeOn, entries, songId) {
+        service.canUpgradeCurrentTrack()
+    }
 
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         if (from == null) {
@@ -239,8 +247,21 @@ private fun ProviderRow(
                         onClick = { runCatching { uriHandler.openUri(com.mochyy.mochymusic.module.monochrome.MonochromeModule.DonateUrl) } },
                     )
                 }
+                if (canUpgrade || isUpgradingThis) {
+                    InfoPill(
+                        text = stringResource(if (isUpgradingThis) R.string.aq_upgrading_short else R.string.aq_upgrade_quality_now),
+                        filled = true,
+                        onClick = {
+                            if (!isUpgradingThis && !service.triggerQualityUpgrade(songId)) {
+                                com.mochyy.mochymusic.ui.component.TopToaster.show(
+                                    text = context.getString(R.string.aq_upgrade_none_found),
+                                )
+                            }
+                        },
+                    )
+                }
                 if (hasProviders || from.providerId != PlayingFrom.Device) {
-                    InfoPill(text = stringResource(R.string.pc_info_force_change), filled = true, onClick = onForce)
+                    InfoPill(text = stringResource(R.string.pc_info_force_change), filled = !(canUpgrade || isUpgradingThis), onClick = onForce)
                     InfoCircleIconButton(
                         iconRes = R.drawable.search_outline,
                         contentDescription = stringResource(R.string.pc_provider_search_title),

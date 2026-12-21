@@ -33,6 +33,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.ConcurrentHashMap
 
 data class ServiceHomeFeed(
@@ -144,6 +145,10 @@ object ServiceHomeProvider {
             }
 
         try {
+            val localRecentSongs = runCatching { database.recentEvents(20).first().map { it.song } }.getOrDefault(emptyList())
+            val localLikedSongs = runCatching { database.likedSongsByCreateDateAsc().first().takeLast(15).reversed() }.getOrDefault(emptyList())
+            val localSeedSongs = (localRecentSongs + localLikedSongs).distinctBy { it.id }
+
             val (shelves, shortStats, longStats, recentHistory, userPlaylists) = coroutineScope {
                 val shelvesDef = async { runCatching { mod.personalizedShelves() }.getOrDefault(emptyList()) }
                 val shortDef = async {
@@ -219,15 +224,56 @@ object ServiceHomeProvider {
             }
 
             // 2. Service Algorithm rows: More Like <Top Artist> + Because You Like <Top Track>
-            val seedTopArtists = shortStats?.topArtists.orEmpty()
-            val seedTopTracks = shortStats?.topTracks.orEmpty().ifEmpty { recentHistory.map { it.track } }
+            // Prefer the service's own top stats / history / personalized shelves, falling back to the user's
+            // local listening history so SoundCloud & Spotify are ALWAYS personalized to the user's taste.
+            val personalShelfTracks = shelves
+                .filterNot { it.subtitle.equals("SoundCloud Charts", ignoreCase = true) }
+                .flatMap { it.tracks }
+            val localFallbackArtists = localSeedSongs
+                .mapNotNull { s -> s.artists.firstOrNull()?.name?.trim()?.takeIf { it.isNotBlank() && !it.equals("Unknown", ignoreCase = true) } }
+                .groupingBy { it.lowercase() }
+                .eachCount()
+                .entries
+                .sortedByDescending { it.value }
+                .mapNotNull { (lower, _) ->
+                    val sample = localSeedSongs.firstOrNull { it.artists.firstOrNull()?.name?.trim()?.lowercase() == lower }
+                    val displayName = sample?.artists?.firstOrNull()?.name?.trim() ?: return@mapNotNull null
+                    IntegrationArtist(
+                        id = "name:$displayName",
+                        name = displayName,
+                        artworkUrl = sample.thumbnailUrl,
+                    )
+                }
+                .take(3)
+            val localFallbackTracks = localSeedSongs.take(4).mapNotNull { s ->
+                val title = s.song.title.trim().takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                val leadArtist = s.artists.firstOrNull()?.name?.trim().orEmpty()
+                val directServiceId = if (s.id.startsWith("svc:$serviceId:")) s.id.substringAfter("svc:$serviceId:") else null
+                IntegrationTrack(
+                    id = directServiceId ?: "query:$title $leadArtist".trim(),
+                    title = title,
+                    artist = leadArtist,
+                    artworkUrl = s.thumbnailUrl,
+                )
+            }
 
+            val seedTopArtists = shortStats?.topArtists.orEmpty()
+                .ifEmpty { longStats?.topArtists.orEmpty() }
+                .ifEmpty { localFallbackArtists }
+            val seedTopTracks = shortStats?.topTracks.orEmpty()
+                .ifEmpty { recentHistory.map { it.track } }
+                .ifEmpty { personalShelfTracks }
+                .ifEmpty { localFallbackTracks }
+
+            val personalizationCategories = mutableListOf<HomeCategory>()
             coroutineScope {
                 val artistRowDefs = seedTopArtists.take(2).map { artist ->
                     async {
-                        val recs = runCatching {
-                            mod.recommendations(seedArtists = listOf(artist.id), limit = 14)
-                        }.getOrDefault(emptyList())
+                        val recs = withTimeoutOrNull(8_000L) {
+                            runCatching {
+                                mod.recommendations(seedArtists = listOf(artist.id), limit = 14)
+                            }.getOrDefault(emptyList())
+                        }.orEmpty()
                         val items = resolveTracks(recs)
                         if (items.isNotEmpty()) {
                             HomeCategory(
@@ -241,12 +287,14 @@ object ServiceHomeProvider {
                         } else null
                     }
                 }
-                val trackSeed = seedTopTracks.firstOrNull { !it.id.isNullOrBlank() }
-                val trackRowDef = async {
-                    if (trackSeed?.id != null) {
-                        val recs = runCatching {
-                            mod.recommendations(seedTracks = listOf(trackSeed.id!!), limit = 14)
-                        }.getOrDefault(emptyList())
+                val trackSeeds = seedTopTracks.filter { !it.id.isNullOrBlank() }.distinctBy { it.title.lowercase() }.take(2)
+                val trackRowDefs = trackSeeds.map { trackSeed ->
+                    async {
+                        val recs = withTimeoutOrNull(8_000L) {
+                            runCatching {
+                                mod.recommendations(seedTracks = listOf(trackSeed.id!!), limit = 14)
+                            }.getOrDefault(emptyList())
+                        }.orEmpty()
                         val items = resolveTracks(recs)
                         if (items.isNotEmpty()) {
                             HomeCategory(
@@ -258,10 +306,14 @@ object ServiceHomeProvider {
                                 label = "Because you like",
                             )
                         } else null
-                    } else null
+                    }
                 }
-                artistRowDefs.awaitAll().filterNotNull().forEach { categories += it }
-                trackRowDef.await()?.let { categories += it }
+                trackRowDefs.awaitAll().filterNotNull().forEach { personalizationCategories += it }
+                artistRowDefs.awaitAll().filterNotNull().forEach { personalizationCategories += it }
+            }
+            // Place direct personalized algorithm rows ("Because you like" / "More like") ahead of generic shelves
+            if (personalizationCategories.isNotEmpty()) {
+                categories.addAll(0, personalizationCategories)
             }
 
             // 3. Rotation, All-Time Favorites & Library fallback sections on HomePage
@@ -271,11 +323,14 @@ object ServiceHomeProvider {
                 emptyList()
             }
             if (shortRotationItems.isNotEmpty()) {
-                homeSections += HomePage.Section(
-                    title = "Your $serviceName Rotation",
-                    label = serviceName,
-                    thumbnail = shortRotationItems.firstOrNull()?.thumbnail,
-                    items = shortRotationItems,
+                homeSections.add(
+                    0,
+                    HomePage.Section(
+                        title = "Your $serviceName Rotation",
+                        label = serviceName,
+                        thumbnail = shortRotationItems.firstOrNull()?.thumbnail,
+                        items = shortRotationItems,
+                    ),
                 )
             }
 
@@ -316,20 +371,21 @@ object ServiceHomeProvider {
 
             // 4. Hero Carousel (DailyDiscover): personalized algorithm picks from this service!
             val heroSeeds = seedTopTracks.take(4)
-            val heroRecs = runCatching {
-                mod.recommendations(
-                    seedTracks = heroSeeds.mapNotNull { it.id }.take(2),
-                    seedArtists = seedTopArtists.map { it.id }.take(3),
-                    limit = 12,
-                )
-            }.getOrDefault(emptyList())
-                .ifEmpty { shelves.flatMap { it.tracks }.ifEmpty { recentHistory.map { it.track } } }
+            val heroRecs = withTimeoutOrNull(8_000L) {
+                runCatching {
+                    mod.recommendations(
+                        seedTracks = heroSeeds.mapNotNull { it.id }.take(2),
+                        seedArtists = seedTopArtists.map { it.id }.take(2),
+                        limit = 12,
+                    )
+                }.getOrDefault(emptyList())
+            }.orEmpty()
+                .ifEmpty { personalShelfTracks.ifEmpty { shelves.flatMap { it.tracks }.ifEmpty { recentHistory.map { it.track } } } }
             val resolvedHeroRecs = resolveTracks(heroRecs, limit = 10)
-            val localRecentSongs = runCatching { database.recentEvents(20).first().map { it.song } }.getOrDefault(emptyList())
             val dailyDiscover = buildDailyDiscover(
                 recommendations = resolvedHeroRecs,
                 seedTracks = heroSeeds,
-                localFallbackSeeds = localRecentSongs,
+                localFallbackSeeds = localSeedSongs,
                 serviceId = serviceId,
             )
 

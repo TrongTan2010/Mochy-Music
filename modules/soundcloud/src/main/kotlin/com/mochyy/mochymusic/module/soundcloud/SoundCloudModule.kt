@@ -5,11 +5,14 @@ import com.mochyy.mochymusic.module.CatalogTrack
 import com.mochyy.mochymusic.module.DiagnosticStep
 import com.mochyy.mochymusic.module.HttpRequest
 import com.mochyy.mochymusic.module.HttpResponse
+import com.mochyy.mochymusic.module.IntegrationArtist
 import com.mochyy.mochymusic.module.IntegrationCapability
+import com.mochyy.mochymusic.module.IntegrationHistoryEntry
 import com.mochyy.mochymusic.module.IntegrationPlaylist
 import com.mochyy.mochymusic.module.IntegrationProfile
 import com.mochyy.mochymusic.module.IntegrationSearchResult
 import com.mochyy.mochymusic.module.IntegrationShelf
+import com.mochyy.mochymusic.module.IntegrationTopStats
 import com.mochyy.mochymusic.module.IntegrationTrack
 import com.mochyy.mochymusic.module.MatchedTrack
 import com.mochyy.mochymusic.module.ModuleChoice
@@ -49,8 +52,8 @@ class SoundCloudModule : SourceModule, ServiceIntegrationModule, ModuleIdentity 
     override val info = ModuleInfo(
         id = Id,
         name = "SoundCloud",
-        version = "1.2",
-        description = "Stream, search, discover trending charts, smart radio, and resolve SoundCloud links — optional sign-in for likes and playlists",
+        version = "1.3",
+        description = "Stream, search, discover personalized mixes & trending charts, smart radio, and resolve SoundCloud links — optional sign-in for likes, history and playlists",
     )
 
     override val adds: Set<ModuleFeature> = setOf(ModuleFeature.AudioSource, ModuleFeature.Integration)
@@ -63,6 +66,8 @@ class SoundCloudModule : SourceModule, ServiceIntegrationModule, ModuleIdentity 
         IntegrationCapability.Search,
         IntegrationCapability.MadeForYou,
         IntegrationCapability.Radio,
+        IntegrationCapability.History,
+        IntegrationCapability.TopStats,
         IntegrationCapability.Playlists,
         IntegrationCapability.LikedSongs,
         IntegrationCapability.LinkResolve,
@@ -478,6 +483,82 @@ class SoundCloudModule : SourceModule, ServiceIntegrationModule, ModuleIdentity 
         return hydratePlaylistTracks(root, activeClientId)
     }
 
+    override suspend fun listeningHistory(limit: Int): List<IntegrationHistoryEntry> {
+        if (oauthToken == null) return emptyList()
+        val maxItems = limit.coerceIn(1, 50)
+        val root = apiGet("/me/play-history/tracks?limit=$maxItems", useOAuth = true, requireOAuth = true)?.first
+            ?: return emptyList()
+        return root.arr("collection").orEmpty().mapNotNull { elem ->
+            val obj = elem as? JsonObject ?: return@mapNotNull null
+            val trackObj = obj.obj("track") ?: obj
+            val parsed = parseTrack(trackObj) ?: return@mapNotNull null
+            val playedAt = obj.long("played_at")
+            IntegrationHistoryEntry(
+                track = parsed.toIntegrationTrack().copy(playedAtMs = playedAt),
+                playedAtMs = playedAt,
+            )
+        }
+    }
+
+    override suspend fun topStats(timeRange: String, limit: Int): IntegrationTopStats {
+        if (oauthToken == null) return IntegrationTopStats(timeRange)
+        val maxItems = limit.coerceIn(1, 50)
+        val combined = mutableListOf<ScTrack>()
+        runCatching {
+            val hist = apiGet("/me/play-history/tracks?limit=50", useOAuth = true, requireOAuth = true)?.first
+            hist?.arr("collection").orEmpty().forEach { elem ->
+                val obj = elem as? JsonObject ?: return@forEach
+                parseTrack(obj.obj("track") ?: obj)?.let { combined += it }
+            }
+        }
+        runCatching {
+            val likes = apiGet("/me/likes/tracks?limit=50", useOAuth = true, requireOAuth = true)?.first
+            likes?.arr("collection").orEmpty().forEach { elem ->
+                val obj = elem as? JsonObject ?: return@forEach
+                parseTrack(obj.obj("track") ?: obj)?.let { combined += it }
+            }
+        }
+        if (combined.isEmpty()) {
+            runCatching {
+                val stream = apiGet("/stream?limit=25", useOAuth = true, requireOAuth = true)?.first
+                stream?.arr("collection").orEmpty().forEach { elem ->
+                    val obj = elem as? JsonObject ?: return@forEach
+                    parseTrack(obj.obj("track") ?: obj)?.let { combined += it }
+                }
+            }
+        }
+        if (combined.isEmpty()) return IntegrationTopStats(timeRange)
+
+        val uniqueTracks = combined.distinctBy { it.id }
+        val topTracks = uniqueTracks.take(maxItems).map { it.toIntegrationTrack() }
+        val artistCounts = LinkedHashMap<String, Pair<IntegrationArtist, Int>>()
+        for (track in combined) {
+            val artistName = track.catalog.artist.trim()
+            if (artistName.isBlank() || artistName.equals("Unknown Artist", ignoreCase = true)) continue
+            val key = track.userId?.toString() ?: "name:${artistName.lowercase(Locale.ROOT)}"
+            val existing = artistCounts[key]
+            if (existing != null) {
+                artistCounts[key] = existing.first to (existing.second + 1)
+            } else {
+                artistCounts[key] = IntegrationArtist(
+                    id = track.userId?.toString() ?: "name:$artistName",
+                    name = artistName,
+                    artworkUrl = track.userAvatarUrl ?: track.artworkUrl,
+                    shareUrl = track.userPermalinkUrl,
+                ) to 1
+            }
+        }
+        val topArtists = artistCounts.values
+            .sortedByDescending { it.second }
+            .take(maxItems.coerceAtMost(12))
+            .map { it.first }
+        return IntegrationTopStats(
+            timeRange = timeRange,
+            topTracks = topTracks,
+            topArtists = topArtists,
+        )
+    }
+
     override suspend fun personalizedShelves(): List<IntegrationShelf> {
         val shelves = mutableListOf<IntegrationShelf>()
         val seenTitles = HashSet<String>()
@@ -489,20 +570,41 @@ class SoundCloudModule : SourceModule, ServiceIntegrationModule, ModuleIdentity 
         }
 
         if (oauthToken != null) {
+            var firstPersonalTrack: ScTrack? = null
+            runCatching {
+                val histRoot = apiGet("/me/play-history/tracks?limit=25", useOAuth = true, requireOAuth = true)?.first
+                val histTracks = histRoot?.arr("collection").orEmpty().mapNotNull { elem ->
+                    val obj = elem as? JsonObject ?: return@mapNotNull null
+                    parseTrack(obj.obj("track") ?: obj)
+                }
+                if (histTracks.isNotEmpty()) {
+                    firstPersonalTrack = histTracks.first()
+                    addShelf(
+                        IntegrationShelf(
+                            id = "sc_recent",
+                            title = "Recently Played on SoundCloud",
+                            subtitle = "Picked up from your SoundCloud listening",
+                            kind = "tracks",
+                            tracks = histTracks.map { it.toIntegrationTrack() },
+                        ),
+                    )
+                }
+            }
             runCatching {
                 val streamRoot = apiGet("/stream?limit=25", useOAuth = true, requireOAuth = true)?.first
                 val streamTracks = streamRoot?.arr("collection").orEmpty().mapNotNull { elem ->
                     val obj = elem as? JsonObject ?: return@mapNotNull null
-                    parseTrack(obj.obj("track") ?: obj)?.toIntegrationTrack()
+                    parseTrack(obj.obj("track") ?: obj)
                 }
                 if (streamTracks.isNotEmpty()) {
+                    if (firstPersonalTrack == null) firstPersonalTrack = streamTracks.first()
                     addShelf(
                         IntegrationShelf(
                             id = "sc_stream",
                             title = "SoundCloud Feed",
                             subtitle = "Latest from people you follow",
                             kind = "tracks",
-                            tracks = streamTracks,
+                            tracks = streamTracks.map { it.toIntegrationTrack() },
                         ),
                     )
                 }
@@ -511,18 +613,35 @@ class SoundCloudModule : SourceModule, ServiceIntegrationModule, ModuleIdentity 
                 val likesRoot = apiGet("/me/likes/tracks?limit=25", useOAuth = true, requireOAuth = true)?.first
                 val likedTracks = likesRoot?.arr("collection").orEmpty().mapNotNull { elem ->
                     val obj = elem as? JsonObject ?: return@mapNotNull null
-                    parseTrack(obj.obj("track") ?: obj)?.toIntegrationTrack()
+                    parseTrack(obj.obj("track") ?: obj)
                 }
                 if (likedTracks.isNotEmpty()) {
+                    if (firstPersonalTrack == null) firstPersonalTrack = likedTracks.first()
                     addShelf(
                         IntegrationShelf(
                             id = "sc_liked",
                             title = "Liked on SoundCloud",
                             subtitle = "Your saved favorites",
                             kind = "tracks",
-                            tracks = likedTracks,
+                            tracks = likedTracks.map { it.toIntegrationTrack() },
                         ),
                     )
+                }
+            }
+            firstPersonalTrack?.let { seed ->
+                runCatching {
+                    val related = recommendations(seedTracks = listOf(seed.id.toString()), limit = 20)
+                    if (related.isNotEmpty()) {
+                        addShelf(
+                            IntegrationShelf(
+                                id = "sc_for_you_related",
+                                title = "Picked for you on SoundCloud",
+                                subtitle = "Based on ${seed.catalog.title}",
+                                kind = "tracks",
+                                tracks = related,
+                            ),
+                        )
+                    }
                 }
             }
             runCatching {
@@ -536,6 +655,29 @@ class SoundCloudModule : SourceModule, ServiceIntegrationModule, ModuleIdentity 
                             id = "sc_playlists",
                             title = "Your SoundCloud Playlists",
                             subtitle = "From your SoundCloud library",
+                            kind = "playlists",
+                            playlists = pls,
+                        ),
+                    )
+                }
+            }
+        }
+
+        // Personalized mixes & stations (Daily Drops / Weekly / Mixed Selections) ahead of global charts
+        runCatching {
+            val mixedRoot = apiGet("/mixed-selections?limit=10", useOAuth = true)?.first
+            mixedRoot?.arr("collection").orEmpty().forEachIndexed { idx, selEl ->
+                val sel = selEl as? JsonObject ?: return@forEachIndexed
+                val title = sel.str("title")?.takeIf { it.isNotBlank() } ?: return@forEachIndexed
+                val pls = sel.obj("items")?.arr("collection").orEmpty().mapNotNull { itemEl ->
+                    (itemEl as? JsonObject)?.let(::parsePlaylist)
+                }
+                if (pls.isNotEmpty()) {
+                    addShelf(
+                        IntegrationShelf(
+                            id = "sc_mixed_$idx",
+                            title = title,
+                            subtitle = "SoundCloud",
                             kind = "playlists",
                             playlists = pls,
                         ),
@@ -570,28 +712,6 @@ class SoundCloudModule : SourceModule, ServiceIntegrationModule, ModuleIdentity 
                 }
             }
         }
-
-        runCatching {
-            val mixedRoot = apiGet("/mixed-selections?limit=10", useOAuth = true)?.first
-            mixedRoot?.arr("collection").orEmpty().forEachIndexed { idx, selEl ->
-                val sel = selEl as? JsonObject ?: return@forEachIndexed
-                val title = sel.str("title")?.takeIf { it.isNotBlank() } ?: return@forEachIndexed
-                val pls = sel.obj("items")?.arr("collection").orEmpty().mapNotNull { itemEl ->
-                    (itemEl as? JsonObject)?.let(::parsePlaylist)
-                }
-                if (pls.isNotEmpty()) {
-                    addShelf(
-                        IntegrationShelf(
-                            id = "sc_mixed_$idx",
-                            title = title,
-                            subtitle = "SoundCloud",
-                            kind = "playlists",
-                            playlists = pls,
-                        ),
-                    )
-                }
-            }
-        }
         return shelves
     }
 
@@ -600,17 +720,64 @@ class SoundCloudModule : SourceModule, ServiceIntegrationModule, ModuleIdentity 
         seedArtists: List<String>,
         limit: Int,
     ): List<IntegrationTrack> {
-        val seedId = seedTracks.firstOrNull()
-            ?.substringAfterLast(':')
-            ?.trim()
-            ?.takeIf { it.isNotEmpty() && it.all(Char::isDigit) }
-            ?: return emptyList()
         val maxItems = limit.coerceIn(1, 30)
-        val root = apiGet("/tracks/$seedId/related?limit=$maxItems")?.first ?: return emptyList()
-        val parsed = root.arr("collection").orEmpty()
-            .mapNotNull { (it as? JsonObject)?.let(::parseTrack) }
-        val pool = parsed.filter { !it.isPreviewOnly }.ifEmpty { parsed }
-        return pool.map { it.toIntegrationTrack() }
+        val collected = LinkedHashMap<Long, ScTrack>()
+        val excludedIds = HashSet<Long>()
+
+        fun addParsed(items: List<ScTrack>) {
+            val pool = items.filter { !it.isPreviewOnly }.ifEmpty { items }
+            for (t in pool) {
+                if (t.id !in excludedIds) {
+                    collected.putIfAbsent(t.id, t)
+                }
+            }
+        }
+
+        for (rawSeed in seedTracks.take(3)) {
+            if (collected.size >= maxItems) break
+            val cleaned = rawSeed.trim()
+            if (cleaned.isEmpty()) continue
+            val numericId = cleaned.substringAfterLast(':').trim().takeIf { it.isNotEmpty() && it.all(Char::isDigit) }
+            if (numericId != null) {
+                numericId.toLongOrNull()?.let { excludedIds += it }
+                val root = apiGet("/tracks/$numericId/related?limit=$maxItems", useOAuth = true)?.first
+                val parsed = root?.arr("collection").orEmpty().mapNotNull { (it as? JsonObject)?.let(::parseTrack) }
+                addParsed(parsed)
+            } else {
+                val queryText = cleaned.removePrefix("query:").trim()
+                if (queryText.isEmpty()) continue
+                val searchRoot = apiGet("/search/tracks?q=${enc(queryText)}&limit=10", useOAuth = true)?.first
+                val found = searchRoot?.arr("collection").orEmpty().mapNotNull { (it as? JsonObject)?.let(::parseTrack) }
+                val anchor = found.firstOrNull { !it.isPreviewOnly } ?: found.firstOrNull()
+                if (anchor != null) {
+                    excludedIds += anchor.id
+                    val relRoot = apiGet("/tracks/${anchor.id}/related?limit=$maxItems", useOAuth = true)?.first
+                    val related = relRoot?.arr("collection").orEmpty().mapNotNull { (it as? JsonObject)?.let(::parseTrack) }
+                    addParsed(related)
+                    if (collected.size < maxItems) addParsed(found)
+                }
+            }
+        }
+
+        for (rawArtist in seedArtists.take(2)) {
+            if (collected.size >= maxItems) break
+            val cleaned = rawArtist.trim()
+            if (cleaned.isEmpty()) continue
+            val numericUserId = cleaned.substringAfterLast(':').trim().takeIf { it.isNotEmpty() && it.all(Char::isDigit) }
+            if (numericUserId != null) {
+                val root = apiGet("/users/$numericUserId/tracks?limit=$maxItems", useOAuth = true)?.first
+                val parsed = root?.arr("collection").orEmpty().mapNotNull { (it as? JsonObject)?.let(::parseTrack) }
+                addParsed(parsed)
+            } else {
+                val artistName = cleaned.removePrefix("name:").trim()
+                if (artistName.isEmpty()) continue
+                val root = apiGet("/search/tracks?q=${enc(artistName)}&limit=$maxItems", useOAuth = true)?.first
+                val parsed = root?.arr("collection").orEmpty().mapNotNull { (it as? JsonObject)?.let(::parseTrack) }
+                addParsed(parsed)
+            }
+        }
+
+        return collected.values.take(maxItems).map { it.toIntegrationTrack() }
     }
 
     override suspend fun resolveLink(url: String): ResolvedLinkResult? {
@@ -823,6 +990,9 @@ class SoundCloudModule : SourceModule, ServiceIntegrationModule, ModuleIdentity 
         val trackAuthorization: String?,
         val transcodings: List<JsonObject>,
         val isPreviewOnly: Boolean,
+        val userId: Long? = null,
+        val userAvatarUrl: String? = null,
+        val userPermalinkUrl: String? = null,
     ) {
         fun toIntegrationTrack() = IntegrationTrack(
             id = id.toString(),
@@ -870,6 +1040,9 @@ class SoundCloudModule : SourceModule, ServiceIntegrationModule, ModuleIdentity 
             trackAuthorization = item.str("track_authorization")?.takeIf { it.isNotBlank() },
             transcodings = transcodings,
             isPreviewOnly = !hasFull,
+            userId = user?.long("id"),
+            userAvatarUrl = upgradeArt(user?.str("avatar_url")),
+            userPermalinkUrl = user?.str("permalink_url")?.takeIf { it.isNotBlank() },
         )
     }
 

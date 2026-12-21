@@ -719,6 +719,7 @@ fun HomeScreen(
     val quickSourceFeed by viewModel.quickSourceFeed.collectAsStateWithLifecycle()
     val quickSourceLoading by viewModel.quickSourceLoading.collectAsStateWithLifecycle()
     val quickSourceNeedsSignIn by viewModel.quickSourceNeedsSignIn.collectAsStateWithLifecycle()
+    val quickSourceAccountSignedIn by viewModel.quickSourceAccountSignedIn.collectAsStateWithLifecycle()
 
     val speedDialItems by viewModel.speedDialItems.collectAsStateWithLifecycle()
     val pinnedItems by viewModel.pinnedItems.collectAsStateWithLifecycle()
@@ -1369,6 +1370,11 @@ fun HomeScreen(
                     QuickSourceSwitcherRow(
                         selected = quickHomeSource,
                         onSelect = { source -> viewModel.selectQuickHomeSource(source) },
+                        onRefresh = if (quickHomeSource != HomeViewModel.QuickHomeSource.YOUTUBE) {
+                            { viewModel.selectQuickHomeSource(quickHomeSource, forceRefresh = true) }
+                        } else {
+                            null
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(
@@ -1402,10 +1408,32 @@ fun HomeScreen(
                             }
                         }
                     } else {
+                        if (quickHomeSource == HomeViewModel.QuickHomeSource.SOUNDCLOUD && !quickSourceAccountSignedIn) {
+                            item(key = "quick_source_optional_signin", contentType = "sourceOptionalSignIn") {
+                                QuickSourceOptionalSignInBanner(
+                                    serviceName = quickHomeSource.label,
+                                    onSignIn = {
+                                        navController.navigate(
+                                            com.mochyy.mochymusic.ui.screens.settings.modules.moduleRoute(quickHomeSource.id),
+                                        )
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = HomeContentInset, vertical = 6.dp),
+                                )
+                            }
+                        }
                         val feed = quickSourceFeed
+                        val discoverItems = feed?.dailyDiscover.orEmpty().map { it.recommendation }.distinctBy { it.id }
                         val sections = feed?.homePage?.sections.orEmpty()
                         val categories = feed?.categories.orEmpty()
-                        if (feed == null || (sections.isEmpty() && categories.isEmpty())) {
+                        val personalizedCategories = categories.filter {
+                            it.kind == HomeCategory.Kind.BecauseYouLike || it.kind == HomeCategory.Kind.MoreLikeArtist
+                        }
+                        val otherCategories = categories.filterNot {
+                            it.kind == HomeCategory.Kind.BecauseYouLike || it.kind == HomeCategory.Kind.MoreLikeArtist
+                        }
+                        if (feed == null || (sections.isEmpty() && categories.isEmpty() && discoverItems.isEmpty())) {
                             item(key = "quick_source_empty", contentType = "sourceEmpty") {
                                 Column(
                                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -1436,6 +1464,39 @@ fun HomeScreen(
                                 }
                             }
                         } else {
+                            if (discoverItems.isNotEmpty()) {
+                                item(key = "qs_discover_title_${quickHomeSource.id}", contentType = "title") {
+                                    HomeSectionTitle(
+                                        title = stringResource(R.string.home_source_for_you),
+                                        label = feed.serviceName,
+                                    )
+                                }
+                                item(key = "qs_discover_row_${quickHomeSource.id}", contentType = "cardRow") {
+                                    HomeCardRow(
+                                        rowKey = "qsd_${quickHomeSource.id}",
+                                        items = discoverItems,
+                                        revealSeen = revealSeen,
+                                        key = { it.id },
+                                        content = ytItemCard,
+                                    )
+                                }
+                            }
+                            personalizedCategories.forEachIndexed { idx, category ->
+                                if (category.items.isNotEmpty()) {
+                                    item(key = "qs_pcat_title_${quickHomeSource.id}_$idx", contentType = "title") {
+                                        HomeSectionTitle(title = category.title, label = category.label ?: feed.serviceName)
+                                    }
+                                    item(key = "qs_pcat_row_${quickHomeSource.id}_$idx", contentType = "cardRow") {
+                                        HomeCardRow(
+                                            rowKey = "qspc_${quickHomeSource.id}_$idx",
+                                            items = category.items,
+                                            revealSeen = revealSeen,
+                                            key = { it.id },
+                                            content = ytItemCard,
+                                        )
+                                    }
+                                }
+                            }
                             sections.forEachIndexed { idx, section ->
                                 if (section.items.isNotEmpty()) {
                                     item(key = "qs_sec_title_${quickHomeSource.id}_$idx", contentType = "title") {
@@ -1452,7 +1513,7 @@ fun HomeScreen(
                                     }
                                 }
                             }
-                            categories.forEachIndexed { idx, category ->
+                            otherCategories.forEachIndexed { idx, category ->
                                 if (category.items.isNotEmpty()) {
                                     item(key = "qs_cat_title_${quickHomeSource.id}_$idx", contentType = "title") {
                                         HomeSectionTitle(title = category.title, label = category.label ?: feed.serviceName)
@@ -2168,6 +2229,7 @@ fun HomeScreen(
 private fun QuickSourceSwitcherRow(
     selected: HomeViewModel.QuickHomeSource,
     onSelect: (HomeViewModel.QuickHomeSource) -> Unit,
+    onRefresh: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     Row(
@@ -2199,6 +2261,74 @@ private fun QuickSourceSwitcherRow(
                     maxLines = 1,
                 )
             }
+        }
+        if (onRefresh != null) {
+            Spacer(Modifier.weight(1f))
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.10f))
+                    .border(0.6.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+                    .clickable(onClick = onRefresh),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.refresh),
+                    contentDescription = stringResource(R.string.home_source_retry),
+                    tint = Color.White.copy(alpha = 0.86f),
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickSourceOptionalSignInBanner(
+    serviceName: String,
+    onSignIn: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = modifier
+            .clip(RoundedCornerShape(18.dp))
+            .background(Color.White.copy(alpha = 0.08f))
+            .border(0.6.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(18.dp))
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+    ) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = stringResource(R.string.home_source_personalize_title, serviceName),
+                color = Color.White,
+                fontFamily = InterFontFamily,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                text = stringResource(R.string.home_source_personalize_body, serviceName),
+                color = Color.White.copy(alpha = 0.68f),
+                fontFamily = InterFontFamily,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+            )
+        }
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(50))
+                .background(Color.White)
+                .clickable(onClick = onSignIn)
+                .padding(horizontal = 14.dp, vertical = 7.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.home_source_signin_button),
+                color = Color.Black,
+                fontFamily = InterFontFamily,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+            )
         }
     }
 }
