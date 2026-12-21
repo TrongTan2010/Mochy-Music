@@ -1529,6 +1529,28 @@ fun HomeScreen(
                                     }
                                 }
                             }
+                            val shownTitles = (
+                                personalizedCategories.map { it.title } +
+                                    sections.map { it.title } +
+                                    otherCategories.map { it.title }
+                                ).mapTo(HashSet()) { it.trim().lowercase() }
+                            val extraArtistGroups = feed.artistGroups.filter { group ->
+                                group.items.size >= 2 && group.artistName.trim().lowercase() !in shownTitles
+                            }
+                            extraArtistGroups.forEachIndexed { idx, group ->
+                                item(key = "qs_art_title_${quickHomeSource.id}_$idx", contentType = "title") {
+                                    HomeSectionTitle(title = group.artistName, label = feed.serviceName)
+                                }
+                                item(key = "qs_art_row_${quickHomeSource.id}_$idx", contentType = "cardRow") {
+                                    HomeCardRow(
+                                        rowKey = "qsa_${quickHomeSource.id}_$idx",
+                                        items = group.items,
+                                        revealSeen = revealSeen,
+                                        key = { it.id },
+                                        content = ytItemCard,
+                                    )
+                                }
+                            }
                         }
                     }
                 } else {

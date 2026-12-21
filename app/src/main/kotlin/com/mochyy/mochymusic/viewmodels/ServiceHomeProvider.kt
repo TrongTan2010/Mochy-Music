@@ -54,7 +54,7 @@ data class ServiceHomeFeed(
  */
 object ServiceHomeProvider {
 
-    private const val MAX_TRACKS_PER_ROW = 16
+    private const val MAX_TRACKS_PER_ROW = 25
 
     /** the signed-in service that fills home ahead of the catalog, from the app graph's home stack */
     fun activeHomeModule(): ServiceIntegrationModule? = AppRoutes.homeServiceId()?.let(ServiceIntegrationBackend::module)
@@ -167,28 +167,28 @@ object ServiceHomeProvider {
                 val shortDef = async {
                     if (IntegrationCapability.TopStats in caps) {
                         withTimeoutOrNull(7_000L) {
-                            runCatching { mod.topStats("short_term", 12) }.getOrNull()
+                            runCatching { mod.topStats("short_term", 20) }.getOrNull()
                         }
                     } else null
                 }
                 val longDef = async {
                     if (!fastHome && IntegrationCapability.TopStats in caps) {
                         withTimeoutOrNull(7_000L) {
-                            runCatching { mod.topStats("long_term", 15) }.getOrNull()
+                            runCatching { mod.topStats("long_term", 20) }.getOrNull()
                         }
                     } else null
                 }
                 val historyDef = async {
                     if (IntegrationCapability.History in caps) {
                         withTimeoutOrNull(6_000L) {
-                            runCatching { mod.listeningHistory(limit = 16) }.getOrDefault(emptyList())
+                            runCatching { mod.listeningHistory(limit = 25) }.getOrDefault(emptyList())
                         }.orEmpty()
                     } else emptyList()
                 }
                 val playlistsDef = async {
                     if (!fastHome) {
                         withTimeoutOrNull(7_000L) {
-                            runCatching { mod.playlists(limit = 20) }.getOrDefault(emptyList())
+                            runCatching { mod.playlists(limit = 25) }.getOrDefault(emptyList())
                         }.orEmpty()
                     } else emptyList()
                 }
@@ -206,7 +206,8 @@ object ServiceHomeProvider {
 
             // 1. Add track shelves immediately, and expand playlist/album shelves in parallel with strict timeouts
             val playlistsToExpand = mutableListOf<com.mochyy.mochymusic.module.IntegrationPlaylist>()
-            var albumShelfToExpand: com.mochyy.mochymusic.module.IntegrationShelf? = null
+            val seenPlaylistIds = HashSet<String>()
+            val albumShelvesToExpand = mutableListOf<com.mochyy.mochymusic.module.IntegrationShelf>()
             for (shelf in shelves) {
                 if (shelf.tracks.isNotEmpty()) {
                     val items = resolveTracks(shelf.tracks)
@@ -219,12 +220,23 @@ object ServiceHomeProvider {
                         )
                     }
                 }
-                if (shelf.playlists.isNotEmpty() && playlistsToExpand.size < 4) {
-                    val remaining = 4 - playlistsToExpand.size
-                    playlistsToExpand += shelf.playlists.take(minOf(2, remaining))
+                if (shelf.playlists.isNotEmpty() && playlistsToExpand.size < 10) {
+                    val remaining = 10 - playlistsToExpand.size
+                    playlistsToExpand += shelf.playlists
+                        .filter { seenPlaylistIds.add(it.id) }
+                        .take(minOf(3, remaining))
                 }
-                if (shelf.albums.isNotEmpty() && albumShelfToExpand == null) {
-                    albumShelfToExpand = shelf
+                if (shelf.albums.isNotEmpty() && albumShelvesToExpand.size < 3) {
+                    albumShelvesToExpand += shelf
+                }
+            }
+            if (playlistsToExpand.size < 10) {
+                for (shelf in shelves) {
+                    if (playlistsToExpand.size >= 10) break
+                    val remaining = 10 - playlistsToExpand.size
+                    playlistsToExpand += shelf.playlists
+                        .filter { seenPlaylistIds.add(it.id) }
+                        .take(remaining)
                 }
             }
 
@@ -260,13 +272,16 @@ object ServiceHomeProvider {
                 )
             }
 
-            // Expand playlists & album shelf in parallel (never sequentially!)
+            // Expand playlists & album shelves in parallel with bounded concurrency (never sequentially!)
+            val expandGate = Semaphore(4)
             coroutineScope {
                 val plDefs = playlistsToExpand.map { pl ->
                     async {
-                        val plTracks = withTimeoutOrNull(4_500L) {
-                            runCatching { mod.playlistTracks(pl) }.getOrDefault(emptyList())
-                        }.orEmpty()
+                        val plTracks = expandGate.withPermit {
+                            withTimeoutOrNull(5_000L) {
+                                runCatching { mod.playlistTracks(pl) }.getOrDefault(emptyList())
+                            }.orEmpty()
+                        }
                         val items = resolveTracks(plTracks)
                         if (items.isNotEmpty()) {
                             HomeCategory(
@@ -280,25 +295,28 @@ object ServiceHomeProvider {
                         } else null
                     }
                 }
-                val albDef = async {
-                    val shelf = albumShelfToExpand ?: return@async null
-                    val featuredAlbumTracks = withTimeoutOrNull(4_500L) {
-                        expandAlbumsSample(mod, shelf.albums.take(3))
-                    }.orEmpty()
-                    val items = resolveTracks(featuredAlbumTracks)
-                    if (items.isNotEmpty()) {
-                        HomeCategory(
-                            id = "svc_${serviceId}_alb_${shelf.id}",
-                            kind = HomeCategory.Kind.NewFromArtists,
-                            title = shelf.title,
-                            items = items,
-                            thumbnailUrl = shelf.albums.firstOrNull()?.artworkUrl,
-                            label = serviceName,
-                        )
-                    } else null
+                val albDefs = albumShelvesToExpand.map { shelf ->
+                    async {
+                        val featuredAlbumTracks = expandGate.withPermit {
+                            withTimeoutOrNull(5_000L) {
+                                expandAlbumsSample(mod, shelf.albums.take(4))
+                            }.orEmpty()
+                        }
+                        val items = resolveTracks(featuredAlbumTracks)
+                        if (items.isNotEmpty()) {
+                            HomeCategory(
+                                id = "svc_${serviceId}_alb_${shelf.id}",
+                                kind = HomeCategory.Kind.NewFromArtists,
+                                title = shelf.title,
+                                items = items,
+                                thumbnailUrl = shelf.albums.firstOrNull()?.artworkUrl,
+                                label = serviceName,
+                            )
+                        } else null
+                    }
                 }
                 plDefs.awaitAll().filterNotNull().forEach { categories += it }
-                albDef.await()?.let { categories += it }
+                albDefs.awaitAll().filterNotNull().forEach { categories += it }
             }
 
             if (onPartial != null && (homeSections.isNotEmpty() || categories.isNotEmpty())) {
@@ -336,8 +354,8 @@ object ServiceHomeProvider {
                         artworkUrl = sample.thumbnailUrl,
                     )
                 }
-                .take(3)
-            val localFallbackTracks = localSeedSongs.take(4).mapNotNull { s ->
+                .take(5)
+            val localFallbackTracks = localSeedSongs.take(6).mapNotNull { s ->
                 val title = s.song.title.trim().takeIf { it.isNotBlank() } ?: return@mapNotNull null
                 val leadArtist = s.artists.firstOrNull()?.name?.trim().orEmpty()
                 val directServiceId = if (s.id.startsWith("svc:$serviceId:")) s.id.substringAfter("svc:$serviceId:") else null
@@ -358,14 +376,17 @@ object ServiceHomeProvider {
                 .ifEmpty { localFallbackTracks }
 
             val personalizationCategories = mutableListOf<HomeCategory>()
+            val recGate = Semaphore(4)
             coroutineScope {
-                val artistRowDefs = seedTopArtists.take(2).map { artist ->
+                val artistRowDefs = seedTopArtists.take(4).map { artist ->
                     async {
-                        val recs = withTimeoutOrNull(5_000L) {
-                            runCatching {
-                                mod.recommendations(seedArtists = listOf(artist.id), limit = 14)
-                            }.getOrDefault(emptyList())
-                        }.orEmpty()
+                        val recs = recGate.withPermit {
+                            withTimeoutOrNull(5_000L) {
+                                runCatching {
+                                    mod.recommendations(seedArtists = listOf(artist.id), limit = 20)
+                                }.getOrDefault(emptyList())
+                            }.orEmpty()
+                        }
                         val items = resolveTracks(recs)
                         if (items.isNotEmpty()) {
                             HomeCategory(
@@ -379,14 +400,16 @@ object ServiceHomeProvider {
                         } else null
                     }
                 }
-                val trackSeeds = seedTopTracks.filter { !it.id.isNullOrBlank() }.distinctBy { it.title.lowercase() }.take(2)
+                val trackSeeds = seedTopTracks.filter { !it.id.isNullOrBlank() }.distinctBy { it.title.lowercase() }.take(4)
                 val trackRowDefs = trackSeeds.map { trackSeed ->
                     async {
-                        val recs = withTimeoutOrNull(5_000L) {
-                            runCatching {
-                                mod.recommendations(seedTracks = listOf(trackSeed.id!!), limit = 14)
-                            }.getOrDefault(emptyList())
-                        }.orEmpty()
+                        val recs = recGate.withPermit {
+                            withTimeoutOrNull(5_000L) {
+                                runCatching {
+                                    mod.recommendations(seedTracks = listOf(trackSeed.id!!), limit = 20)
+                                }.getOrDefault(emptyList())
+                            }.orEmpty()
+                        }
                         val items = resolveTracks(recs)
                         if (items.isNotEmpty()) {
                             HomeCategory(
@@ -447,22 +470,22 @@ object ServiceHomeProvider {
             }
 
             // 4. Hero Carousel (DailyDiscover): reuse already-computed personalized tracks or quick recommendation call
-            val heroSeeds = seedTopTracks.take(4)
+            val heroSeeds = seedTopTracks.take(6)
             val alreadyPersonalized = personalizationCategories.flatMap { it.items.filterIsInstance<SongItem>() }.distinctBy { it.id }
-            val resolvedHeroRecs = if (alreadyPersonalized.size >= 6) {
-                alreadyPersonalized.take(10)
+            val resolvedHeroRecs = if (alreadyPersonalized.size >= 12) {
+                alreadyPersonalized.take(16)
             } else {
                 val heroRecs = withTimeoutOrNull(5_000L) {
                     runCatching {
                         mod.recommendations(
                             seedTracks = heroSeeds.mapNotNull { it.id }.take(2),
                             seedArtists = seedTopArtists.map { it.id }.take(2),
-                            limit = 12,
+                            limit = 18,
                         )
                     }.getOrDefault(emptyList())
                 }.orEmpty()
                     .ifEmpty { personalShelfTracks.ifEmpty { shelves.flatMap { it.tracks }.ifEmpty { recentHistory.map { it.track } } } }
-                (alreadyPersonalized + resolveTracks(heroRecs, limit = 10)).distinctBy { it.id }.take(10)
+                (alreadyPersonalized + resolveTracks(heroRecs, limit = 16)).distinctBy { it.id }.take(16)
             }
             val dailyDiscover = buildDailyDiscover(
                 recommendations = resolvedHeroRecs,
@@ -479,8 +502,13 @@ object ServiceHomeProvider {
 
             val artistGroups = buildArtistGroups(
                 topArtists = seedTopArtists,
-                allResolvedSongs = (resolvedHeroRecs + shortRotationItems + longFavItems + homeSections.flatMap { it.items.filterIsInstance<SongItem>() })
-                    .distinctBy { it.id },
+                allResolvedSongs = (
+                    resolvedHeroRecs +
+                        shortRotationItems +
+                        longFavItems +
+                        homeSections.flatMap { it.items.filterIsInstance<SongItem>() } +
+                        categories.flatMap { it.items.filterIsInstance<SongItem>() }
+                    ).distinctBy { it.id },
             )
 
             return ServiceHomeFeed(
@@ -503,7 +531,7 @@ object ServiceHomeProvider {
     ): List<IntegrationTrack> = coroutineScope {
         albums.map { album ->
             async {
-                runCatching { mod.albumTracks(album).take(3) }.getOrDefault(emptyList())
+                runCatching { mod.albumTracks(album).take(4) }.getOrDefault(emptyList())
             }
         }.awaitAll().flatten()
     }
@@ -530,8 +558,8 @@ object ServiceHomeProvider {
         if (seeds.isEmpty()) return emptyList()
 
         return recommendations
-            .distinctBy { it.artists.firstOrNull()?.name?.lowercase() ?: it.id }
-            .take(6)
+            .distinctBy { it.id }
+            .take(16)
             .mapIndexed { idx, rec ->
                 DailyDiscoverItem(
                     seed = seeds[idx % seeds.size],
@@ -548,25 +576,26 @@ object ServiceHomeProvider {
         if (allResolvedSongs.isEmpty()) return emptyList()
         val byArtistName = allResolvedSongs.groupBy { it.artists.firstOrNull()?.name?.trim()?.lowercase().orEmpty() }
         val fromTop = topArtists.mapNotNull { artist ->
-            val songs = byArtistName[artist.name.trim().lowercase()].orEmpty().take(5)
-            if (songs.isEmpty()) null else ArtistGroup(
+            val songs = byArtistName[artist.name.trim().lowercase()].orEmpty().take(12)
+            if (songs.size < 2) null else ArtistGroup(
                 artistName = artist.name,
                 artistId = null,
                 artistThumbnailUrl = artist.artworkUrl,
                 items = songs,
             )
         }
-        if (fromTop.isNotEmpty()) return fromTop.take(10)
+        if (fromTop.isNotEmpty()) return fromTop.take(8)
         return byArtistName.entries
-            .filter { (k, v) -> k.isNotBlank() && v.isNotEmpty() }
-            .take(10)
+            .filter { (k, v) -> k.isNotBlank() && v.size >= 2 }
+            .sortedByDescending { it.value.size }
+            .take(8)
             .map { (_, songs) ->
                 val displayName = songs.first().artists.firstOrNull()?.name ?: "Artist"
                 ArtistGroup(
                     artistName = displayName,
                     artistId = null,
                     artistThumbnailUrl = songs.first().thumbnail,
-                    items = songs.take(5),
+                    items = songs.take(12),
                 )
             }
     }

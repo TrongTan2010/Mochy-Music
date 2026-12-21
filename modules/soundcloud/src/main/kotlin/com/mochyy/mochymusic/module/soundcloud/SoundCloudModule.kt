@@ -55,7 +55,7 @@ class SoundCloudModule : SourceModule, ServiceIntegrationModule, ModuleIdentity 
     override val info = ModuleInfo(
         id = Id,
         name = "SoundCloud",
-        version = "1.3.1",
+        version = "1.3.2",
         description = "Stream, search, discover personalized mixes & trending charts, smart radio, and resolve SoundCloud links — optional sign-in for likes, history and playlists",
     )
 
@@ -113,7 +113,7 @@ class SoundCloudModule : SourceModule, ServiceIntegrationModule, ModuleIdentity 
     private val clientIdLock = Any()
     private val matches = ConcurrentHashMap<String, ScTrack>()
     private val misses = ConcurrentHashMap<String, Long>()
-    private val ioPool = Executors.newFixedThreadPool(6) { r ->
+    private val ioPool = Executors.newFixedThreadPool(8) { r ->
         Thread(r, "sc-home-io").apply { isDaemon = true }
     }
 
@@ -586,34 +586,34 @@ class SoundCloudModule : SourceModule, ServiceIntegrationModule, ModuleIdentity 
 
         val hasOAuth = oauthToken != null
         val histFuture = if (hasOAuth) asyncIo {
-            val histRoot = apiGet("/me/play-history/tracks?limit=25", useOAuth = true, requireOAuth = true)?.first
+            val histRoot = apiGet("/me/play-history/tracks?limit=30", useOAuth = true, requireOAuth = true)?.first
             histRoot?.arr("collection").orEmpty().mapNotNull { elem ->
                 val obj = elem as? JsonObject ?: return@mapNotNull null
                 parseTrack(obj.obj("track") ?: obj)
             }
         } else null
         val streamFuture = if (hasOAuth) asyncIo {
-            val streamRoot = apiGet("/stream?limit=25", useOAuth = true, requireOAuth = true)?.first
+            val streamRoot = apiGet("/stream?limit=30", useOAuth = true, requireOAuth = true)?.first
             streamRoot?.arr("collection").orEmpty().mapNotNull { elem ->
                 val obj = elem as? JsonObject ?: return@mapNotNull null
                 parseTrack(obj.obj("track") ?: obj)
             }
         } else null
         val likesFuture = if (hasOAuth) asyncIo {
-            val likesRoot = apiGet("/me/likes/tracks?limit=25", useOAuth = true, requireOAuth = true)?.first
+            val likesRoot = apiGet("/me/likes/tracks?limit=30", useOAuth = true, requireOAuth = true)?.first
             likesRoot?.arr("collection").orEmpty().mapNotNull { elem ->
                 val obj = elem as? JsonObject ?: return@mapNotNull null
                 parseTrack(obj.obj("track") ?: obj)
             }
         } else null
         val playlistsFuture = if (hasOAuth) asyncIo {
-            val plsRoot = apiGet("/me/playlists?limit=20", useOAuth = true, requireOAuth = true)?.first
+            val plsRoot = apiGet("/me/playlists?limit=25", useOAuth = true, requireOAuth = true)?.first
             plsRoot?.arr("collection").orEmpty().mapNotNull { elem ->
                 (elem as? JsonObject)?.let(::parsePlaylist)
             }
         } else null
         val mixedFuture = asyncIo {
-            val mixedRoot = apiGet("/mixed-selections?limit=8", useOAuth = true)?.first
+            val mixedRoot = apiGet("/mixed-selections?limit=12", useOAuth = true)?.first
             mixedRoot?.arr("collection").orEmpty().mapIndexedNotNull { idx, selEl ->
                 val sel = selEl as? JsonObject ?: return@mapIndexedNotNull null
                 val title = sel.str("title")?.takeIf { it.isNotBlank() } ?: return@mapIndexedNotNull null
@@ -630,9 +630,12 @@ class SoundCloudModule : SourceModule, ServiceIntegrationModule, ModuleIdentity 
             }
         }
         val chartSpecs = listOf(
-            Triple("sc_trending", "Trending on SoundCloud", "/charts?kind=trending&genre=${enc("soundcloud:genres:all-music")}&limit=20&linked_partitioning=1"),
-            Triple("sc_top", "Top 50 on SoundCloud", "/charts?kind=top&genre=${enc("soundcloud:genres:all-music")}&limit=20&linked_partitioning=1"),
-            Triple("sc_edm", "Electronic & Remix Charts", "/charts?kind=trending&genre=${enc("soundcloud:genres:electronic")}&limit=20&linked_partitioning=1"),
+            Triple("sc_trending", "Trending on SoundCloud", "/charts?kind=trending&genre=${enc("soundcloud:genres:all-music")}&limit=25&linked_partitioning=1"),
+            Triple("sc_top", "Top 50 on SoundCloud", "/charts?kind=top&genre=${enc("soundcloud:genres:all-music")}&limit=25&linked_partitioning=1"),
+            Triple("sc_edm", "Electronic & Remix Charts", "/charts?kind=trending&genre=${enc("soundcloud:genres:electronic")}&limit=25&linked_partitioning=1"),
+            Triple("sc_dance", "Dance & EDM Hits", "/charts?kind=trending&genre=${enc("soundcloud:genres:danceedm")}&limit=25&linked_partitioning=1"),
+            Triple("sc_pop", "Pop Trending on SoundCloud", "/charts?kind=trending&genre=${enc("soundcloud:genres:pop")}&limit=25&linked_partitioning=1"),
+            Triple("sc_hiphop", "Hip-Hop & Rap Charts", "/charts?kind=trending&genre=${enc("soundcloud:genres:hiphoprap")}&limit=25&linked_partitioning=1"),
         )
         val chartFutures = chartSpecs.map { (id, title, path) ->
             asyncIo {

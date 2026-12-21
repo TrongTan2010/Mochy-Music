@@ -1,8 +1,8 @@
 {
   "packId": "com.mochyy.pack.spotify",
   "name": "Spotify",
-  "version": "3.5.1",
-  "versionCode": 9,
+  "version": "3.5.2",
+  "versionCode": 10,
   "description": "Import Spotify playlists, liked songs and albums, browse Spotify home shelves, search Spotify, use Spotify canvas, and fetch Spotify synced lyrics.",
   "author": "Mochy",
   "sourceUrl": "https://github.com/TrongTan2010/Mochy-Music",

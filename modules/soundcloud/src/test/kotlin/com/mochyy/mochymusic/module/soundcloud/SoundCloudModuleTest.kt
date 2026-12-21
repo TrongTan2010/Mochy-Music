@@ -114,7 +114,7 @@ class SoundCloudModuleTest {
             }
         """.trimIndent()
         val host = object : ModuleHost {
-            val map = HashMap<String, String>()
+            val map = java.util.concurrent.ConcurrentHashMap<String, String>()
             override val storage = object : ModuleStorage {
                 override fun get(key: String) = map[key]
                 override fun set(key: String, value: String?) {
@@ -188,7 +188,7 @@ class SoundCloudModuleTest {
         val sampleId = "c".repeat(32)
         val remixTrack = """{"kind":"track","id":8888,"title":"Nguoi Dung (QKhanh Remix) - Jack","duration":263000,"full_duration":263000,"policy":"ALLOW","user":{"username":"HYO REMIX"},"media":{"transcodings":[{"url":"https://api-v2.soundcloud.com/media/sc:8888/stream/progressive","preset":"mp3_1_0","snipped":false,"format":{"protocol":"progressive","mime_type":"audio/mpeg"}}]}}"""
         val host = object : ModuleHost {
-            val map = HashMap<String, String>()
+            val map = java.util.concurrent.ConcurrentHashMap<String, String>()
             override val storage = object : ModuleStorage {
                 override fun get(key: String) = map[key]
                 override fun set(key: String, value: String?) {
@@ -234,7 +234,7 @@ class SoundCloudModuleTest {
         val t1 = """{"kind":"track","id":101,"title":"Dem Nay (Remix)","duration":210000,"full_duration":210000,"policy":"ALLOW","user":{"id":501,"username":"DJ Viet","avatar_url":"https://i1.sndcdn.com/u1-large.jpg","permalink_url":"https://soundcloud.com/djviet"},"media":{"transcodings":[{"url":"https://sc/101","snipped":false,"format":{"protocol":"progressive","mime_type":"audio/mpeg"}}]}}"""
         val t2 = """{"kind":"track","id":102,"title":"Related Remix","duration":200000,"full_duration":200000,"policy":"ALLOW","user":{"id":502,"username":"DJ Two"},"media":{"transcodings":[{"url":"https://sc/102","snipped":false,"format":{"protocol":"progressive","mime_type":"audio/mpeg"}}]}}"""
         val host = object : ModuleHost {
-            val map = HashMap<String, String>()
+            val map = java.util.concurrent.ConcurrentHashMap<String, String>()
             override val storage = object : ModuleStorage {
                 override fun get(key: String) = map[key]
                 override fun set(key: String, value: String?) {

@@ -57,7 +57,7 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
     override val info = ModuleInfo(
         id = Id,
         name = "Spotify",
-        version = "3.5.1",
+        version = "3.5.2",
         description = "Import Spotify playlists, liked songs and albums, browse personalized Spotify home shelves & recommendations, search Spotify, use Spotify canvas, and fetch Spotify synced lyrics",
     )
 
@@ -106,7 +106,7 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
     private val missCache = ConcurrentHashMap<String, Long>()
     private val lyricsCache = ConcurrentHashMap<String, String>()
     private val lyricsMissCache = ConcurrentHashMap<String, Long>()
-    private val ioPool = Executors.newFixedThreadPool(5) { r ->
+    private val ioPool = Executors.newFixedThreadPool(6) { r ->
         Thread(r, "sp-home-io").apply { isDaemon = true }
     }
 
@@ -592,12 +592,12 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
             }
         }
 
-        // Run home Pathfinder, recently played, top tracks, playlists, and saved albums in parallel (~1-2s total)
+        // Run home Pathfinder, recently played, short/medium top tracks, library playlists + liked songs, and saved albums in parallel (~1-2s total)
         val homeVars = buildJsonObject {
             put("timeZone", TimeZone.getDefault().id)
             put("sp_t", "")
             put("facet", "")
-            put("sectionItemsLimit", 12)
+            put("sectionItemsLimit", 20)
             put("includeHomeChapterVideoCards", false)
             put("homeEndUserIntegration", "INTEGRATION_WEB_PLAYER")
             put("includeEpisodeContentRatingsV2", false)
@@ -609,7 +609,7 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
             root?.let(::parsePathfinderHomeShelves).orEmpty()
         }
         val recentFuture = asyncIo {
-            val recent = webApiGetJson("$ApiBase/me/player/recently-played?limit=20")
+            val recent = webApiGetJson("$ApiBase/me/player/recently-played?limit=25")
             (recent?.get("items") as? JsonArray).orEmpty().mapNotNull { elem ->
                 val obj = elem as? JsonObject ?: return@mapNotNull null
                 val trackObj = obj.obj("track") ?: return@mapNotNull null
@@ -617,10 +617,29 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
             }
         }
         val topFuture = asyncIo {
-            val top = webApiGetJson("$ApiBase/me/top/tracks?limit=20&time_range=short_term")
+            val top = webApiGetJson("$ApiBase/me/top/tracks?limit=25&time_range=short_term")
             (top?.get("items") as? JsonArray).orEmpty().mapNotNull { elem ->
                 (elem as? JsonObject)?.let(::parseWebApiTrack)
             }
+        }
+        val mediumTopFuture = asyncIo {
+            val top = webApiGetJson("$ApiBase/me/top/tracks?limit=25&time_range=medium_term")
+            (top?.get("items") as? JsonArray).orEmpty().mapNotNull { elem ->
+                (elem as? JsonObject)?.let(::parseWebApiTrack)
+            }
+        }
+        val playlistsAndLikedFuture = asyncIo {
+            val playlists = fetchPlaylistsSync(limit = 25)
+            val liked = playlists.firstOrNull { it.isLiked }
+            val likedTracks = if (liked != null) {
+                runCatching { fetchPlaylistTracksSync(liked).take(25) }.getOrDefault(emptyList())
+            } else {
+                emptyList()
+            }
+            playlists to likedTracks
+        }
+        val albumsFuture = asyncIo {
+            fetchSavedAlbumsSync(limit = 20)
         }
 
         homeFuture.awaitSec(7L).orEmpty().forEach(::addShelf)
@@ -651,22 +670,33 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
             )
         }
 
+        val mediumTopTracks = mediumTopFuture.awaitSec(6L).orEmpty()
+        val topTrackIds = topTracks.mapNotNull { it.id }.toSet()
+        val distinctMediumTracks = mediumTopTracks.filter { it.id == null || it.id !in topTrackIds }
+        if (distinctMediumTracks.size >= 4) {
+            addShelf(
+                IntegrationShelf(
+                    id = "spotify_medium_top_tracks",
+                    title = "Your Medium-Term Favorites",
+                    subtitle = "Tracks you keep coming back to",
+                    kind = "tracks",
+                    tracks = mediumTopTracks,
+                ),
+            )
+        }
+
         // 3. Liked songs, user playlists & saved albums
-        val playlists = runCatching { playlists(limit = 16) }.getOrDefault(emptyList())
-        val liked = playlists.firstOrNull { it.isLiked }
-        if (liked != null) {
-            val likedTracks = runCatching { playlistTracks(liked).take(16) }.getOrDefault(emptyList())
-            if (likedTracks.isNotEmpty()) {
-                addShelf(
-                    IntegrationShelf(
-                        id = "spotify_liked",
-                        title = "Spotify Liked Songs",
-                        subtitle = "Your saved favorites",
-                        kind = "tracks",
-                        tracks = likedTracks,
-                    ),
-                )
-            }
+        val (playlists, likedTracks) = playlistsAndLikedFuture.awaitSec(7L) ?: (emptyList<IntegrationPlaylist>() to emptyList())
+        if (likedTracks.isNotEmpty()) {
+            addShelf(
+                IntegrationShelf(
+                    id = "spotify_liked",
+                    title = "Spotify Liked Songs",
+                    subtitle = "Your saved favorites",
+                    kind = "tracks",
+                    tracks = likedTracks,
+                ),
+            )
         }
         val userPlaylists = playlists.filterNot { it.isLiked }
         if (userPlaylists.isNotEmpty()) {
@@ -680,7 +710,7 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
                 ),
             )
         }
-        val albums = runCatching { savedAlbums(limit = 12) }.getOrDefault(emptyList())
+        val albums = albumsFuture.awaitSec(6L).orEmpty()
         if (albums.isNotEmpty()) {
             addShelf(
                 IntegrationShelf(
@@ -924,7 +954,9 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
 
     // ---- playlists -----------------------------------------------------------------------------
 
-    override suspend fun playlists(limit: Int): List<IntegrationPlaylist> {
+    override suspend fun playlists(limit: Int): List<IntegrationPlaylist> = fetchPlaylistsSync(limit)
+
+    private fun fetchPlaylistsSync(limit: Int): List<IntegrationPlaylist> {
         ensureToken() ?: return emptyList()
         val maxItems = limit.coerceIn(1, 500)
 
@@ -976,7 +1008,10 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
         return result
     }
 
-    override suspend fun playlistTracks(playlist: IntegrationPlaylist): List<IntegrationTrack> {
+    override suspend fun playlistTracks(playlist: IntegrationPlaylist): List<IntegrationTrack> =
+        fetchPlaylistTracksSync(playlist)
+
+    private fun fetchPlaylistTracksSync(playlist: IntegrationPlaylist): List<IntegrationTrack> {
         ensureToken()
 
         // 1. Pathfinder when captured
@@ -1002,7 +1037,9 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
 
     // ---- saved albums --------------------------------------------------------------------------
 
-    override suspend fun savedAlbums(limit: Int): List<IntegrationAlbum> {
+    override suspend fun savedAlbums(limit: Int): List<IntegrationAlbum> = fetchSavedAlbumsSync(limit)
+
+    private fun fetchSavedAlbumsSync(limit: Int): List<IntegrationAlbum> {
         ensureToken() ?: return emptyList()
         val maxItems = limit.coerceIn(1, 500)
         val out = LinkedHashMap<String, IntegrationAlbum>()
@@ -1969,13 +2006,14 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
             val playlists = mutableListOf<IntegrationPlaylist>()
             for (itemEl in rawItems) {
                 val wrapper = (itemEl as? JsonObject)?.obj("content") ?: continue
-                val wrapperType = wrapper.str("__typename").orEmpty()
                 val data = wrapper.obj("data") ?: continue
                 val dataType = data.str("__typename").orEmpty()
+                if (dataType == "Episode" || dataType == "Podcast") continue
                 val uri = data.str("uri") ?: wrapper.str("_uri") ?: continue
+                if (uri.startsWith("spotify:episode:") || uri.startsWith("spotify:show:")) continue
                 val id = uri.substringAfterLast(":").takeIf(String::isNotBlank) ?: continue
                 when {
-                    wrapperType == "TrackResponseWrapper" && dataType == "Track" -> {
+                    dataType == "Track" || uri.startsWith("spotify:track:") -> {
                         val name = data.str("name")?.takeIf(String::isNotBlank) ?: continue
                         val albumObj = data.obj("albumOfTrack")
                         val cover = largestImage(albumObj?.path("coverArt", "sources") as? JsonArray)
@@ -1990,7 +2028,7 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
                             sourceId = "spotify:track:$id",
                         )
                     }
-                    wrapperType == "AlbumResponseWrapper" && dataType == "Album" -> {
+                    dataType == "Album" || uri.startsWith("spotify:album:") -> {
                         val name = data.str("name")?.takeIf(String::isNotBlank) ?: continue
                         val cover = largestImage(data.path("coverArt", "sources") as? JsonArray)
                         albums += IntegrationAlbum(
@@ -2001,7 +2039,7 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
                             shareUrl = shareUrlFor("album", id),
                         )
                     }
-                    wrapperType == "PlaylistResponseWrapper" && dataType == "Playlist" -> {
+                    dataType == "Playlist" || uri.startsWith("spotify:playlist:") -> {
                         val name = data.str("name")?.takeIf(String::isNotBlank) ?: continue
                         val owner = data.path("ownerV2", "data")?.let { (it as? JsonObject)?.str("name") }
                         val cover = largestImage((data.path("images", "items") as? JsonArray)?.firstOrNull()?.path("sources") as? JsonArray)

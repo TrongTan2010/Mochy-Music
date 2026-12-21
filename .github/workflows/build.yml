@@ -132,16 +132,17 @@ jobs:
           set -euo pipefail
           mkdir -p release-assets
           ARM64_APK=$(ls app/build/outputs/apk/arm64Foss/release/*.apk | head -n 1)
-          cp "$ARM64_APK" release-assets/MochyMusic-v1.5.6_arm64-v8a.apk
+          cp "$ARM64_APK" release-assets/MochyMusic-v1.5.7_arm64-v8a.apk
           cp apk-generated/packs/mochy-spotify.mochypck release-assets/mochy-spotify.mochypck
           cp apk-generated/packs/mochy-soundcloud.mochypck release-assets/mochy-soundcloud.mochypck
-          TAG="v1.5.6"
-          TITLE="Mochy Music v1.5.6"
-          NOTES="Mochy Music v1.5.6 (${GITHUB_SHA::8}) — Sửa treo loading trên trang chủ SoundCloud & Spotify (tải nhanh ~1–2 giây) và thêm dòng chữ «Đang nâng cấp chất lượng…» giống BitChord.
+          TAG="v1.5.7"
+          TITLE="Mochy Music v1.5.7"
+          NOTES="Mochy Music v1.5.7 (${GITHUB_SHA::8}) — Mở rộng dày dặn trang chủ SoundCloud & Spotify (nhiều hàng và nhiều bài hơn hẳn, vẫn tải nhanh từng phần).
 
-          • Sửa lỗi treo khung xám (skeleton) trên SoundCloud & Spotify Home: bỏ bước dò YouTube TrackMatcher cho từng bài khi mở trang chủ, song song hoá toàn bộ request trong SoundCloud v1.3.1 & Spotify v3.5.1, giới hạn timeout rõ ràng và hiển thị từng phần ngay khi có dữ liệu (rút ngắn từ >60 giây xuống ~1–2 giây).
-          • Thêm dòng chữ «Đang nâng cấp chất lượng…» giống BitChord: hiện ngay lập tức phía trên tên bài hát và trên huy hiệu định dạng ngay khi bắt đầu tìm bản Lossless/Hi-Res (kể cả với bài đã cache), rồi chuyển sang «Đang nâng cấp từ Opus lên FLAC…» khi nạp luồng mới.
-          • Sửa thứ tự giải mã keystore trên CI để cả 2 pack Spotify & SoundCloud đều ký chung release.keystore với APK.
+          • Tăng số lượng bài mỗi hàng từ 16 lên 25, mở rộng hàng «Dành cho bạn» từ 6 lên 16 bài, tăng hàng cá nhân hoá («Vì bạn thích» & «Tương tự nghệ sĩ») lên tối đa 8 hàng, và hiển thị thêm các hàng nghệ sĩ nổi bật.
+          • Mở rộng đồng thời tối đa 10 playlist (trước đây chỉ 4) và tối đa 3 kệ album (trước đây chỉ 1) song song với Semaphore(4), giữ tốc độ tải nhanh ~1–2 giây đầu tiên.
+          • SoundCloud v1.3.2: nâng lên 6 bảng xếp hạng song song (Trending, Top 50, Electronic & Remix, Dance & EDM, Pop, Hip-Hop & Rap — 25 bài/bảng) và tăng giới hạn mixed-selections/lịch sử/likes/feed lên 25–30 bài.
+          • Spotify v3.5.2: tăng sectionItemsLimit lên 20, nới bộ lọc parsePathfinderHomeShelves để không bỏ sót kệ playlist/album/track, thêm kệ «Your Medium-Term Favorites» và chạy song song toàn bộ 6 luồng tải dữ liệu.
           • Ký bằng keystore cố định — cập nhật đè trực tiếp lên v1.3.2+."
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \
             --title "$TITLE" \
