@@ -343,7 +343,7 @@ private fun CustomiseSectionContent(section: CustomiseSection, fontSectionState:
                     category = if (com.mochyy.mochymusic.ui.screens.settings.customVi()) "Kiểu Mini Player" else "Mini player styles",
                     styles = MiniPlayerStyle.entries,
                     selected = miniStyle,
-                    nameOf = com.mochyy.mochymusic.ui.screens.settings::miniPlayerStyleLabel,
+                    nameOf = { com.mochyy.mochymusic.ui.screens.settings.miniPlayerStyleLabel(it) },
                     onSelect = setMiniStyle,
                     modifier = pagerBleed,
                 ) { com.mochyy.mochymusic.ui.screens.settings.MiniPlayerStylePreview(style = it) }
