@@ -21,8 +21,8 @@ extensions.configure<ApplicationExtension> {
         applicationId = "com.mochyy.mochymusic.pack.spotify"
         minSdk = 26
         targetSdk = 37
-        versionCode = 11
-        versionName = "3.5.3"
+        versionCode = 12
+        versionName = "3.5.4"
     }
 
     signingConfigs {

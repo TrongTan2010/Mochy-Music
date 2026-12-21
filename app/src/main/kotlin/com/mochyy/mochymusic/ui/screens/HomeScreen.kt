@@ -1483,8 +1483,16 @@ fun HomeScreen(
                             }
                             personalizedCategories.forEachIndexed { idx, category ->
                                 if (category.items.isNotEmpty()) {
+                                    val artistHeaderId = if (category.kind == HomeCategory.Kind.MoreLikeArtist) {
+                                        val raw = category.id.substringAfter("_artist_", "").takeIf { it.isNotBlank() }
+                                        com.mochyy.mochymusic.viewmodels.ServiceArtistProvider.encodeArtistId(feed.serviceId, raw, category.title)
+                                    } else null
                                     item(key = "qs_pcat_title_${quickHomeSource.id}_$idx", contentType = "title") {
-                                        HomeSectionTitle(title = category.title, label = category.label ?: feed.serviceName)
+                                        HomeSectionTitle(
+                                            title = category.title,
+                                            label = category.label ?: feed.serviceName,
+                                            onClick = artistHeaderId?.let { id -> { navController.navigate("artist/$id") } },
+                                        )
                                     }
                                     item(key = "qs_pcat_row_${quickHomeSource.id}_$idx", contentType = "cardRow") {
                                         HomeCardRow(
@@ -1539,7 +1547,11 @@ fun HomeScreen(
                             }
                             extraArtistGroups.forEachIndexed { idx, group ->
                                 item(key = "qs_art_title_${quickHomeSource.id}_$idx", contentType = "title") {
-                                    HomeSectionTitle(title = group.artistName, label = feed.serviceName)
+                                    HomeSectionTitle(
+                                        title = group.artistName,
+                                        label = feed.serviceName,
+                                        onClick = group.artistId?.let { id -> { navController.navigate("artist/$id") } },
+                                    )
                                 }
                                 item(key = "qs_art_row_${quickHomeSource.id}_$idx", contentType = "cardRow") {
                                     HomeCardRow(

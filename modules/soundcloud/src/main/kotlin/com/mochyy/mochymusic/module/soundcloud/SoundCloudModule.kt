@@ -55,7 +55,7 @@ class SoundCloudModule : SourceModule, ServiceIntegrationModule, ModuleIdentity 
     override val info = ModuleInfo(
         id = Id,
         name = "SoundCloud",
-        version = "1.3.3",
+        version = "1.3.4",
         description = "Stream, search, discover personalized mixes & trending charts, smart radio, and resolve SoundCloud links — optional sign-in for likes, history and playlists",
     )
 
@@ -450,13 +450,27 @@ class SoundCloudModule : SourceModule, ServiceIntegrationModule, ModuleIdentity 
         val cleaned = query.trim()
         if (cleaned.isEmpty()) return IntegrationSearchResult()
         val maxItems = limit.coerceIn(1, 50)
-        val tracksObj = apiGet("/search/tracks?q=${enc(cleaned)}&limit=$maxItems")?.first
-        val tracks = tracksObj?.arr("collection").orEmpty()
-            .mapNotNull { (it as? JsonObject)?.let(::parseTrack)?.toIntegrationTrack() }
-        val playlistsObj = apiGet("/search/playlists_without_albums?q=${enc(cleaned)}&limit=${maxItems.coerceAtMost(20)}")?.first
-        val playlists = playlistsObj?.arr("collection").orEmpty()
-            .mapNotNull { elem -> (elem as? JsonObject)?.let(::parsePlaylist) }
-        return IntegrationSearchResult(tracks = tracks, playlists = playlists)
+        getClientId(forceRefresh = false)
+        val deadlineMs = System.currentTimeMillis() + 3_500L
+        val tracksFut = asyncIo {
+            val tracksObj = apiGet("/search/tracks?q=${enc(cleaned)}&limit=$maxItems")?.first
+            tracksObj?.arr("collection").orEmpty()
+                .mapNotNull { (it as? JsonObject)?.let(::parseTrack)?.toIntegrationTrack() }
+        }
+        val usersFut = asyncIo {
+            val usersObj = apiGet("/search/users?q=${enc(cleaned)}&limit=${maxItems.coerceAtMost(15)}")?.first
+            usersObj?.arr("collection").orEmpty()
+                .mapNotNull { (it as? JsonObject)?.let(::parseUser) }
+        }
+        val playlistsFut = asyncIo {
+            val playlistsObj = apiGet("/search/playlists_without_albums?q=${enc(cleaned)}&limit=${maxItems.coerceAtMost(20)}")?.first
+            playlistsObj?.arr("collection").orEmpty()
+                .mapNotNull { elem -> (elem as? JsonObject)?.let(::parsePlaylist) }
+        }
+        val tracks = tracksFut.awaitUntil(deadlineMs).orEmpty()
+        val artists = usersFut.awaitUntil(deadlineMs).orEmpty()
+        val playlists = playlistsFut.awaitUntil(deadlineMs).orEmpty()
+        return IntegrationSearchResult(tracks = tracks, artists = artists, playlists = playlists)
     }
 
     override suspend fun playlists(limit: Int): List<IntegrationPlaylist> {
@@ -786,12 +800,19 @@ class SoundCloudModule : SourceModule, ServiceIntegrationModule, ModuleIdentity 
     }
 
     override suspend fun resolveLink(url: String): ResolvedLinkResult? {
-        val hostName = runCatching { URI(url.trim()).host?.lowercase(Locale.ROOT) }.getOrNull() ?: return null
+        val trimmed = url.trim()
+        val hostName = runCatching { URI(trimmed).host?.lowercase(Locale.ROOT) }.getOrNull() ?: return null
         val allowed = hostName == "soundcloud.com" ||
             hostName.endsWith(".soundcloud.com") ||
             hostName == "on.soundcloud.com"
         if (!allowed) return null
-        val (root, activeClientId) = apiGet("/resolve?url=${enc(url.trim())}") ?: return null
+
+        // Fast-path canonical SoundCloud user/uploader URL: https://soundcloud.com/users/<numericId>
+        UserUrlIdRegex.find(trimmed)?.groupValues?.getOrNull(1)?.let { directUserId ->
+            return resolveUserProfile(userObjOpt = null, userId = directUserId)
+        }
+
+        val (root, activeClientId) = apiGet("/resolve?url=${enc(trimmed)}") ?: return null
         val kind = root.str("kind")?.lowercase(Locale.ROOT)
         return when (kind) {
             "track" -> {
@@ -803,7 +824,7 @@ class SoundCloudModule : SourceModule, ServiceIntegrationModule, ModuleIdentity 
                     ownerName = track.catalog.artist,
                     ownerUrl = root.obj("user")?.str("permalink_url"),
                     artworkUrl = track.artworkUrl,
-                    shareUrl = track.permalinkUrl ?: url.trim(),
+                    shareUrl = track.permalinkUrl ?: trimmed,
                     tracks = listOf(track.toIntegrationTrack()),
                 )
             }
@@ -820,12 +841,70 @@ class SoundCloudModule : SourceModule, ServiceIntegrationModule, ModuleIdentity 
                     ownerAvatarUrl = upgradeArt(owner?.str("avatar_url")),
                     ownerUrl = owner?.str("permalink_url"),
                     artworkUrl = upgradeArt(root.str("artwork_url")) ?: tracks.firstOrNull()?.artworkUrl,
-                    shareUrl = root.str("permalink_url") ?: url.trim(),
+                    shareUrl = root.str("permalink_url") ?: trimmed,
                     tracks = tracks,
                 )
             }
+            "user" -> {
+                val uid = root.long("id")?.toString() ?: return null
+                resolveUserProfile(userObjOpt = root, userId = uid)
+            }
             else -> null
         }
+    }
+
+    private fun resolveUserProfile(userObjOpt: JsonObject?, userId: String): ResolvedLinkResult? {
+        getClientId(forceRefresh = false)
+        val deadlineMs = System.currentTimeMillis() + 4_000L
+        val userFut = if (userObjOpt != null) null else asyncIo {
+            apiGet("/users/$userId", useOAuth = true)?.first
+        }
+        val topTracksFut = asyncIo {
+            val root = apiGet("/users/$userId/toptracks?limit=25&linked_partitioning=1", useOAuth = true)?.first
+            root?.arr("collection").orEmpty().mapNotNull { (it as? JsonObject)?.let(::parseTrack) }
+        }
+        val uploadsFut = asyncIo {
+            val root = apiGet("/users/$userId/tracks?limit=40&linked_partitioning=1", useOAuth = true)?.first
+            root?.arr("collection").orEmpty().mapNotNull { (it as? JsonObject)?.let(::parseTrack) }
+        }
+        val userObj = userObjOpt ?: userFut?.awaitUntil(deadlineMs)
+        val topTracks = topTracksFut.awaitUntil(deadlineMs).orEmpty()
+        val uploads = uploadsFut.awaitUntil(deadlineMs).orEmpty()
+        val combined = LinkedHashMap<Long, ScTrack>()
+        topTracks.forEach { combined.putIfAbsent(it.id, it) }
+        uploads.forEach { combined.putIfAbsent(it.id, it) }
+        val tracks = combined.values.map { it.toIntegrationTrack() }
+        if (userObj == null && tracks.isEmpty()) return null
+
+        val name = userObj?.str("username")?.takeIf { it.isNotBlank() }
+            ?: userObj?.str("full_name")?.takeIf { it.isNotBlank() }
+            ?: tracks.firstOrNull()?.artist?.takeIf { it.isNotBlank() }
+            ?: "SoundCloud"
+        val avatar = upgradeArt(userObj?.str("avatar_url")) ?: tracks.firstOrNull()?.artworkUrl
+        val banner = userObj?.obj("visuals")?.arr("visuals")?.firstOrNull()
+            ?.let { (it as? JsonObject)?.str("visual_url") }
+            ?.takeIf { it.isNotBlank() }
+        val bio = userObj?.str("description")?.trim()?.takeIf { it.isNotBlank() }
+        val followers = userObj?.long("followers_count")
+        val trackCount = userObj?.int("track_count")
+        val statsText = listOfNotNull(
+            followers?.takeIf { it > 0L }?.let { "${formatCompactCount(it)} followers" },
+            trackCount?.takeIf { it > 0 }?.let { "$it tracks" },
+        ).joinToString(" · ")
+        val permalink = userObj?.str("permalink_url")?.takeIf { it.isNotBlank() }
+            ?: "https://soundcloud.com/users/$userId"
+
+        return ResolvedLinkResult(
+            kind = "artist",
+            id = userId,
+            name = name,
+            ownerName = bio,
+            ownerAvatarUrl = banner,
+            ownerUrl = statsText.ifBlank { null },
+            artworkUrl = avatar,
+            shareUrl = permalink,
+            tracks = tracks,
+        )
     }
 
     override suspend fun matchTrackLink(
@@ -846,12 +925,11 @@ class SoundCloudModule : SourceModule, ServiceIntegrationModule, ModuleIdentity 
         return best?.permalinkUrl
     }
 
-    override fun shareUrlFor(kind: String, id: String): String? =
-        if (kind == "track" && id.isNotBlank() && id.all(Char::isDigit)) {
-            "https://soundcloud.com/tracks/$id"
-        } else {
-            null
-        }
+    override fun shareUrlFor(kind: String, id: String): String? = when (kind.lowercase(Locale.ROOT)) {
+        "track" -> id.takeIf { it.isNotBlank() && it.all(Char::isDigit) }?.let { "https://soundcloud.com/tracks/$it" }
+        "artist", "user" -> id.takeIf { it.isNotBlank() && it.all(Char::isDigit) }?.let { "https://soundcloud.com/users/$it" }
+        else -> null
+    }
 
     // ---- HTTP & client_id discovery ------------------------------------------------------------
 
@@ -1013,6 +1091,7 @@ class SoundCloudModule : SourceModule, ServiceIntegrationModule, ModuleIdentity 
             artworkUrl = artworkUrl,
             shareUrl = permalinkUrl ?: "https://soundcloud.com/tracks/$id",
             sourceId = "soundcloud:track:$id",
+            artistId = userId?.toString(),
         )
     }
 
@@ -1054,6 +1133,34 @@ class SoundCloudModule : SourceModule, ServiceIntegrationModule, ModuleIdentity 
             userAvatarUrl = upgradeArt(user?.str("avatar_url")),
             userPermalinkUrl = user?.str("permalink_url")?.takeIf { it.isNotBlank() },
         )
+    }
+
+    private fun parseUser(item: JsonObject): IntegrationArtist? {
+        val id = item.long("id")?.toString() ?: return null
+        val name = item.str("username")?.takeIf { it.isNotBlank() }
+            ?: item.str("full_name")?.takeIf { it.isNotBlank() }
+            ?: return null
+        val cityCountry = listOfNotNull(
+            item.str("city")?.takeIf { it.isNotBlank() },
+            item.str("country_code")?.takeIf { it.isNotBlank() },
+        ).joinToString(", ")
+        val followersText = item.long("followers_count")?.takeIf { it > 0L }?.let { "${formatCompactCount(it)} followers" }
+        val trackCountText = item.int("track_count")?.takeIf { it > 0 }?.let { "$it tracks" }
+        val tags = listOfNotNull(followersText, trackCountText, cityCountry.takeIf { it.isNotBlank() })
+        return IntegrationArtist(
+            id = id,
+            name = name,
+            genres = tags,
+            followers = item.long("followers_count"),
+            artworkUrl = upgradeArt(item.str("avatar_url")),
+            shareUrl = item.str("permalink_url") ?: "https://soundcloud.com/users/$id",
+        )
+    }
+
+    private fun formatCompactCount(count: Long): String = when {
+        count >= 1_000_000L -> String.format(Locale.US, "%.1fM", count / 1_000_000.0).removeSuffix(".0")
+        count >= 1_000L -> String.format(Locale.US, "%.1fK", count / 1_000.0).removeSuffix(".0")
+        else -> count.toString()
     }
 
     private fun parsePlaylist(item: JsonObject): IntegrationPlaylist? {
@@ -1137,6 +1244,7 @@ class SoundCloudModule : SourceModule, ServiceIntegrationModule, ModuleIdentity 
         )
 
         private const val HOME_PREVIEW_MARKER = "__mochy_home_preview__"
+        private val UserUrlIdRegex = Regex("""soundcloud\.com/users/(\d+)""", RegexOption.IGNORE_CASE)
         private val ScriptRegex = Regex("""https://a-v2\.sndcdn\.com/assets/[^"'\s<>]+\.js""")
         private val ClientIdRegex = Regex("""client_id\s*[:=]\s*["']([a-zA-Z0-9]{32})["']""")
         private val ClientIdQueryRegex = Regex("""client_id=([a-zA-Z0-9]{32})""")

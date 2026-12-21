@@ -275,4 +275,49 @@ class SoundCloudModuleTest {
         assertEquals("DJ Viet", stats.topArtists.first().name)
         assertEquals("501", stats.topArtists.first().id)
     }
+
+    @Test
+    fun `searches soundcloud uploaders and resolves uploader profile with tracks`() = runBlocking {
+        val sampleId = "e".repeat(32)
+        val uploadTrack = """{"kind":"track","id":701,"title":"Dem Dong Remix","duration":220000,"full_duration":220000,"policy":"ALLOW","user":{"id":9001,"username":"HYO REMIX","avatar_url":"https://i1.sndcdn.com/hyo-large.jpg","permalink_url":"https://soundcloud.com/hyo-remix"},"media":{"transcodings":[{"url":"https://sc/701","snipped":false,"format":{"protocol":"progressive","mime_type":"audio/mpeg"}}]}}"""
+        val userJson = """{"kind":"user","id":9001,"username":"HYO REMIX","description":"Nonstop Vinahouse & Remix","followers_count":15200,"track_count":42,"avatar_url":"https://i1.sndcdn.com/hyo-large.jpg","permalink_url":"https://soundcloud.com/hyo-remix","visuals":{"visuals":[{"visual_url":"https://i1.sndcdn.com/hyo-banner.jpg"}]}}"""
+        val host = object : ModuleHost {
+            val map = java.util.concurrent.ConcurrentHashMap<String, String>()
+            override val storage = object : ModuleStorage {
+                override fun get(key: String) = map[key]
+                override fun set(key: String, value: String?) {
+                    if (value == null) map.remove(key) else map[key] = value
+                }
+            }
+            override fun http(request: HttpRequest): HttpResponse = when {
+                request.url == "https://soundcloud.com" -> HttpResponse(200, """var x={client_id:"$sampleId"};""".toByteArray())
+                request.url.contains("/search/tracks?") -> HttpResponse(200, """{"collection":[$uploadTrack]}""".toByteArray())
+                request.url.contains("/search/users?") -> HttpResponse(200, """{"collection":[$userJson]}""".toByteArray())
+                request.url.contains("/search/playlists_without_albums?") -> HttpResponse(200, """{"collection":[]}""".toByteArray())
+                request.url.contains("/users/9001/toptracks") -> HttpResponse(200, """{"collection":[$uploadTrack]}""".toByteArray())
+                request.url.contains("/users/9001/tracks") -> HttpResponse(200, """{"collection":[$uploadTrack]}""".toByteArray())
+                request.url.contains("/users/9001?") -> HttpResponse(200, userJson.toByteArray())
+                else -> HttpResponse(404, ByteArray(0))
+            }
+            override fun log(message: String) = Unit
+            override val folder: File = createTempDirectory("soundcloud-uploader").toFile()
+        }
+        val module = SoundCloudModule().also { it.attach(host) }
+
+        val searchRes = module.search("HYO REMIX", limit = 10)
+        assertEquals(1, searchRes.artists.size)
+        assertEquals("9001", searchRes.artists.first().id)
+        assertEquals("HYO REMIX", searchRes.artists.first().name)
+        assertEquals("9001", searchRes.tracks.first().artistId)
+
+        val profile = module.resolveLink("https://soundcloud.com/users/9001")
+        assertNotNull(profile)
+        assertEquals("artist", profile!!.kind)
+        assertEquals("HYO REMIX", profile.name)
+        assertEquals("Nonstop Vinahouse & Remix", profile.ownerName)
+        assertEquals("https://i1.sndcdn.com/hyo-banner.jpg", profile.ownerAvatarUrl)
+        assertTrue(profile.ownerUrl!!.contains("15.2K followers"))
+        assertEquals(1, profile.tracks.size)
+        assertEquals("Dem Dong Remix", profile.tracks.first().title)
+    }
 }

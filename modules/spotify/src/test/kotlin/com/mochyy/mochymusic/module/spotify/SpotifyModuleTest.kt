@@ -386,4 +386,32 @@ class SpotifyModuleTest {
         val recsByArtistName = module.recommendations(seedArtists = listOf("name:Luna"), limit = 10)
         assertTrue(recsByArtistName.any { it.title == "Lunar Mix" })
     }
+
+    @Test
+    fun `resolves spotify artist profile with avatar, followers, genres and top tracks`() = runBlocking {
+        val artistId = "06HL4z0CvFAxyc27GXpf02"
+        val (module, _) = signedInModule { req ->
+            when {
+                req.url.contains("/v1/artists/$artistId/top-tracks") -> HttpResponse(
+                    200,
+                    """{"tracks":[{"id":"trTop1","name":"Cruel Summer","duration_ms":178000,"artists":[{"id":"$artistId","name":"Taylor Swift"}],"album":{"name":"Lover","images":[{"url":"https://i.scdn.co/lover.jpg","width":640}]}}]}""".toByteArray(),
+                )
+                req.url.contains("/v1/artists/$artistId") -> HttpResponse(
+                    200,
+                    """{"id":"$artistId","name":"Taylor Swift","genres":["pop"],"followers":{"total":125000000},"images":[{"url":"https://i.scdn.co/ts.jpg","width":640}],"external_urls":{"spotify":"https://open.spotify.com/artist/$artistId"}}""".toByteArray(),
+                )
+                else -> null
+            }
+        }
+        val resolved = module.resolveLink("https://open.spotify.com/artist/$artistId")
+        assertNotNull(resolved)
+        assertEquals("artist", resolved!!.kind)
+        assertEquals("Taylor Swift", resolved.name)
+        assertEquals("pop", resolved.ownerName)
+        assertEquals("125M followers", resolved.ownerUrl)
+        assertEquals("https://i.scdn.co/ts.jpg", resolved.artworkUrl)
+        assertEquals(1, resolved.tracks.size)
+        assertEquals("Cruel Summer", resolved.tracks.first().title)
+        assertEquals(artistId, resolved.tracks.first().artistId)
+    }
 }

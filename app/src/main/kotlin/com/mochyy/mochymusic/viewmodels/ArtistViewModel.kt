@@ -88,6 +88,9 @@ class ArtistViewModel @Inject constructor(
     private val _apple = MutableStateFlow<ArtistEditorial?>(null)
     val apple: StateFlow<ArtistEditorial?> = _apple
 
+    private val _serviceBannerUrl = MutableStateFlow<String?>(null)
+    val serviceBannerUrl: StateFlow<String?> = _serviceBannerUrl
+
     // a song's canvas, only looked for when Apple has no motion for the banner
     private val _canvasMotion = MutableStateFlow<String?>(null)
 
@@ -119,8 +122,8 @@ class ArtistViewModel @Inject constructor(
         }
         .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
-    /** the round photo from YouTube Music, the banner, motion and name logo from Apple Music */
-    val header: StateFlow<ArtistHeader?> = combine(_page, libraryArtist, _apple, _canvasMotion) { page, library, apple, canvas ->
+    /** the round photo from YouTube Music or service integration, the banner, motion and name logo from Apple Music or service profile */
+    val header: StateFlow<ArtistHeader?> = combine(_page, libraryArtist, _apple, _canvasMotion, _serviceBannerUrl) { page, library, apple, canvas, svcBanner ->
         val name = page?.artist?.title ?: library?.artist?.name ?: return@combine null
         val photo = page?.artist?.thumbnail ?: library?.artist?.thumbnailUrl
         ArtistHeader(
@@ -128,6 +131,7 @@ class ArtistViewModel @Inject constructor(
             name = name,
             avatarUrl = photo?.resize(544, 544),
             bannerUrl = apple?.previewFrameUrl?.let { appleArtworkUrl(it, 1200, 1200) }
+                ?: svcBanner
                 ?: photo?.resize(1200, 1200)
                 ?: apple?.bannerUrl?.let { appleArtworkUrl(it, 2400, 600) },
             motionUrl = apple?.motionSquareUrl ?: apple?.motionVideoUrl ?: canvas,
@@ -178,7 +182,7 @@ class ArtistViewModel @Inject constructor(
             val appleMotion = editorial?.motionSquareUrl != null || editorial?.motionVideoUrl != null
             if (!appleMotion) findCanvasMotion()
             val look = ArtistBannerLook(
-                hasStill = editorial?.previewFrameUrl != null,
+                hasStill = editorial?.previewFrameUrl != null || _serviceBannerUrl.value != null,
                 hasMotion = appleMotion || _canvasMotion.value != null,
             )
             ArtistPageCache.putBannerLook(artistId, look)
@@ -191,6 +195,30 @@ class ArtistViewModel @Inject constructor(
             val hideExplicit = context.dataStore.get(HideExplicitKey, false)
             val hideVideoSongs = context.dataStore.get(HideVideoSongsKey, false)
             val hideYoutubeShorts = context.dataStore.get(HideYoutubeShortsKey, true)
+
+            if (ServiceArtistProvider.isServiceArtistId(artistId)) {
+                val loaded = withContext(Dispatchers.IO) {
+                    runCatching { ServiceArtistProvider.loadArtistPage(artistId, hideExplicit) }.getOrNull()
+                }
+                if (loaded != null) {
+                    _serviceBannerUrl.value = loaded.bannerUrl
+                    _page.value = loaded.page
+                    _loadFailed.value = false
+                    ArtistPageCache.putPage(artistId, loaded.page)
+                    if (loaded.bannerUrl != null && _bannerLook.value?.hasStill != true) {
+                        val look = ArtistBannerLook(
+                            hasStill = true,
+                            hasMotion = _bannerLook.value?.hasMotion == true,
+                        )
+                        ArtistPageCache.putBannerLook(artistId, look)
+                        _bannerLook.value = look
+                    }
+                } else if (_page.value == null) {
+                    _loadFailed.value = true
+                }
+                return@launch
+            }
+
             // the pack can still be starting when the page opens; giving up at once left the page loading for good
             if (withTimeoutOrNull(10_000) { CatalogBackend.isAvailable.first { it } } == null) {
                 // still no pack: say so, so the page offers a retry instead of loading forever

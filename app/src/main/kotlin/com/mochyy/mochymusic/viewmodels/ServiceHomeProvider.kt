@@ -89,12 +89,11 @@ object ServiceHomeProvider {
             )
         }
         val syntheticId = "svc:$serviceId:${track.id ?: "${track.title}_${track.artist}".hashCode()}"
-        val artistRefs = track.artist
-            .split(",", "&", "feat.", "ft.")
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .ifEmpty { listOf(track.artist.ifBlank { "Unknown" }) }
-            .map { CatalogArtistRef(name = it, id = null) }
+        val artistRefs = ServiceArtistProvider.buildArtistRefs(
+            artistText = track.artist,
+            primaryArtistId = track.artistId,
+            serviceId = serviceId,
+        )
         return SongItem(
             id = syntheticId,
             title = track.title,
@@ -140,12 +139,11 @@ object ServiceHomeProvider {
 
         fun toDirectSongItem(track: IntegrationTrack): SongItem {
             val syntheticId = "svc:$serviceId:${track.id ?: "${track.title}_${track.artist}".hashCode()}"
-            val artistRefs = track.artist
-                .split(",", "&", "feat.", "ft.")
-                .map { it.trim() }
-                .filter { it.isNotEmpty() }
-                .ifEmpty { listOf(track.artist.ifBlank { "Unknown" }) }
-                .map { CatalogArtistRef(name = it, id = null) }
+            val artistRefs = ServiceArtistProvider.buildArtistRefs(
+                artistText = track.artist,
+                primaryArtistId = track.artistId,
+                serviceId = serviceId,
+            )
             return SongItem(
                 id = syntheticId,
                 title = track.title,
@@ -552,6 +550,7 @@ object ServiceHomeProvider {
                 }.ifEmpty { shortRotationItems }
 
                 val artistGroups = buildArtistGroups(
+                    serviceId = serviceId,
                     topArtists = seedTopArtists,
                     allResolvedSongs = (
                         resolvedHeroRecs +
@@ -622,6 +621,7 @@ object ServiceHomeProvider {
     }
 
     private fun buildArtistGroups(
+        serviceId: String,
         topArtists: List<IntegrationArtist>,
         allResolvedSongs: List<SongItem>,
     ): List<ArtistGroup> {
@@ -631,7 +631,8 @@ object ServiceHomeProvider {
             val songs = byArtistName[artist.name.trim().lowercase()].orEmpty().take(12)
             if (songs.size < 2) null else ArtistGroup(
                 artistName = artist.name,
-                artistId = null,
+                artistId = songs.firstOrNull()?.artists?.firstOrNull()?.id
+                    ?: ServiceArtistProvider.encodeArtistId(serviceId, artist.id, artist.name),
                 artistThumbnailUrl = artist.artworkUrl,
                 items = songs,
             )
@@ -642,10 +643,11 @@ object ServiceHomeProvider {
             .sortedByDescending { it.value.size }
             .take(8)
             .map { (_, songs) ->
-                val displayName = songs.first().artists.firstOrNull()?.name ?: "Artist"
+                val leadArtist = songs.first().artists.firstOrNull()
+                val displayName = leadArtist?.name ?: "Artist"
                 ArtistGroup(
                     artistName = displayName,
-                    artistId = null,
+                    artistId = leadArtist?.id ?: ServiceArtistProvider.encodeArtistId(serviceId, null, displayName),
                     artistThumbnailUrl = songs.first().thumbnail,
                     items = songs.take(12),
                 )

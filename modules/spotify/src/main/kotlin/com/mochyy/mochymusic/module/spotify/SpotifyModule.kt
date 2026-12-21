@@ -57,7 +57,7 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
     override val info = ModuleInfo(
         id = Id,
         name = "Spotify",
-        version = "3.5.3",
+        version = "3.5.4",
         description = "Import Spotify playlists, liked songs and albums, browse personalized Spotify home shelves & recommendations, search Spotify, use Spotify canvas, and fetch Spotify synced lyrics",
     )
 
@@ -1134,9 +1134,10 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
                 "playlist" -> resolvePlaylistViaApi(id, token)
                 "album" -> resolveAlbumViaApi(id, token)
                 "track" -> resolveTrackViaApi(id, token)
+                "artist" -> resolveArtistViaApi(id, token)
                 else -> null
             }
-            if (apiResult != null && apiResult.tracks.isNotEmpty()) return apiResult
+            if (apiResult != null && (apiResult.tracks.isNotEmpty() || kind == "artist")) return apiResult
         }
 
         // 2. If signed in with Pathfinder playlist query, try Pathfinder for full pagination
@@ -1285,6 +1286,56 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
         return null
     }
 
+    private fun resolveArtistViaApi(id: String, token: String): ResolvedLinkResult? {
+        val market = candidateMarkets().firstOrNull() ?: "US"
+        val deadlineMs = System.currentTimeMillis() + 3_800L
+        val artistFut = asyncIo {
+            val res = httpGetWithToken("$ApiBase/artists/$id", token)
+            if (res.ok) parseObj(res.text) else null
+        }
+        val topTracksFut = asyncIo {
+            val res = httpGetWithToken("$ApiBase/artists/$id/top-tracks?market=$market", token)
+            if (!res.ok) return@asyncIo emptyList()
+            val obj = parseObj(res.text) ?: return@asyncIo emptyList()
+            (obj["tracks"] as? JsonArray).orEmpty().mapNotNull { elem ->
+                (elem as? JsonObject)?.let(::parseWebApiTrack)
+            }
+        }
+        val artistObj = artistFut.awaitUntil(deadlineMs)
+        val apiTracks = topTracksFut.awaitUntil(deadlineMs).orEmpty()
+
+        val embed = if (artistObj == null || apiTracks.isEmpty()) resolveViaEmbed("artist", id) else null
+        val name = artistObj?.str("name")?.takeIf { it.isNotBlank() }
+            ?: embed?.name?.takeIf { it.isNotBlank() && it != "Spotify artist" }
+            ?: return null
+        val avatar = largestImage(artistObj?.get("images") as? JsonArray) ?: embed?.artworkUrl
+        val genres = (artistObj?.get("genres") as? JsonArray).orEmpty()
+            .mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank) }
+        val followers = artistObj?.obj("followers")?.num("total")
+        val followersText = followers?.takeIf { it > 0L }?.let { "${formatCompactCount(it)} followers" }
+        val tracks = LinkedHashMap<String, IntegrationTrack>()
+        (apiTracks + embed?.tracks.orEmpty()).forEach { t ->
+            val key = t.id ?: "${t.title.lowercase(Locale.ROOT)}|${t.artist.lowercase(Locale.ROOT)}"
+            tracks.putIfAbsent(key, t.copy(artistId = t.artistId ?: id))
+        }
+        return ResolvedLinkResult(
+            kind = "artist",
+            id = id,
+            name = name,
+            ownerName = genres.take(4).joinToString(" · ").ifBlank { null },
+            ownerUrl = followersText,
+            artworkUrl = avatar ?: tracks.values.firstOrNull()?.artworkUrl,
+            shareUrl = artistObj?.obj("external_urls")?.str("spotify") ?: shareUrlFor("artist", id),
+            tracks = tracks.values.toList(),
+        )
+    }
+
+    private fun formatCompactCount(count: Long): String = when {
+        count >= 1_000_000L -> String.format(Locale.US, "%.1fM", count / 1_000_000.0).removeSuffix(".0")
+        count >= 1_000L -> String.format(Locale.US, "%.1fK", count / 1_000.0).removeSuffix(".0")
+        else -> count.toString()
+    }
+
     internal fun resolveViaEmbed(kind: String, id: String): ResolvedLinkResult? {
         val resp = runCatching {
             host.http(
@@ -1339,15 +1390,17 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
             val title = obj.str("title") ?: return@mapNotNull null
             val uri = obj.str("uri")
             val trackId = uri?.removePrefix("spotify:track:")?.takeIf { uri.startsWith("spotify:track:") }
+            val trackCover = largestImage(obj.path("coverArt", "sources") as? JsonArray)
             IntegrationTrack(
                 id = trackId,
                 title = title,
                 artist = obj.str("subtitle").orEmpty().replace('\u00A0', ' '),
                 album = albumName,
                 durationMs = obj.num("duration"),
-                artworkUrl = if (kind == "album") cover else null,
+                artworkUrl = trackCover ?: if (kind == "album" || kind == "artist") cover else null,
                 shareUrl = trackId?.let { shareUrlFor("track", it) },
                 sourceId = uri?.takeIf { it.startsWith("spotify:track:") },
+                artistId = if (kind == "artist") id else null,
             )
         }
         if (tracks.isEmpty()) return null
@@ -1784,9 +1837,11 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
         if (obj.str("type") == "episode") return null
         val title = obj.str("name") ?: return null
         val id = obj.str("id")
-        val artists = (obj["artists"] as? JsonArray).orEmpty()
+        val artistArray = (obj["artists"] as? JsonArray).orEmpty()
+        val artists = artistArray
             .mapNotNull { (it as? JsonObject)?.str("name") }
             .joinToString(", ")
+        val primaryArtistId = artistArray.firstOrNull()?.let { (it as? JsonObject)?.str("id") }
         val albumObj = obj.obj("album")
         val album = albumObj?.str("name") ?: fallbackAlbum
         val cover = largestImage(albumObj?.get("images") as? JsonArray) ?: fallbackCover
@@ -1803,6 +1858,7 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
             isrc = isrc,
             addedAtMs = addedAtMs,
             sourceId = id?.let { "spotify:track:$it" },
+            artistId = primaryArtistId,
         )
     }
 
@@ -1921,6 +1977,7 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
                         artworkUrl = cover,
                         shareUrl = trackId?.let { shareUrlFor("track", it) },
                         sourceId = uri?.takeIf { it.startsWith("spotify:track:") },
+                        artistId = if (isLocal) null else gqlFirstArtistId(element.obj("artists")),
                     )
                     return
                 }
@@ -1937,6 +1994,12 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
         (artistsObj?.get("items") as? JsonArray).orEmpty().mapNotNull { artist ->
             (artist.path("profile") as? JsonObject)?.str("name")?.takeIf(String::isNotBlank)
         }.joinToString(", ")
+
+    private fun gqlFirstArtistId(artistsObj: JsonObject?): String? {
+        val first = (artistsObj?.get("items") as? JsonArray)?.firstOrNull() as? JsonObject ?: return null
+        val uri = first.str("uri") ?: first.obj("data")?.str("uri") ?: first.str("_uri")
+        return uri?.substringAfterLast(":")?.takeIf { it.isNotBlank() } ?: first.str("id")?.takeIf { it.isNotBlank() }
+    }
 
     private fun parseGqlSearchTracks(root: JsonObject): List<IntegrationTrack> {
         val items = root.path("data", "searchV2", "tracksV2", "items") as? JsonArray ?: return emptyList()
@@ -1960,6 +2023,7 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
                 artworkUrl = cover,
                 shareUrl = shareUrlFor("track", id),
                 sourceId = "spotify:track:$id",
+                artistId = gqlFirstArtistId(data.obj("artists")),
             )
         }
     }
@@ -2067,6 +2131,7 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
                             artworkUrl = cover,
                             shareUrl = shareUrlFor("track", id),
                             sourceId = "spotify:track:$id",
+                            artistId = gqlFirstArtistId(data.obj("artists")),
                         )
                     }
                     dataType == "Album" || uri.startsWith("spotify:album:") -> {
@@ -2336,7 +2401,7 @@ class SpotifyModule : ServiceIntegrationModule, LyricsModule, ModuleIdentity {
         private val LibraryQueryRegex = Regex("""^libraryV(\d+)$""")
         private val PlaylistUriRegex = Regex("""^spotify:(?:user:[^:]+:)?playlist:([A-Za-z0-9]+)$""")
         internal val SpotifyUrlRegex = Regex(
-            """(?:open\.spotify\.com/(?:intl-[a-zA-Z-]+/)?(?:embed/)?(?:user/[^/?#]+/)?|spotify:(?:user:[^:]+:)?)(playlist|album|track)[/:]([A-Za-z0-9]{22})""",
+            """(?:open\.spotify\.com/(?:intl-[a-zA-Z-]+/)?(?:embed/)?(?:user/[^/?#]+/)?|spotify:(?:user:[^:]+:)?)(playlist|album|track|artist)[/:]([A-Za-z0-9]{22})""",
             RegexOption.IGNORE_CASE,
         )
         private val NextDataRegex = Regex(

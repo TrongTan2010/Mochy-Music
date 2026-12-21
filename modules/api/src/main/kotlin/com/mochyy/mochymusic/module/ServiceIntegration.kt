@@ -87,6 +87,7 @@ data class IntegrationTrack(
     val addedAtMs: Long? = null,
     val playedAtMs: Long? = null,
     val sourceId: String? = null,
+    val artistId: String? = null,
 )
 
 /** an artist returned from search, top stats, or recommendations */

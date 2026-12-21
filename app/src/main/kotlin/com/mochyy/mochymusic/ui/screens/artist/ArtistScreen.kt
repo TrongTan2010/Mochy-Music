@@ -187,6 +187,7 @@ fun ArtistScreen(
     val page by viewModel.page.collectAsState()
     val header by viewModel.header.collectAsState()
     val apple by viewModel.apple.collectAsState()
+    val serviceBanner by viewModel.serviceBannerUrl.collectAsState()
     val release by viewModel.release.collectAsState()
     val releaseSaved by viewModel.releaseSaved.collectAsState()
     val subscribed by viewModel.subscribed.collectAsState()
@@ -206,7 +207,7 @@ fun ArtistScreen(
 
     val name = header?.name ?: page?.artist?.title ?: libraryArtist?.artist?.name.orEmpty()
     val photo = page?.artist?.thumbnail ?: libraryArtist?.artist?.thumbnailUrl
-    val appleStill = apple?.previewFrameUrl?.let { appleArtworkUrl(it, 1200, 1200) }
+    val appleStill = apple?.previewFrameUrl?.let { appleArtworkUrl(it, 1200, 1200) } ?: serviceBanner
     val shelves = remember(page) { page?.let { ArtistShelves(it.sections) } }
     val showsBio by viewModel.showsBio.collectAsState()
     val bio = if (!showsBio) null else page?.description?.takeIf { it.isNotBlank() } ?: apple?.bio?.takeIf { it.isNotBlank() }
@@ -486,7 +487,11 @@ fun ArtistScreen(
                             onOpen = ::openItem,
                             onMenu = ::showItemMenu,
                             onPlaySong = ::playSong,
-                            onSimilarTitle = { navController.navigate("artist/${viewModel.artistId}/similar") },
+                            onSimilarTitle = if (com.mochyy.mochymusic.viewmodels.ServiceArtistProvider.isServiceArtistId(viewModel.artistId)) {
+                                null
+                            } else {
+                                { navController.navigate("artist/${viewModel.artistId}/similar") }
+                            },
                             topSongsMenu = { dismiss ->
                                 page?.artist?.shuffleEndpoint?.let { endpoint ->
                                     ArtistMenuItem(text = stringResource(R.string.artist_menu_shuffle), icon = R.drawable.shuffle) {
@@ -500,7 +505,7 @@ fun ArtistScreen(
                                         playerConnection.playQueue(YouTubeQueue(endpoint))
                                     }
                                 }
-                                page?.artist?.shareLink?.let { link ->
+                                page?.artist?.shareLink?.takeIf { it.isNotBlank() }?.let { link ->
                                     val linkLabel = stringResource(R.string.artist_link_label)
                                     ArtistMenuItem(text = stringResource(R.string.artist_menu_copy_link), icon = R.drawable.link) {
                                         dismiss()
@@ -614,7 +619,7 @@ private fun LazyListScope.artistShelves(
     onOpen: (CatalogItem) -> Unit,
     onMenu: (CatalogItem) -> Unit,
     onPlaySong: (SongItem) -> Unit,
-    onSimilarTitle: () -> Unit,
+    onSimilarTitle: (() -> Unit)?,
     topSongsMenu: @Composable (dismiss: () -> Unit) -> Unit,
 ) {
     shelves.topSongs?.let { section ->
@@ -742,6 +747,7 @@ private fun LazyListScope.artistShelves(
                 onArtistClick = { artist -> onOpen(section.items.first { it.id == artist.id }) },
                 title = shelfTitles.similar,
                 onTitleClick = onSimilarTitle,
+                showChevron = onSimilarTitle != null,
                 modifier = Modifier
                     .padding(top = 30.dp)
                     .revealOnAppear(key = "similar", seenState = revealSeen),

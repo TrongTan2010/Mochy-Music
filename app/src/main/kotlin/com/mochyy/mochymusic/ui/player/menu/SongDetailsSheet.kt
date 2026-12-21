@@ -346,7 +346,11 @@ private fun rememberArtistAvatar(artistId: String): State<String?> {
         if (value != null) return@produceState
         val url = withContext(Dispatchers.IO) {
             database.artist(artistId).first()?.artist?.thumbnailUrl
-                ?: CatalogBackend.artist(artistId).getOrNull()?.artist?.thumbnail
+                ?: if (com.mochyy.mochymusic.viewmodels.ServiceArtistProvider.isServiceArtistId(artistId)) {
+                    com.mochyy.mochymusic.viewmodels.ServiceArtistProvider.quickAvatar(artistId)
+                } else {
+                    CatalogBackend.artist(artistId).getOrNull()?.artist?.thumbnail
+                }
         }?.resize(120, 120)
         if (url != null) {
             ArtistAvatars[artistId] = url

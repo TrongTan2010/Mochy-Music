@@ -132,16 +132,17 @@ jobs:
           set -euo pipefail
           mkdir -p release-assets
           ARM64_APK=$(ls app/build/outputs/apk/arm64Foss/release/*.apk | head -n 1)
-          cp "$ARM64_APK" release-assets/MochyMusic-v1.5.8_arm64-v8a.apk
+          cp "$ARM64_APK" release-assets/MochyMusic-v1.5.9_arm64-v8a.apk
           cp apk-generated/packs/mochy-spotify.mochypck release-assets/mochy-spotify.mochypck
           cp apk-generated/packs/mochy-soundcloud.mochypck release-assets/mochy-soundcloud.mochypck
-          TAG="v1.5.8"
-          TITLE="Mochy Music v1.5.8"
-          NOTES="Mochy Music v1.5.8 (${GITHUB_SHA::8}) — Tăng tốc độ tải trang chủ SoundCloud & Spotify cực nhanh (~1–2 giây hiện nhạc ngay, giữ trọn độ dày nội dung).
+          TAG="v1.5.9"
+          TITLE="Mochy Music v1.5.9"
+          NOTES="Mochy Music v1.5.9 (${GITHUB_SHA::8}) — Xem trang người đăng tải / nghệ sĩ SoundCloud & Spotify ngay bằng giao diện Mochy (ArtistScreen).
 
-          • Sửa lỗi tải chậm do phân trang 200 trang (hàng nghìn bài) cho Liked Songs và mỗi playlist khi mở trang chủ Spotify/SoundCloud: chỉ tải đúng 1 trang (25 bài) cho chế độ xem trước trang chủ (giữ nguyên tải đầy đủ khi import playlist trong Thư viện).
-          • Đổi từ cộng dồn timeout từng request sang 1 mốc thời gian chung tối đa 3.2 giây cho toàn bộ các luồng song song trong Spotify v3.5.3 & SoundCloud v1.3.3, đồng bộ hoá khoá tokenLock/clientTokenLock tránh tranh chấp WebView/client-token.
-          • Streaming từng hàng ngay khi hoàn thành: không chờ topStats/history hay tất cả 10 playlist xong mới hiện, hàng đầu tiên hiện lên màn hình ngay lập tức (~1–1.5 giây) và các hàng còn lại tiếp tục đổ xuống mượt mà.
+          • Xem trang người đăng tải SoundCloud & nghệ sĩ Spotify với giao diện Mochy gốc: ảnh bìa banner, ảnh đại diện tròn, màu nền thích ứng theo ảnh, số người theo dõi / số bài đăng, nút Phát tất cả & Thích lưu vào Thư viện, danh sách bài hát đã đăng / nổi bật, nghệ sĩ tương tự và phần giới thiệu.
+          • Hỗ trợ mở từ mọi nơi: chạm tên bài hát trong trình phát -> Xem <Nghệ sĩ/Người đăng tải>, giữ lâu bài hát -> Xem nghệ sĩ, chạm nghệ sĩ/người đăng tải hoặc nút nghệ sĩ trong Tìm kiếm SoundCloud & Spotify, hoặc chạm tiêu đề kệ nghệ sĩ trên Trang chủ.
+          • SoundCloud v1.3.4: bổ sung tìm kiếm người đăng tải (/search/users) song song cùng bài hát/playlist, hỗ trợ lấy hồ sơ người đăng tải (banner, avatar, bio, followers, toptracks & uploads) và gắn sẵn artistId trên mọi bài hát.
+          • Spotify v3.5.4: hỗ trợ lấy hồ sơ nghệ sĩ (Web API + fallback embed công khai), gắn sẵn artistId trên mọi bài hát từ Home, Tìm kiếm & Playlist.
           • Ký bằng keystore cố định — cập nhật đè trực tiếp lên v1.3.2+."
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \
             --title "$TITLE" \

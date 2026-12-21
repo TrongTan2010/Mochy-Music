@@ -434,13 +434,22 @@ fun OnlineSearchResult(
                                     SearchSectionHeader(title = stringResource(R.string.search_top_results), ruleAbove = false)
                                 }
                                 item(key = "svc_top_card") {
+                                    val serviceId = viewModel.activeServiceId
                                     ServiceTopResultCard(
                                         title = topArtist.name,
                                         subtitle = listOfNotNull("Artist", topArtist.genres.firstOrNull(), activeServiceName).joinToString(" · "),
                                         artworkUrl = topArtist.artworkUrl,
                                         circle = true,
-                                        onClick = { viewModel.startArtistRadio(topArtist, playerConnection) },
-                                        onSecondaryAction = { submit(topArtist.name) },
+                                        onClick = {
+                                            if (serviceId != null) {
+                                                val encodedId = com.mochyy.mochymusic.viewmodels.ServiceArtistProvider.encodeArtistId(serviceId, topArtist.id, topArtist.name)
+                                                com.mochyy.mochymusic.viewmodels.ServiceArtistProvider.rememberAvatar(encodedId, topArtist.artworkUrl)
+                                                navController.navigate("artist/$encodedId")
+                                            } else {
+                                                viewModel.startArtistRadio(topArtist, playerConnection)
+                                            }
+                                        },
+                                        onSecondaryAction = { viewModel.startArtistRadio(topArtist, playerConnection) },
                                     )
                                     Spacer(modifier = Modifier.height(16.dp))
                                 }
@@ -485,6 +494,19 @@ fun OnlineSearchResult(
                                     track = track,
                                     busy = viewModel.serviceBusyTrackKey == viewModel.trackKey(track),
                                     onPlay = { viewModel.playServiceTrack(track, playerConnection) },
+                                    onOpenArtist = viewModel.activeServiceId?.let { svcId ->
+                                        track.artist.takeIf { it.isNotBlank() }?.let { artistName ->
+                                            {
+                                                val primaryName = if (svcId == com.mochyy.mochymusic.module.ServiceIds.SOUNDCLOUD && !track.artistId.isNullOrBlank()) {
+                                                    artistName.trim()
+                                                } else {
+                                                    artistName.split(",", "&", "feat.", "ft.").firstOrNull()?.trim().orEmpty().ifBlank { artistName.trim() }
+                                                }
+                                                val encodedId = com.mochyy.mochymusic.viewmodels.ServiceArtistProvider.encodeArtistId(svcId, track.artistId, primaryName)
+                                                navController.navigate("artist/$encodedId")
+                                            }
+                                        }
+                                    },
                                     onRadio = { viewModel.startServiceRadio(track, playerConnection) },
                                     onCopyLink = {
                                         val url = track.shareUrl ?: return@ServiceSearchTrackRow
@@ -508,13 +530,22 @@ fun OnlineSearchResult(
                                 items = artistsToShow,
                                 key = { a -> "svc_artist_${a.id}" },
                             ) { artist ->
+                                val serviceId = viewModel.activeServiceId
                                 ServiceSearchMetaRow(
                                     title = artist.name,
                                     subtitle = artist.genres.take(2).joinToString(" · ").ifBlank { activeServiceName },
                                     artworkUrl = artist.artworkUrl,
                                     circle = true,
                                     shareUrl = artist.shareUrl,
-                                    onClick = { submit(artist.name) },
+                                    onClick = {
+                                        if (serviceId != null) {
+                                            val encodedId = com.mochyy.mochymusic.viewmodels.ServiceArtistProvider.encodeArtistId(serviceId, artist.id, artist.name)
+                                            com.mochyy.mochymusic.viewmodels.ServiceArtistProvider.rememberAvatar(encodedId, artist.artworkUrl)
+                                            navController.navigate("artist/$encodedId")
+                                        } else {
+                                            submit(artist.name)
+                                        }
+                                    },
                                     onRadio = { viewModel.startArtistRadio(artist, playerConnection) },
                                     onCopyLink = { url ->
                                         if (ServiceLinkResolver.copyToClipboard(recentContext, artist.name, url)) {
@@ -1367,6 +1398,7 @@ private fun ServiceSearchTrackRow(
     track: IntegrationTrack,
     busy: Boolean,
     onPlay: () -> Unit,
+    onOpenArtist: (() -> Unit)? = null,
     onRadio: () -> Unit,
     onCopyLink: () -> Unit,
 ) {
@@ -1415,6 +1447,27 @@ private fun ServiceSearchTrackRow(
                         color = SearchColors.Secondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (onOpenArtist != null) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .clickable(
+                            enabled = !busy,
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = RemoteFocus,
+                            onClick = onOpenArtist,
+                        ),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.artist),
+                        contentDescription = null,
+                        tint = Color.White.copy(alpha = 0.72f),
+                        modifier = Modifier.size(18.dp),
                     )
                 }
             }
