@@ -94,6 +94,18 @@ private data class RewarpSnippetCue(val songId: String?, val paused: Boolean, va
 
 // opens the yearly Rewrap story in a fixed portrait sheet; [anytime] is the experimental preview, which opens outside december and january too
 fun PopupSheetState.showRewarpStory(anytime: Boolean = false) {
+    openRewarpStorySheet(anytime = anytime, preloadedBundle = null)
+}
+
+// opens a dedicated Rewrap story for a specific service tab (e.g. Spotify Rewrap or SoundCloud Rewrap)
+internal fun PopupSheetState.showServiceRewarpStory(bundle: RewarpBundle) {
+    openRewarpStorySheet(anytime = true, preloadedBundle = bundle)
+}
+
+private fun PopupSheetState.openRewarpStorySheet(
+    anytime: Boolean,
+    preloadedBundle: RewarpBundle?,
+) {
     var handleRef: PopupSheetHandle? = null
     handleRef = showWithHandle(
         fullBleed = true,
@@ -101,13 +113,14 @@ fun PopupSheetState.showRewarpStory(anytime: Boolean = false) {
         topFade = false,
         surface = Color.Black,
         fixedPortraitAspect = RewarpPortraitAspect,
-        tag = "rewrap_story",
+        tag = preloadedBundle?.serviceId?.let { "rewrap_story_$it" } ?: "rewrap_story",
     ) {
         val handle = handleRef ?: return@showWithHandle
         RewarpStorySheet(
-            sheetState = this@showRewarpStory,
+            sheetState = this@openRewarpStorySheet,
             handle = handle,
             anytime = anytime,
+            preloadedBundle = preloadedBundle,
         )
     }
 }
@@ -117,6 +130,7 @@ private fun RewarpStorySheet(
     sheetState: PopupSheetState,
     handle: PopupSheetHandle,
     anytime: Boolean,
+    preloadedBundle: RewarpBundle? = null,
 ) {
     val context = LocalContext.current
     val database = LocalDatabase.current
@@ -131,9 +145,13 @@ private fun RewarpStorySheet(
         onDispose { if (wasPlaying) player.play() }
     }
 
-    var loaded by remember { mutableStateOf<RewarpBundle?>(null) }
+    var loaded by remember(preloadedBundle) { mutableStateOf(preloadedBundle) }
 
-    LaunchedEffect(database, anytime) {
+    LaunchedEffect(database, anytime, preloadedBundle) {
+        if (preloadedBundle != null) {
+            loaded = preloadedBundle
+            return@LaunchedEffect
+        }
         val year = loadRewarpYear(database, LocalDate.now(), anytime)
         if (year == null) {
             TopToaster.show(emptyMessage, iconRes = R.drawable.history)

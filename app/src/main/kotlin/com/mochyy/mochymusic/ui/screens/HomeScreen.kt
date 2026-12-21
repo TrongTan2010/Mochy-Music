@@ -142,8 +142,12 @@ import com.mochyy.mochymusic.ui.component.ArtistListCard
 import com.mochyy.mochymusic.ui.component.BonesHost
 import com.mochyy.mochymusic.ui.component.coverTintBackground
 import com.mochyy.mochymusic.ui.component.HeroCarousel
+import com.mochyy.mochymusic.ui.component.ListeningPickItem
+import com.mochyy.mochymusic.ui.component.RewrapPillBanner
+import com.mochyy.mochymusic.ui.component.rememberServiceRewrapHero
 import com.mochyy.mochymusic.ui.screens.recap.showRewarpStory
 import com.mochyy.mochymusic.ui.screens.recap.showRewrapCard
+import com.mochyy.mochymusic.ui.screens.recap.showServiceRewarpStory
 import com.mochyy.mochymusic.ui.component.SpeedDialSheet
 import com.mochyy.mochymusic.ui.screens.library.openLibraryItem
 import com.mochyy.mochymusic.ui.component.HomeCardCornerRadius
@@ -982,6 +986,39 @@ fun HomeScreen(
 
     // the year's story leads the hero from the 1st of december to the 6th of january, and opens from it
     val rewrapCard = if (usesHero) com.mochyy.mochymusic.ui.component.rememberRewrapHero() else null
+    val serviceRewrapCard = if (quickHomeSource != HomeViewModel.QuickHomeSource.YOUTUBE && quickSourceFeed != null) {
+        rememberServiceRewrapHero(quickHomeSource.id, quickHomeSource.label, quickSourceFeed)
+    } else {
+        null
+    }
+    val serviceAllFeedSongs = remember(quickSourceFeed) {
+        val feed = quickSourceFeed ?: return@remember emptyList<SongItem>()
+        buildList {
+            addAll(feed.allTimeHits)
+            addAll(feed.dailyDiscover.mapNotNull { it.recommendation as? SongItem })
+            feed.homePage.sections.forEach { addAll(it.items.filterIsInstance<SongItem>()) }
+            feed.categories.forEach { addAll(it.items.filterIsInstance<SongItem>()) }
+            feed.artistGroups.forEach { addAll(it.items.filterIsInstance<SongItem>()) }
+        }.distinctBy { it.id }
+    }
+    val serviceRankedGridSongs = remember(quickSourceFeed, serviceAllFeedSongs) {
+        val base = quickSourceFeed?.allTimeHits.orEmpty()
+        (if (base.size >= 6) base else serviceAllFeedSongs).take(18)
+    }
+    val serviceHeroStarters = remember(quickSourceFeed, serviceAllFeedSongs) {
+        val svcLabel = quickSourceFeed?.serviceName.orEmpty()
+        serviceAllFeedSongs.take(6).map { song ->
+            ListeningPickItem(song.toMediaMetadata(), reason = svcLabel)
+        }
+    }
+    val serviceGachaPool = remember(serviceAllFeedSongs) {
+        serviceAllFeedSongs.take(30).map { it.toMediaMetadata() }
+    }
+    val serviceRankedGridState = rememberTrackGridState()
+    val serviceDiscoverGridState = rememberTrackGridState()
+    LaunchedEffect(quickHomeSource) {
+        lazylistState.scrollToItem(0)
+    }
 
     // the speed dial's covers for the hero card, and the sheet it summons
     val speedDialCovers = if (!usesHero) emptyList() else remember(speedDialItems) {
@@ -1095,9 +1132,13 @@ fun HomeScreen(
         ArtistListCard(
             group = group,
             onClick = {
-                group.artistId?.let {
-                    com.mochyy.mochymusic.utils.ArtistPageCache.putPicks(it, group)
-                    navController.navigate("artist/$it/similar")
+                group.artistId?.let { id ->
+                    com.mochyy.mochymusic.utils.ArtistPageCache.putPicks(id, group)
+                    if (id.startsWith("svc:")) {
+                        navController.navigate("artist/$id")
+                    } else {
+                        navController.navigate("artist/$id/similar")
+                    }
                 }
             },
             onItemClick = { item ->
@@ -1163,6 +1204,47 @@ fun HomeScreen(
             onClick = { playSong(song) },
             onLongClick = { showSongMenu(song) },
             onMoreClick = { showSongMenu(song) },
+        )
+    }
+
+    val serviceRankedTrackRow: @Composable (Int, SongItem) -> Unit = { index, song ->
+        HomeTrackRow(
+            thumbnailUrl = song.thumbnail,
+            songId = song.id,
+            title = song.title,
+            subtitle = song.artists.joinToString(", ") { it.name },
+            isActive = song.id == mediaMetadataState.value?.id,
+            isPlaying = isPlayingNow,
+            rank = index + 1,
+            onClick = {
+                if (song.id == mediaMetadataState.value?.id) {
+                    playerConnection.togglePlayPause()
+                } else {
+                    playerConnection.playQueue(YouTubeQueue.forSong(song.endpoint, song.toMediaMetadata()))
+                }
+            },
+            onLongClick = { showYtItemMenu(song) },
+            onMoreClick = { showYtItemMenu(song) },
+        )
+    }
+
+    val serviceTrackRow: @Composable (Int, SongItem) -> Unit = { _, song ->
+        HomeTrackRow(
+            thumbnailUrl = song.thumbnail,
+            songId = song.id,
+            title = song.title,
+            subtitle = song.artists.joinToString(", ") { it.name },
+            isActive = song.id == mediaMetadataState.value?.id,
+            isPlaying = isPlayingNow,
+            onClick = {
+                if (song.id == mediaMetadataState.value?.id) {
+                    playerConnection.togglePlayPause()
+                } else {
+                    playerConnection.playQueue(YouTubeQueue.forSong(song.endpoint, song.toMediaMetadata()))
+                }
+            },
+            onLongClick = { showYtItemMenu(song) },
+            onMoreClick = { showYtItemMenu(song) },
         )
     }
 
@@ -1404,7 +1486,14 @@ fun HomeScreen(
                     } else if (quickSourceLoading && quickSourceFeed == null) {
                         item(key = "quick_source_loading", contentType = "sourceLoading") {
                             BonesHost {
-                                HomeCompactTopBones(isHopIn = false)
+                                if (homeStyle == HomeStyle.MOCHYY) {
+                                    Column {
+                                        HeroCarouselBones()
+                                        HomeSectionBones(isCardRow = true)
+                                    }
+                                } else {
+                                    HomeCompactTopBones(isHopIn = homeStyle == HomeStyle.HOP_IN)
+                                }
                             }
                         }
                     } else {
@@ -1425,6 +1514,7 @@ fun HomeScreen(
                         }
                         val feed = quickSourceFeed
                         val discoverItems = feed?.dailyDiscover.orEmpty().map { it.recommendation }.distinctBy { it.id }
+                        val discoverSongs = discoverItems.filterIsInstance<SongItem>()
                         val sections = feed?.homePage?.sections.orEmpty()
                         val categories = feed?.categories.orEmpty()
                         val personalizedCategories = categories.filter {
@@ -1433,6 +1523,11 @@ fun HomeScreen(
                         val otherCategories = categories.filterNot {
                             it.kind == HomeCategory.Kind.BecauseYouLike || it.kind == HomeCategory.Kind.MoreLikeArtist
                         }
+                        val allFeedSongs = serviceAllFeedSongs
+                        val rankedGridSongs = serviceRankedGridSongs
+                        val serviceLastPlayed = (mediaMetadataState.value ?: lastPlayedSongState.value)
+                            ?.takeIf { it.id.startsWith("svc:${quickHomeSource.id}:") }
+
                         if (feed == null || (sections.isEmpty() && categories.isEmpty() && discoverItems.isEmpty())) {
                             item(key = "quick_source_empty", contentType = "sourceEmpty") {
                                 Column(
@@ -1464,7 +1559,216 @@ fun HomeScreen(
                                 }
                             }
                         } else {
-                            if (discoverItems.isNotEmpty()) {
+                            // 1. Main-Home Hero / Compact Top tailored to Spotify or SoundCloud (including dedicated Service Rewrap hero!)
+                            when (homeStyle) {
+                                HomeStyle.MOCHYY -> {
+                                    item(key = "qs_hero_${quickHomeSource.id}", contentType = "hero") {
+                                        HeroCarousel(
+                                            keepListening = null,
+                                            lastPlayedSong = serviceLastPlayed,
+                                            dailyDiscover = feed.dailyDiscover,
+                                            playerConnection = playerConnection,
+                                            navController = navController,
+                                            heroScrollProgressProvider = heroScrollProgressProvider,
+                                            isLoading = false,
+                                            hold = false,
+                                            gachaPool = serviceGachaPool,
+                                            starterItems = serviceHeroStarters,
+                                            rewrap = serviceRewrapCard,
+                                            onOpenRewrap = {
+                                                serviceRewrapCard?.let { card ->
+                                                    menuState.showServiceRewarpStory(card.bundle)
+                                                }
+                                            },
+                                            onShareRewrap = { card ->
+                                                menuState.showRewrapCard(card.bundle)
+                                            },
+                                        )
+                                    }
+                                }
+                                HomeStyle.LISTEN_NOW -> {
+                                    item(key = "qs_hero_listen_${quickHomeSource.id}", contentType = "hero_compact") {
+                                        val glowUrls = remember(allFeedSongs) { allFeedSongs.mapNotNull { it.thumbnail.takeIf(String::isNotBlank) }.take(2) }
+                                        HomeCompactTop(glowUrls, topGlowVisibility) {
+                                            if (allFeedSongs.isNotEmpty()) {
+                                                HomeSectionTitle(title = stringResource(R.string.home_start_listening), label = feed.serviceName)
+                                                HomeTrackGrid(
+                                                    items = allFeedSongs.take(18),
+                                                    state = serviceDiscoverGridState,
+                                                    rowSpacing = 6.dp,
+                                                    columnWidth = trackColumnWidth,
+                                                    key = { _, song -> "qs_ln_${quickHomeSource.id}_${song.id}" },
+                                                    content = serviceTrackRow,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                HomeStyle.HOP_IN -> {
+                                    item(key = "qs_hero_hop_${quickHomeSource.id}", contentType = "hero_compact") {
+                                        val hopSongs = remember(allFeedSongs) { allFeedSongs.take(6) }
+                                        val glowUrls = remember(hopSongs) { hopSongs.mapNotNull { it.thumbnail.takeIf(String::isNotBlank) }.take(2) }
+                                        HomeCompactTop(glowUrls, topGlowVisibility) {
+                                            if (hopSongs.isNotEmpty()) {
+                                                HomeSectionTitle(title = stringResource(R.string.home_hop_in), label = feed.serviceName)
+                                                val rows = remember(hopSongs, hopInColumns) {
+                                                    hopSongs.take(hopInColumns * 2).chunked(hopInColumns)
+                                                }
+                                                Column(
+                                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(horizontal = HomeContentInset),
+                                                ) {
+                                                    rows.forEach { rowItems ->
+                                                        Row(
+                                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                                            modifier = Modifier.fillMaxWidth(),
+                                                        ) {
+                                                            rowItems.forEach { song ->
+                                                                HomeHopInCard(
+                                                                    title = song.title,
+                                                                    subtitle = song.artists.joinToString(", ") { it.name },
+                                                                    thumbnailUrl = song.thumbnail,
+                                                                    circular = false,
+                                                                    isActive = song.id == mediaMetadataState.value?.id,
+                                                                    isPlaying = isPlayingNow,
+                                                                    modifier = Modifier
+                                                                        .weight(1f)
+                                                                        .combinedClickable(
+                                                                            interactionSource = null,
+                                                                            indication = HomeCardHighlight,
+                                                                            onClick = {
+                                                                                playerConnection.playQueue(
+                                                                                    YouTubeQueue.forSong(song.endpoint, song.toMediaMetadata())
+                                                                                )
+                                                                            },
+                                                                            onLongClick = { showYtItemMenu(song) },
+                                                                        ),
+                                                                )
+                                                            }
+                                                            repeat(hopInColumns - rowItems.size) {
+                                                                Spacer(Modifier.weight(1f))
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // 2. Dedicated Spotify Rewrap / SoundCloud Rewrap banner (always 1 tap away)
+                            serviceRewrapCard?.let { svcRewrap ->
+                                item(key = "qs_rewrap_banner_${quickHomeSource.id}", contentType = "rewrapBanner") {
+                                    RewrapPillBanner(
+                                        card = svcRewrap,
+                                        onClick = { menuState.showServiceRewarpStory(svcRewrap.bundle) },
+                                        modifier = Modifier.padding(horizontal = HomeContentInset, vertical = 10.dp),
+                                    )
+                                }
+                            }
+
+                            // 3. Ranked 3-row snap Track Grid (identical to Main Home Most Played)
+                            if (rankedGridSongs.isNotEmpty()) {
+                                item(key = "qs_ranked_title_${quickHomeSource.id}", contentType = "title") {
+                                    HomeSectionTitle(
+                                        title = stringResource(R.string.home_most_played),
+                                        label = feed.serviceName,
+                                    )
+                                }
+                                item(key = "qs_ranked_grid_${quickHomeSource.id}", contentType = "trackGrid") {
+                                    HomeTrackGrid(
+                                        items = rankedGridSongs,
+                                        state = serviceRankedGridState,
+                                        rowSpacing = 6.dp,
+                                        columnWidth = trackColumnWidth,
+                                        key = { idx, song -> "qs_rk_${quickHomeSource.id}_${idx}_${song.id}" },
+                                        content = serviceRankedTrackRow,
+                                    )
+                                }
+                            }
+
+                            // 4. First personalized category row with circular/rounded header badge
+                            personalizedCategories.firstOrNull()?.takeIf { it.items.isNotEmpty() }?.let { category ->
+                                val artistHeaderId = if (category.kind == HomeCategory.Kind.MoreLikeArtist) {
+                                    val raw = category.id.substringAfter("_artist_", "").takeIf { it.isNotBlank() }
+                                    com.mochyy.mochymusic.viewmodels.ServiceArtistProvider.encodeArtistId(feed.serviceId, raw, category.title)
+                                } else null
+                                item(key = "qs_pcat_title_${quickHomeSource.id}_0", contentType = "title") {
+                                    HomeSectionTitle(
+                                        title = category.title,
+                                        label = category.label ?: feed.serviceName,
+                                        thumbnail = category.thumbnailUrl?.let { thumb ->
+                                            {
+                                                AsyncImage(
+                                                    model = thumb.resize(90, 90),
+                                                    contentDescription = null,
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier
+                                                        .lookCover()
+                                                        .size(30.dp)
+                                                        .clip(
+                                                            if (category.kind == HomeCategory.Kind.MoreLikeArtist) CircleShape
+                                                            else RoundedCornerShape(ThumbnailCornerRadius)
+                                                        ),
+                                                )
+                                            }
+                                        },
+                                        onClick = artistHeaderId?.let { id -> { navController.navigate("artist/$id") } },
+                                    )
+                                }
+                                item(key = "qs_pcat_row_${quickHomeSource.id}_0", contentType = "cardRow") {
+                                    HomeCardRow(
+                                        rowKey = "qspc_${quickHomeSource.id}_0",
+                                        items = category.items,
+                                        revealSeen = revealSeen,
+                                        key = { it.id },
+                                        content = ytItemCard,
+                                    )
+                                }
+                            }
+
+                            // 5. Artist Spotlight Carousel (identical to Main Home ArtistListCard row)
+                            val validArtistGroups = feed.artistGroups.filter { it.items.isNotEmpty() }
+                            if (validArtistGroups.isNotEmpty()) {
+                                item(key = "qs_artist_list_title_${quickHomeSource.id}", contentType = "title") {
+                                    HomeSectionTitle(
+                                        title = stringResource(R.string.artist_list),
+                                        label = feed.serviceName,
+                                    )
+                                }
+                                item(key = "qs_artist_list_row_${quickHomeSource.id}", contentType = "cardRow") {
+                                    HomeCardRow(
+                                        rowKey = "qs_artists_${quickHomeSource.id}",
+                                        items = validArtistGroups,
+                                        revealSeen = revealSeen,
+                                        key = { "${it.artistId}_${it.artistName}" },
+                                        content = artistGroupCard,
+                                    )
+                                }
+                            }
+
+                            // 6. For You 3-row snap Track Grid (identical to Main Home History/Quick Picks)
+                            if (discoverSongs.size >= 3) {
+                                item(key = "qs_discover_title_${quickHomeSource.id}", contentType = "title") {
+                                    HomeSectionTitle(
+                                        title = stringResource(R.string.home_source_for_you),
+                                        label = feed.serviceName,
+                                    )
+                                }
+                                item(key = "qs_discover_grid_${quickHomeSource.id}", contentType = "trackGrid") {
+                                    HomeTrackGrid(
+                                        items = discoverSongs.take(18),
+                                        state = serviceDiscoverGridState,
+                                        rowSpacing = 6.dp,
+                                        columnWidth = trackColumnWidth,
+                                        key = { idx, song -> "qs_dg_${quickHomeSource.id}_${idx}_${song.id}" },
+                                        content = serviceTrackRow,
+                                    )
+                                }
+                            } else if (discoverItems.isNotEmpty()) {
                                 item(key = "qs_discover_title_${quickHomeSource.id}", contentType = "title") {
                                     HomeSectionTitle(
                                         title = stringResource(R.string.home_source_for_you),
@@ -1481,7 +1785,10 @@ fun HomeScreen(
                                     )
                                 }
                             }
-                            personalizedCategories.forEachIndexed { idx, category ->
+
+                            // 7. Remaining personalized categories
+                            personalizedCategories.drop(1).forEachIndexed { rawIdx, category ->
+                                val idx = rawIdx + 1
                                 if (category.items.isNotEmpty()) {
                                     val artistHeaderId = if (category.kind == HomeCategory.Kind.MoreLikeArtist) {
                                         val raw = category.id.substringAfter("_artist_", "").takeIf { it.isNotBlank() }
@@ -1491,6 +1798,22 @@ fun HomeScreen(
                                         HomeSectionTitle(
                                             title = category.title,
                                             label = category.label ?: feed.serviceName,
+                                            thumbnail = category.thumbnailUrl?.let { thumb ->
+                                                {
+                                                    AsyncImage(
+                                                        model = thumb.resize(90, 90),
+                                                        contentDescription = null,
+                                                        contentScale = ContentScale.Crop,
+                                                        modifier = Modifier
+                                                            .lookCover()
+                                                            .size(30.dp)
+                                                            .clip(
+                                                                if (category.kind == HomeCategory.Kind.MoreLikeArtist) CircleShape
+                                                                else RoundedCornerShape(ThumbnailCornerRadius)
+                                                            ),
+                                                    )
+                                                }
+                                            },
                                             onClick = artistHeaderId?.let { id -> { navController.navigate("artist/$id") } },
                                         )
                                     }
@@ -1505,6 +1828,9 @@ fun HomeScreen(
                                     }
                                 }
                             }
+
+                            // 8. Service Home sections interleaved with AllTimeHitsCard row
+                            var insertedServiceHits = false
                             sections.forEachIndexed { idx, section ->
                                 if (section.items.isNotEmpty()) {
                                     item(key = "qs_sec_title_${quickHomeSource.id}_$idx", contentType = "title") {
@@ -1519,12 +1845,65 @@ fun HomeScreen(
                                             content = ytItemCard,
                                         )
                                     }
+                                    if (!insertedServiceHits && feed.allTimeHits.isNotEmpty()) {
+                                        insertedServiceHits = true
+                                        item(key = "qs_hits_title_${quickHomeSource.id}", contentType = "title") {
+                                            HomeSectionTitle(
+                                                title = stringResource(R.string.all_time_hits),
+                                                label = feed.serviceName,
+                                            )
+                                        }
+                                        item(key = "qs_hits_row_${quickHomeSource.id}", contentType = "cardRow") {
+                                            HomeCardRow(
+                                                rowKey = "qsh_${quickHomeSource.id}",
+                                                items = feed.allTimeHits,
+                                                revealSeen = revealSeen,
+                                                key = { it.id },
+                                                content = hitsCard,
+                                            )
+                                        }
+                                    }
                                 }
                             }
+                            if (!insertedServiceHits && feed.allTimeHits.isNotEmpty()) {
+                                item(key = "qs_hits_title_${quickHomeSource.id}", contentType = "title") {
+                                    HomeSectionTitle(
+                                        title = stringResource(R.string.all_time_hits),
+                                        label = feed.serviceName,
+                                    )
+                                }
+                                item(key = "qs_hits_row_${quickHomeSource.id}", contentType = "cardRow") {
+                                    HomeCardRow(
+                                        rowKey = "qsh_${quickHomeSource.id}",
+                                        items = feed.allTimeHits,
+                                        revealSeen = revealSeen,
+                                        key = { it.id },
+                                        content = hitsCard,
+                                    )
+                                }
+                            }
+
+                            // 9. Remaining playlist & album shelves
                             otherCategories.forEachIndexed { idx, category ->
                                 if (category.items.isNotEmpty()) {
                                     item(key = "qs_cat_title_${quickHomeSource.id}_$idx", contentType = "title") {
-                                        HomeSectionTitle(title = category.title, label = category.label ?: feed.serviceName)
+                                        HomeSectionTitle(
+                                            title = category.title,
+                                            label = category.label ?: feed.serviceName,
+                                            thumbnail = category.thumbnailUrl?.let { thumb ->
+                                                {
+                                                    AsyncImage(
+                                                        model = thumb.resize(90, 90),
+                                                        contentDescription = null,
+                                                        contentScale = ContentScale.Crop,
+                                                        modifier = Modifier
+                                                            .lookCover()
+                                                            .size(30.dp)
+                                                            .clip(RoundedCornerShape(ThumbnailCornerRadius)),
+                                                    )
+                                                }
+                                            },
+                                        )
                                     }
                                     item(key = "qs_cat_row_${quickHomeSource.id}_$idx", contentType = "cardRow") {
                                         HomeCardRow(
@@ -1535,32 +1914,6 @@ fun HomeScreen(
                                             content = ytItemCard,
                                         )
                                     }
-                                }
-                            }
-                            val shownTitles = (
-                                personalizedCategories.map { it.title } +
-                                    sections.map { it.title } +
-                                    otherCategories.map { it.title }
-                                ).mapTo(HashSet()) { it.trim().lowercase() }
-                            val extraArtistGroups = feed.artistGroups.filter { group ->
-                                group.items.size >= 2 && group.artistName.trim().lowercase() !in shownTitles
-                            }
-                            extraArtistGroups.forEachIndexed { idx, group ->
-                                item(key = "qs_art_title_${quickHomeSource.id}_$idx", contentType = "title") {
-                                    HomeSectionTitle(
-                                        title = group.artistName,
-                                        label = feed.serviceName,
-                                        onClick = group.artistId?.let { id -> { navController.navigate("artist/$id") } },
-                                    )
-                                }
-                                item(key = "qs_art_row_${quickHomeSource.id}_$idx", contentType = "cardRow") {
-                                    HomeCardRow(
-                                        rowKey = "qsa_${quickHomeSource.id}_$idx",
-                                        items = group.items,
-                                        revealSeen = revealSeen,
-                                        key = { it.id },
-                                        content = ytItemCard,
-                                    )
                                 }
                             }
                         }
@@ -2273,13 +2626,25 @@ private fun QuickSourceSwitcherRow(
     ) {
         HomeViewModel.QuickHomeSource.entries.forEach { source ->
             val active = source == selected
+            val accentBg = when {
+                !active -> Color.White.copy(alpha = 0.08f)
+                source == HomeViewModel.QuickHomeSource.SPOTIFY -> Color(0xFF1DB954).copy(alpha = 0.28f)
+                source == HomeViewModel.QuickHomeSource.SOUNDCLOUD -> Color(0xFFFF5500).copy(alpha = 0.28f)
+                else -> Color.White.copy(alpha = 0.22f)
+            }
+            val accentBorder = when {
+                !active -> Color.White.copy(alpha = 0.20f)
+                source == HomeViewModel.QuickHomeSource.SPOTIFY -> Color(0xFF1DB954).copy(alpha = 0.85f)
+                source == HomeViewModel.QuickHomeSource.SOUNDCLOUD -> Color(0xFFFF7A33).copy(alpha = 0.85f)
+                else -> Color.White.copy(alpha = 0.65f)
+            }
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
-                    .background(if (active) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.08f))
+                    .background(accentBg)
                     .border(
                         width = if (active) 1.dp else 0.6.dp,
-                        color = if (active) Color.White.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.20f),
+                        color = accentBorder,
                         shape = RoundedCornerShape(50),
                     )
                     .clickable { onSelect(source) }

@@ -133,16 +133,16 @@ jobs:
           set -euo pipefail
           mkdir -p release-assets
           ARM64_APK=$(ls app/build/outputs/apk/arm64Foss/release/*.apk | head -n 1)
-          cp "$ARM64_APK" release-assets/MochyMusic-v1.6.2_arm64-v8a.apk
+          cp "$ARM64_APK" release-assets/MochyMusic-v1.6.3_arm64-v8a.apk
           cp apk-generated/packs/mochy-spotify.mochypck release-assets/mochy-spotify.mochypck
           cp apk-generated/packs/mochy-soundcloud.mochypck release-assets/mochy-soundcloud.mochypck
-          TAG="v1.6.2"
-          TITLE="Mochy Music v1.6.2"
-          NOTES="Mochy Music v1.6.2 (${GITHUB_SHA::8}) — Sửa lỗi phát nhạc từ nguồn Spotify trong «Phát từ» (v3.6.1), tăng tốc dò bài & hiển thị rõ lý do lỗi nguồn; kèm đầy đủ tính năng Shazam tự nhận dạng từ v1.6.1.
+          TAG="v1.6.3"
+          TITLE="Mochy Music v1.6.3"
+          NOTES="Mochy Music v1.6.3 (${GITHUB_SHA::8}) — Giao diện tab Spotify & SoundCloud đồng bộ 100% với trang chủ Mochy chính (HeroCarousel, lưới 3 hàng ngang, ArtistListCard, AllTimeHits) và có Spotify Rewrap / SoundCloud Rewrap riêng; gồm đầy đủ bản sửa Spotify phát nhạc (v3.6.1) & Shazam tự nhận dạng.
 
-          • Sửa lỗi «Spotify không phản hồi sau 2 lần thử» (Spotify pack v3.6.1): dùng tìm kiếm bài hát nhanh 1 bước (searchTracks) + tách tên gốc cho bài có dấu « - », bổ sung ?market=from_token cho metadata/4/track, fallback storage-resolve v1/v2, tự làm mới Client-Token khi gặp 403, tự ưu tiên AAC 128 cho tài khoản Free để không mất vòng gọi 403, bỏ nghẽn apresolve/seektables, và thêm audio-fa.spotifycdn.com / audio4-fa.spotifycdn.com vào danh sách miền cho phép.
-          • Tăng giới hạn chờ chuyển nguồn (ProviderSwitch) từ 6s lên 10s và hiển thị lý do chi tiết từ module trong «Phát từ» (ví dụ bài không có trên Spotify, hết phiên đăng nhập, hoặc mã lỗi cụ thể) thay vì báo chung chung không phản hồi.
-          • Bao gồm toàn bộ nâng cấp từ v1.6.1: tự nhận dạng bài hát gốc bằng Shazam trực tiếp từ luồng phát (không cần micro), gọn 1 nút Xem tác giả tự nhận diện nền tảng, sửa khớp nhầm & tự dịch tiếng Việt «Về bài hát», và tự nâng cấp chất lượng gồm cả Spotify.
+          • Giao diện trang chủ Spotify & SoundCloud giống hệt giao diện chính: có HeroCarousel toàn màn hình (hoặc Listen Now / Hop In theo HomeStyle đang chọn), lưới cuộn ngang 3 hàng có xếp hạng (HomeTrackGrid), hàng thẻ nghệ sĩ ArtistListCard (chạm mở thẳng trang nghệ sĩ gốc), lưới Dành cho bạn 3 hàng, hàng AllTimeHitsCard, và badge ảnh tròn/bo góc trên tiêu đề từng mục.
+          • Có Rewrap riêng cho từng nền tảng (Spotify Rewrap màu xanh ngọc & SoundCloud Rewrap màu cam hoàng hôn): vừa xuất hiện ở thẻ Hero đầu tiên, vừa có banner Rewrap sóng động ngay dưới Hero — chạm vào mở trọn bộ Story Rewrap riêng & thẻ chia sẻ Rewrap riêng mang tên từng nguồn, kết hợp lịch sử nghe thực tế trên máy + Top Stats/lịch sử trực tiếp từ Spotify/SoundCloud.
+          • Kèm đầy đủ bản sửa phát nhạc Spotify v3.6.1 (tìm bài nhanh 1 bước, ?market=from_token, fallback storage-resolve v1/v2, tự làm mới Client-Token khi 403, hiển thị rõ lý do lỗi trong Phát từ) và tự nhận dạng Shazam trực tiếp từ luồng phát.
           • Ký bằng keystore cố định — cập nhật đè trực tiếp lên v1.3.2+."
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \
             --title "$TITLE" \

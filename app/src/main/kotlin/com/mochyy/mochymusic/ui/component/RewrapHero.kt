@@ -44,11 +44,13 @@ import androidx.navigation.NavController
 import coil3.compose.AsyncImage
 import com.mochyy.mochymusic.LocalDatabase
 import com.mochyy.mochymusic.R
+import com.mochyy.mochymusic.module.ServiceIds
 import com.mochyy.mochymusic.playback.PlayerConnection
 import com.mochyy.mochymusic.ui.player.flagship.downscaledLayer
 import com.mochyy.mochymusic.ui.screens.recap.FluidLiquidBackdrop
 import com.mochyy.mochymusic.ui.screens.recap.MonthlyFluidPalette
 import com.mochyy.mochymusic.ui.screens.recap.RewarpBundle
+import com.mochyy.mochymusic.ui.screens.recap.buildServiceRewarpBundle
 import com.mochyy.mochymusic.ui.screens.recap.loadRewarpYear
 import com.mochyy.mochymusic.ui.screens.recap.rewarpExtras
 import com.mochyy.mochymusic.ui.screens.recap.rewrapYearFor
@@ -56,6 +58,8 @@ import com.mochyy.mochymusic.ui.screens.recap.smoothSeg
 import com.mochyy.mochymusic.ui.theme.InterFontFamily
 import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
 import com.mochyy.mochymusic.ui.utils.resize
+import com.mochyy.mochymusic.viewmodels.ServiceHomeFeed
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import java.time.LocalDate
@@ -65,13 +69,16 @@ import kotlin.math.sin
 class RewrapHeroCard internal constructor(internal val bundle: RewarpBundle) {
     val year: Int get() = bundle.year
     val covers: List<String> get() = bundle.songCovers.take(4)
+    val serviceId: String? get() = bundle.serviceId
+    val serviceName: String? get() = bundle.serviceName
 }
 
-/** the hero card that opens your yearly rewrap, there from the 1st of december to the 6th of january */
+/** the hero card that opens your yearly rewrap (overall, Spotify, or SoundCloud) */
 @Immutable
 data class RewrapHeroItem(val card: RewrapHeroCard) : HeroCarouselItem {
-    override fun label(isPlaying: Boolean): HeroLabel = HeroLabel("Rewrap", textRes = R.string.rw_brand_name)
-    override val mainText: String = "Your yearly rewrap is here"
+    override fun label(isPlaying: Boolean): HeroLabel =
+        card.serviceName?.let { HeroLabel("$it Rewrap") } ?: HeroLabel("Rewrap", textRes = R.string.rw_brand_name)
+    override val mainText: String = card.serviceName?.let { "$it Rewrap ${card.year}" } ?: "Your yearly rewrap is here"
     override val subText: String = ""
     override val thumbnailUrl: String? = null
     override val mediaId: String? = null
@@ -124,6 +131,41 @@ fun rememberRewrapHero(): RewrapHeroCard? {
     return card
 }
 
+private object ServiceRewrapCache {
+    val cards = ConcurrentHashMap<String, Pair<Int, RewrapHeroCard>>()
+}
+
+// per-service Rewrap card (Spotify Rewrap / SoundCloud Rewrap), always unlocked when the service has songs or stats
+@Composable
+fun rememberServiceRewrapHero(
+    serviceId: String,
+    serviceName: String,
+    feed: ServiceHomeFeed?,
+): RewrapHeroCard? {
+    val database = LocalDatabase.current
+    val feedSig = remember(feed) {
+        (feed?.allTimeHits?.size ?: 0) * 31 +
+            (feed?.dailyDiscover?.size ?: 0) * 17 +
+            (feed?.homePage?.sections?.size ?: 0) * 7 +
+            (feed?.categories?.size ?: 0)
+    }
+    val cached = ServiceRewrapCache.cards[serviceId]?.second
+    val card by produceState(initialValue = cached, database, serviceId, serviceName, feedSig) {
+        val entry = ServiceRewrapCache.cards[serviceId]
+        if (entry != null && entry.first == feedSig && feedSig > 0) {
+            value = entry.second
+            return@produceState
+        }
+        val bundle = buildServiceRewarpBundle(database, serviceId, serviceName, feed)
+        val built = bundle?.let(::RewrapHeroCard)
+        if (built != null) {
+            ServiceRewrapCache.cards[serviceId] = feedSig to built
+            value = built
+        }
+    }
+    return card
+}
+
 // the concept's wash: teal on the left, warm peach at the top right, settling to near black
 private val RewrapHeroPalette = MonthlyFluidPalette(
     deep = Color(0xFF12191C),
@@ -133,8 +175,38 @@ private val RewrapHeroPalette = MonthlyFluidPalette(
     highlight = Color(0xFF9FD6DC),
 )
 
+private val SpotifyRewrapPalette = MonthlyFluidPalette(
+    deep = Color(0xFF0A1912),
+    mid = Color(0xFF17693B),
+    glow = Color(0xFF28D06A),
+    secondary = Color(0xFF13483A),
+    highlight = Color(0xFF8EF0B8),
+)
+
+private val SoundCloudRewrapPalette = MonthlyFluidPalette(
+    deep = Color(0xFF1A100A),
+    mid = Color(0xFF8C3108),
+    glow = Color(0xFFFF6A1A),
+    secondary = Color(0xFF5A2714),
+    highlight = Color(0xFFFFC180),
+)
+
 // the big year, teal into peach like the wash behind it
 private val RewrapYearBrush = Brush.linearGradient(listOf(Color(0xFFA9E1E6).copy(alpha = 0.92f), Color(0xFFE6B07A).copy(alpha = 0.78f)))
+private val SpotifyYearBrush = Brush.linearGradient(listOf(Color(0xFF8EF0B8).copy(alpha = 0.94f), Color(0xFF28D06A).copy(alpha = 0.80f)))
+private val SoundCloudYearBrush = Brush.linearGradient(listOf(Color(0xFFFFD099).copy(alpha = 0.94f), Color(0xFFFF6A1A).copy(alpha = 0.82f)))
+
+private fun rewrapPaletteFor(serviceId: String?): MonthlyFluidPalette = when (serviceId) {
+    ServiceIds.SPOTIFY -> SpotifyRewrapPalette
+    ServiceIds.SOUNDCLOUD -> SoundCloudRewrapPalette
+    else -> RewrapHeroPalette
+}
+
+private fun rewrapYearBrushFor(serviceId: String?): Brush = when (serviceId) {
+    ServiceIds.SPOTIFY -> SpotifyYearBrush
+    ServiceIds.SOUNDCLOUD -> SoundCloudYearBrush
+    else -> RewrapYearBrush
+}
 
 // the cover staircase: each step's top-left as shares of the card, stepping down to the left
 private val StairSteps = arrayOf(floatArrayOf(0.90f, 0.23f), floatArrayOf(0.75f, 0.33f), floatArrayOf(0.55f, 0.45f), floatArrayOf(0.38f, 0.58f))
@@ -171,7 +243,9 @@ internal fun RewrapHeroPage(
                 .pageTextDrift(pageOffset, peek),
         ) {
             Column(Modifier.align(Alignment.BottomStart).padding(start = HomeContentInset, end = HomeContentInset, bottom = 64.dp)) {
-                Text(text = stringResource(R.string.rw_hero_title), style = HomeTitleStyle, color = Color.White, maxLines = 2)
+                val heroTitle = item.card.serviceName?.let { "$it Rewrap ${item.card.year}" }
+                    ?: stringResource(R.string.rw_hero_title)
+                Text(text = heroTitle, style = HomeTitleStyle, color = Color.White, maxLines = 2)
                 Spacer(Modifier.height(11.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                     HeroPill(kind = HeroPillKind.View, onClick = onView)
@@ -189,17 +263,19 @@ private fun RewrapHeroArt(card: RewrapHeroCard, seconds: () -> Float) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val w = maxWidth
         val h = maxHeight
-        val yearStyle = remember(w) {
+        val palette = remember(card.serviceId) { rewrapPaletteFor(card.serviceId) }
+        val yearBrush = remember(card.serviceId) { rewrapYearBrushFor(card.serviceId) }
+        val yearStyle = remember(w, yearBrush) {
             TextStyle(
                 fontFamily = InterFontFamily,
                 fontWeight = FontWeight.Bold,
                 fontSize = with(density) { (w * 0.78f).toSp() },
                 letterSpacing = (-0.06).em,
-                brush = RewrapYearBrush,
+                brush = yearBrush,
             )
         }
         FluidLiquidBackdrop(
-            palette = { RewrapHeroPalette },
+            palette = { palette },
             seconds = seconds,
             modifier = Modifier.fillMaxSize().downscaledLayer(),
         )

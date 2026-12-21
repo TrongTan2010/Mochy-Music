@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.graphics.ColorUtils
 import coil3.compose.AsyncImage
 import com.mochyy.mochymusic.R
+import com.mochyy.mochymusic.module.ServiceIds
 import com.mochyy.mochymusic.ui.screens.audiolab.rememberLabTime
 import com.mochyy.mochymusic.ui.screens.audiolab.rememberOnScreen
 import com.mochyy.mochymusic.ui.screens.audiolab.rememberPicturesHeld
@@ -79,18 +80,30 @@ fun RewrapPillBanner(
     val cover2 = remember(card) { card.covers.getOrNull(1) ?: cover1 }
     val shortYear = remember(card.year) { (card.year % 100).toString().padStart(2, '0') }
 
+    val fallbackPair = remember(card.serviceId) {
+        when (card.serviceId) {
+            ServiceIds.SPOTIFY -> Color(0xFF1A8F4A) to Color(0xFF0E4A29)
+            ServiceIds.SOUNDCLOUD -> Color(0xFFD44A0E) to Color(0xFF6B2509)
+            else -> FallbackColorA to FallbackColorB
+        }
+    }
+
     // extracts two readable contrasting tones off-main-thread from the top two rewrap covers
-    val colors by produceState(initialValue = FallbackColorA to FallbackColorB, cover1, cover2) {
+    val colors by produceState(initialValue = fallbackPair, cover1, cover2, fallbackPair) {
         val p1 = cover1?.let { RecapPalettes.extract(context, it) }
         val p2 = cover2?.let { RecapPalettes.extract(context, it) }
-        val c1 = p1?.takeIf { it !== RecapPalette.Fallback }?.let { tuneBannerTone(it.c1, 0.44f) } ?: FallbackColorA
+        val c1 = p1?.takeIf { it !== RecapPalette.Fallback }?.let { tuneBannerTone(it.c1, 0.44f) } ?: fallbackPair.first
         val raw2 = p2?.takeIf { it !== RecapPalette.Fallback }?.let { tuneBannerTone(it.c0, 0.34f) }
         val c2 = when {
             raw2 != null && hueDistance(c1, raw2) >= 24f -> raw2
             p1 != null && p1 !== RecapPalette.Fallback -> shiftBannerPartner(tuneBannerTone(p1.c2, 0.32f), c1)
-            else -> FallbackColorB
+            else -> fallbackPair.second
         }
-        value = c1 to c2
+        value = when (card.serviceId) {
+            ServiceIds.SPOTIFY -> lerp(c1, fallbackPair.first, 0.42f) to lerp(c2, fallbackPair.second, 0.48f)
+            ServiceIds.SOUNDCLOUD -> lerp(c1, fallbackPair.first, 0.42f) to lerp(c2, fallbackPair.second, 0.48f)
+            else -> c1 to c2
+        }
     }
 
     val colorA by animateColorAsState(colors.first, tween(480), label = "rewrapBannerA")
@@ -266,8 +279,10 @@ fun RewrapPillBanner(
                 .fillMaxSize()
                 .padding(start = 20.dp, end = 132.dp),
         ) {
+            val bannerTitle = card.serviceName?.let { "$it Rewrap '$shortYear" }
+                ?: stringResource(R.string.rw_banner_title, shortYear)
             Text(
-                text = stringResource(R.string.rw_banner_title, shortYear),
+                text = bannerTitle,
                 style = TextStyle(
                     fontFamily = InterFontFamily,
                     fontWeight = FontWeight.Bold,

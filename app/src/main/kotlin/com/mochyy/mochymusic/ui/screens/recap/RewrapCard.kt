@@ -386,8 +386,9 @@ internal fun RewrapShareCard(
                         tint = Color.White.copy(alpha = 0.62f),
                         modifier = Modifier.size(dp(23f), dp(25f)),
                     )
+                    val shortYear = (bundle.year % 100).toString().padStart(2, '0')
                     Text(
-                        text = (bundle.year % 100).toString().padStart(2, '0'),
+                        text = bundle.serviceName?.let { "$it · $shortYear" } ?: shortYear,
                         style = heading.copy(
                             fontSize = sp(25f),
                             fontWeight = FontWeight.SemiBold,

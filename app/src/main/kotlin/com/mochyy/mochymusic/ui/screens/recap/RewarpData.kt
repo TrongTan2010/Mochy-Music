@@ -186,8 +186,12 @@ internal data class RewarpBundle(
     val stats: ListeningStats,
     val extras: RewarpExtras,
     val genres: RewarpGenres?,
+    val serviceId: String? = null,
+    val serviceName: String? = null,
 ) {
     val year: Int get() = stats.range.year
+    fun brandLabel(defaultBrand: String): String =
+        serviceName?.takeIf { it.isNotBlank() }?.let { "$it $defaultBrand" } ?: defaultBrand
     val heroArtist: RecapArtist? get() = stats.topArtists.firstOrNull()
     val heroSong: RecapSong? get() = stats.topSongs.firstOrNull()
     val totalMinutes: Long get() = (stats.totalMs / 60_000L).coerceAtLeast(1L)
