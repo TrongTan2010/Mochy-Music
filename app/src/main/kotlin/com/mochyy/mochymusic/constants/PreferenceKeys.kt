@@ -149,21 +149,36 @@ enum class AppUiLook(
 val AppUiLookKey = stringPreferencesKey("appUiLook")
 val AppLookAutoLayoutKey = booleanPreferencesKey("appLookAutoLayout")
 
+// How the mini player & nav bar collapse when scrolling down
+enum class MiniCollapsedMode {
+    /** Classic ColorOS 17: [Left Orb] ( [Centered Capsule] ) [Right Search Orb] */
+    THREE_PIECE_ORBS,
+    /** Apple Music iOS 26 / Vinyl / Progress: [Left Tab Trigger] + [Wide Floating Bar (~82%)] */
+    TWO_PIECE_WIDE,
+    /** Spotify: [Full-Width Tinted Bar (no side orbs)] */
+    FULL_WIDTH_BAR,
+    /** YouTube Music: [100% Edge-to-Edge Flat Bar (no side orbs, 0dp corners)] */
+    EDGE_TO_EDGE_BAR,
+    /** Dynamic Island / Minimal OLED: [Centered Floating Pill (no side orbs)] */
+    CENTERED_ISLAND,
+}
+
 // Mini Player architectural & visual styles (Apple Music, Spotify, YouTube Music, Dynamic Island, ColorOS 17, Vinyl, Progress Fill, OLED)
 enum class MiniPlayerStyle(
     val expandedCornerDp: Float,
     val expandedSideInsetDp: Float,
     val collapsedCornerDp: Float,
     val usesColorOsArcs: Boolean,
+    val collapsedMode: MiniCollapsedMode,
 ) {
-    COLOROS_CAPSULE(30f, 12f, 50f, true),
-    APPLE_MUSIC(14f, 10f, 14f, false),
-    SPOTIFY_BAR(8f, 8f, 8f, false),
-    YOUTUBE_MUSIC_BAR(0f, 0f, 4f, false),
-    DYNAMIC_ISLAND(30f, 18f, 50f, false),
-    VINYL_SPIN(30f, 12f, 50f, true),
-    PROGRESS_FILL(30f, 12f, 50f, true),
-    MINIMAL_OLED(30f, 12f, 50f, true),
+    COLOROS_CAPSULE(30f, 12f, 50f, true, MiniCollapsedMode.THREE_PIECE_ORBS),
+    APPLE_MUSIC(14f, 10f, 16f, false, MiniCollapsedMode.TWO_PIECE_WIDE),
+    SPOTIFY_BAR(8f, 8f, 8f, false, MiniCollapsedMode.FULL_WIDTH_BAR),
+    YOUTUBE_MUSIC_BAR(0f, 0f, 0f, false, MiniCollapsedMode.EDGE_TO_EDGE_BAR),
+    DYNAMIC_ISLAND(30f, 18f, 50f, false, MiniCollapsedMode.CENTERED_ISLAND),
+    VINYL_SPIN(30f, 12f, 50f, false, MiniCollapsedMode.TWO_PIECE_WIDE),
+    PROGRESS_FILL(30f, 12f, 50f, false, MiniCollapsedMode.TWO_PIECE_WIDE),
+    MINIMAL_OLED(30f, 12f, 50f, false, MiniCollapsedMode.CENTERED_ISLAND),
 }
 
 val MiniPlayerStyleKey = stringPreferencesKey("miniPlayerStyle")

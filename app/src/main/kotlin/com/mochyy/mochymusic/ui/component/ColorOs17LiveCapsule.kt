@@ -75,10 +75,14 @@ import com.mochyy.mochymusic.R
 import com.mochyy.mochymusic.constants.AppUiLook
 import com.mochyy.mochymusic.constants.MiniCapsuleGlassLevel
 import com.mochyy.mochymusic.constants.MiniCapsuleSize
+import com.mochyy.mochymusic.constants.MiniCollapsedMode
+import com.mochyy.mochymusic.constants.MiniPlayerShowLikeKey
+import com.mochyy.mochymusic.constants.MiniPlayerShowNextKey
 import com.mochyy.mochymusic.constants.MiniPlayerStyle
 import com.mochyy.mochymusic.models.MediaMetadata
 import com.mochyy.mochymusic.ui.theme.LocalAppUiLook
 import com.mochyy.mochymusic.ui.theme.accentColor
+import com.mochyy.mochymusic.utils.rememberPreference
 import com.mochyy.mochymusic.ui.player.PlaybackClock
 import com.mochyy.mochymusic.ui.screens.Screens
 import com.mochyy.mochymusic.ui.theme.CircleShape
@@ -92,6 +96,7 @@ import kotlin.math.roundToInt
 
 private val EmptyLiveMetaFlow = MutableStateFlow<MediaMetadata?>(null)
 private val EmptyLiveBoolFlow = MutableStateFlow(false)
+private val EmptyLiveSongFlow = MutableStateFlow<com.mochyy.mochymusic.db.entities.Song?>(null)
 
 private val LiveCapsuleSpring = spring<Float>(
     dampingRatio = Spring.DampingRatioMediumBouncy,
@@ -480,7 +485,9 @@ internal fun ColorOs17CollapsedLiveRow(
     val capsuleRect = remember { FloatArray(4) }
     val dragRubberX = remember { Animatable(0f) }
     val dragRubberY = remember { Animatable(0f) }
-    val hasRightOrb = rightOrbScreen != null
+    val collapsedMode = miniStyle.collapsedMode
+    val hasLeftOrb = (collapsedMode == MiniCollapsedMode.THREE_PIECE_ORBS || collapsedMode == MiniCollapsedMode.TWO_PIECE_WIDE) && activeScreen != null
+    val hasRightOrb = collapsedMode == MiniCollapsedMode.THREE_PIECE_ORBS && rightOrbScreen != null
 
     Layout(
         modifier = modifier
@@ -500,13 +507,13 @@ internal fun ColorOs17CollapsedLiveRow(
                 }
             },
         content = {
-            // Slot 0: active tab orb (takes over once the narrowing dock finishes its fold)
+            // Slot 0: active tab trigger (only for 3-piece ColorOS and 2-piece Apple Music / Vinyl / Progress layouts)
             Box(
                 modifier = Modifier.graphicsLayer {
-                    alpha = if (fold() >= 0.999f) 1f else 0f
+                    alpha = if (hasLeftOrb && fold() >= 0.999f) 1f else 0f
                 },
             ) {
-                if (activeScreen != null) {
+                if (hasLeftOrb && activeScreen != null) {
                     ColorOs17GlassOrb(
                         screen = activeScreen,
                         size = orbSize,
@@ -524,7 +531,7 @@ internal fun ColorOs17CollapsedLiveRow(
                 }
             }
 
-            // Slot 1: gliding Live Capsule mini player
+            // Slot 1: collapsed mini player bar/capsule adapting to each platform's real collapsed geometry
             Box {
                 val current = media
                 if (current != null) {
@@ -541,14 +548,14 @@ internal fun ColorOs17CollapsedLiveRow(
                         accentWash = accentWash,
                         pureBlack = pureBlack,
                         obscured = obscured,
-                        drawShadow = moduleGlass?.shadow != false,
+                        drawShadow = moduleGlass?.shadow != false && collapsedMode != MiniCollapsedMode.EDGE_TO_EDGE_BAR,
                         drawOutline = moduleGlass?.outline != false,
                         onExpand = onExpand,
                     )
                 }
             }
 
-            // Slot 2: optional right Search orb budding off the right edge
+            // Slot 2: optional right Search orb (only for 3-piece ColorOS 17)
             Box(
                 modifier = Modifier.graphicsLayer {
                     val bud = smoothstep01((fold().coerceIn(0f, 1f) - 0.08f) / 0.72f)
@@ -558,7 +565,7 @@ internal fun ColorOs17CollapsedLiveRow(
                     scaleY = scale
                 },
             ) {
-                if (rightOrbScreen != null) {
+                if (hasRightOrb && rightOrbScreen != null) {
                     ColorOs17GlassOrb(
                         screen = rightOrbScreen,
                         size = orbSize,
@@ -585,21 +592,101 @@ internal fun ColorOs17CollapsedLiveRow(
             }
         },
     ) { measurables, constraints ->
-        val orbInsetPx = 2.dp.toPx()
-        val gapPx = 18.dp.toPx()
-        val layoutMetrics = computeColorOs17CollapsedLayout(
-            fold = fold(),
-            rowWidth = constraints.maxWidth.toFloat(),
-            rowHeight = rowHeight.toPx(),
-            orbSize = orbSize.toPx(),
-            gap = gapPx,
-            miniFromLeft = miniOrigin.left,
-            miniFromRight = miniOrigin.right,
-            miniFromTop = miniOrigin.top,
-            miniFromHeight = miniOrigin.height,
-            hasRightOrb = hasRightOrb,
-            orbInset = orbInsetPx,
-        )
+        val rowW = constraints.maxWidth.toFloat()
+        val rowH = rowHeight.toPx()
+        val orbPxF = orbSize.toPx()
+        val foldVal = fold().coerceIn(0f, 1f)
+        val e = smoothstep01(foldVal)
+        val middle = ((rowH - orbPxF) / 2f).coerceAtLeast(0f)
+
+        val layoutMetrics = when (collapsedMode) {
+            MiniCollapsedMode.THREE_PIECE_ORBS -> computeColorOs17CollapsedLayout(
+                fold = foldVal,
+                rowWidth = rowW,
+                rowHeight = rowH,
+                orbSize = orbPxF,
+                gap = 18.dp.toPx(),
+                miniFromLeft = miniOrigin.left,
+                miniFromRight = miniOrigin.right,
+                miniFromTop = miniOrigin.top,
+                miniFromHeight = miniOrigin.height,
+                hasRightOrb = hasRightOrb,
+                orbInset = 2.dp.toPx(),
+            )
+            MiniCollapsedMode.TWO_PIECE_WIDE -> {
+                // Apple Music iOS 26 / Vinyl / Progress: compact left tab trigger + wide spacious mini bar (~82%)
+                val inset = 2.dp.toPx()
+                val gapPx = 10.dp.toPx()
+                val targetLeft = inset + orbPxF + gapPx
+                val targetRight = (rowW - inset).coerceAtLeast(targetLeft + 1f)
+                val capLeft = lerpFloat(miniOrigin.left, targetLeft, e)
+                val capRight = lerpFloat(rowW - miniOrigin.right, targetRight, e)
+                val capTop = lerpFloat(miniOrigin.top, middle, e)
+                val capHeight = lerpFloat(miniOrigin.height, orbPxF, e).coerceAtLeast(1f)
+                ColorOs17CollapsedLayout(
+                    leftOrbSize = orbPxF,
+                    leftOrbTop = middle,
+                    capsuleLeft = capLeft,
+                    capsuleTop = capTop,
+                    capsuleWidth = (capRight - capLeft).coerceAtLeast(0f),
+                    capsuleHeight = capHeight,
+                    rightOrbWidth = 0f,
+                    rightOrbScale = 0f,
+                    rightOrbAlpha = 0f,
+                    rightOrbLeft = rowW,
+                    capsuleFinalWidth = (targetRight - targetLeft).coerceAtLeast(0f),
+                    leftOrbLeft = inset,
+                )
+            }
+            MiniCollapsedMode.FULL_WIDTH_BAR, MiniCollapsedMode.EDGE_TO_EDGE_BAR -> {
+                // Spotify Full-Width / YouTube Music Edge-to-Edge: zero side orbs, 100% width bar
+                val targetLeft = 0f
+                val targetRight = rowW.coerceAtLeast(1f)
+                val capLeft = lerpFloat(miniOrigin.left, targetLeft, e)
+                val capRight = lerpFloat(rowW - miniOrigin.right, targetRight, e)
+                val capTop = lerpFloat(miniOrigin.top, middle, e)
+                val capHeight = lerpFloat(miniOrigin.height, orbPxF, e).coerceAtLeast(1f)
+                ColorOs17CollapsedLayout(
+                    leftOrbSize = 0f,
+                    leftOrbTop = middle,
+                    capsuleLeft = capLeft,
+                    capsuleTop = capTop,
+                    capsuleWidth = (capRight - capLeft).coerceAtLeast(0f),
+                    capsuleHeight = capHeight,
+                    rightOrbWidth = 0f,
+                    rightOrbScale = 0f,
+                    rightOrbAlpha = 0f,
+                    rightOrbLeft = rowW,
+                    capsuleFinalWidth = targetRight,
+                    leftOrbLeft = 0f,
+                )
+            }
+            MiniCollapsedMode.CENTERED_ISLAND -> {
+                // Dynamic Island (68% centered) / Minimal OLED (80% centered): zero side orbs, sleek centered floating pill
+                val widthShare = if (miniStyle == MiniPlayerStyle.DYNAMIC_ISLAND) 0.68f else 0.80f
+                val targetW = (rowW * widthShare).coerceIn(196.dp.toPx().coerceAtMost(rowW), rowW)
+                val targetLeft = ((rowW - targetW) / 2f).coerceAtLeast(0f)
+                val targetRight = targetLeft + targetW
+                val capLeft = lerpFloat(miniOrigin.left, targetLeft, e)
+                val capRight = lerpFloat(rowW - miniOrigin.right, targetRight, e)
+                val capTop = lerpFloat(miniOrigin.top, middle, e)
+                val capHeight = lerpFloat(miniOrigin.height, orbPxF, e).coerceAtLeast(1f)
+                ColorOs17CollapsedLayout(
+                    leftOrbSize = 0f,
+                    leftOrbTop = middle,
+                    capsuleLeft = capLeft,
+                    capsuleTop = capTop,
+                    capsuleWidth = (capRight - capLeft).coerceAtLeast(0f),
+                    capsuleHeight = capHeight,
+                    rightOrbWidth = 0f,
+                    rightOrbScale = 0f,
+                    rightOrbAlpha = 0f,
+                    rightOrbLeft = rowW,
+                    capsuleFinalWidth = targetW,
+                    leftOrbLeft = 0f,
+                )
+            }
+        }
         capsuleFinalWidth[0] = layoutMetrics.capsuleFinalWidth.roundToInt().coerceAtLeast(0)
         if (media != null && layoutMetrics.capsuleWidth > 0f) {
             capsuleRect[0] = layoutMetrics.capsuleLeft
@@ -610,8 +697,10 @@ internal fun ColorOs17CollapsedLiveRow(
             capsuleRect[2] = 0f
         }
 
-        val orbPx = layoutMetrics.leftOrbSize.roundToInt().coerceAtLeast(1)
-        val leftOrb = measurables[0].measure(Constraints.fixed(orbPx, orbPx))
+        val orbPx = layoutMetrics.leftOrbSize.roundToInt().coerceAtLeast(0)
+        val leftOrb = if (hasLeftOrb && orbPx >= 1) {
+            measurables[0].measure(Constraints.fixed(orbPx, orbPx))
+        } else null
 
         val capW = layoutMetrics.capsuleWidth.roundToInt().coerceAtLeast(0)
         val capH = layoutMetrics.capsuleHeight.roundToInt().coerceAtLeast(1)
@@ -620,13 +709,13 @@ internal fun ColorOs17CollapsedLiveRow(
         } else null
 
         val rightW = layoutMetrics.rightOrbWidth.roundToInt().coerceAtLeast(0)
-        val rightOrb = if (hasRightOrb && rightW >= 1) {
+        val rightOrb = if (hasRightOrb && rightW >= 1 && orbPx >= 1) {
             measurables[2].measure(Constraints.fixed(rightW, orbPx))
         } else null
 
-        val slotH = rowHeight.roundToPx().coerceAtLeast(orbPx)
+        val slotH = rowHeight.roundToPx().coerceAtLeast(orbSize.roundToPx())
         layout(constraints.maxWidth, slotH) {
-            leftOrb.place(layoutMetrics.leftOrbLeft.roundToInt(), layoutMetrics.leftOrbTop.roundToInt())
+            leftOrb?.place(layoutMetrics.leftOrbLeft.roundToInt(), layoutMetrics.leftOrbTop.roundToInt())
             capsule?.place(
                 layoutMetrics.capsuleLeft.roundToInt(),
                 layoutMetrics.capsuleTop.roundToInt(),
@@ -982,12 +1071,39 @@ private fun ColorOs17LiveCapsule(
                 )
             }
 
-            if (isRectangularBar) {
-                // Apple Music / Spotify / YouTube Music flat inline controls: Play/Pause + Skip Next
+            val (showMiniLike) = rememberPreference(MiniPlayerShowLikeKey, defaultValue = true)
+            val (showMiniNext) = rememberPreference(MiniPlayerShowNextKey, defaultValue = true)
+            val isWideBar = isRectangularBar || miniStyle.collapsedMode == MiniCollapsedMode.TWO_PIECE_WIDE
+
+            if (isWideBar) {
+                // Apple Music / Spotify / YouTube Music / Wide Vinyl & Progress inline controls
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
+                    if (miniStyle == MiniPlayerStyle.SPOTIFY_BAR && showMiniLike) {
+                        val liked by (connection?.currentSong ?: EmptyLiveSongFlow).collectAsState()
+                        val isLiked = liked?.song?.liked == true
+                        val likeInteraction = remember { MutableInteractionSource() }
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(34.dp)
+                                .pressBounce(likeInteraction, pressedScale = 0.86f)
+                                .clip(CircleShape)
+                                .clickable(interactionSource = likeInteraction, indication = RemoteFocus) {
+                                    currentHaptics?.play(if (isLiked) HapticCue.UNLIKE else HapticCue.LIKE)
+                                    currentConnection?.toggleLike()
+                                },
+                        ) {
+                            Icon(
+                                painter = painterResource(if (isLiked) R.drawable.ic_untitled_heart else R.drawable.ic_untitled_heart_unfill),
+                                contentDescription = null,
+                                tint = if (isLiked) Color(0xFF1DB954) else Color.White.copy(alpha = 0.85f),
+                                modifier = Modifier.size(19.dp),
+                            )
+                        }
+                    }
                     val playInteraction = remember { MutableInteractionSource() }
                     Box(
                         contentAlignment = Alignment.Center,
@@ -1007,24 +1123,26 @@ private fun ColorOs17LiveCapsule(
                             modifier = Modifier.size(20.dp),
                         )
                     }
-                    val nextInteraction = remember { MutableInteractionSource() }
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(32.dp)
-                            .pressBounce(nextInteraction, pressedScale = 0.86f)
-                            .clip(CircleShape)
-                            .clickable(interactionSource = nextInteraction, indication = RemoteFocus) {
-                                currentHaptics?.play(HapticCue.CONFIRM)
-                                currentConnection?.seekToNext()
-                            },
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.skip_next),
-                            contentDescription = null,
-                            tint = Color.White.copy(alpha = 0.90f),
-                            modifier = Modifier.size(20.dp),
-                        )
+                    if (showMiniNext) {
+                        val nextInteraction = remember { MutableInteractionSource() }
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(32.dp)
+                                .pressBounce(nextInteraction, pressedScale = 0.86f)
+                                .clip(CircleShape)
+                                .clickable(interactionSource = nextInteraction, indication = RemoteFocus) {
+                                    currentHaptics?.play(HapticCue.CONFIRM)
+                                    currentConnection?.seekToNext()
+                                },
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.skip_next),
+                                contentDescription = null,
+                                tint = Color.White.copy(alpha = 0.90f),
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
                     }
                 }
             } else {

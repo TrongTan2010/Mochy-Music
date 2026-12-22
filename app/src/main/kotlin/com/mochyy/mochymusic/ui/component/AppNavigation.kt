@@ -65,6 +65,7 @@ import com.mochyy.mochymusic.constants.MiniCapsuleGlassLevel
 import com.mochyy.mochymusic.constants.MiniCapsuleSideArcsKey
 import com.mochyy.mochymusic.constants.MiniCapsuleSize
 import com.mochyy.mochymusic.constants.MiniCapsuleSizeKey
+import com.mochyy.mochymusic.constants.MiniCollapsedMode
 import com.mochyy.mochymusic.constants.MiniPlayerStyle
 import com.mochyy.mochymusic.constants.MiniPlayerStyleKey
 import com.mochyy.mochymusic.ui.theme.LocalAppUiLook
@@ -272,12 +273,22 @@ fun AppNavigationBar(
     val collapsedOrbSize = capsuleSize.orbDp.dp
     val expandedBarHeight = maxOf(if (slimNav) 60.dp else NavBarHeight, collapsedOrbSize + 4.dp)
     val barSidePadding = 12.dp
+    val collapsedRowSidePadding = when (miniStyle.collapsedMode) {
+        MiniCollapsedMode.EDGE_TO_EDGE_BAR -> 0.dp
+        MiniCollapsedMode.FULL_WIDTH_BAR -> 8.dp
+        MiniCollapsedMode.TWO_PIECE_WIDE -> 10.dp
+        else -> 12.dp
+    }
+    val hasCollapsedLeftOrb = miniStyle.collapsedMode == MiniCollapsedMode.THREE_PIECE_ORBS ||
+        miniStyle.collapsedMode == MiniCollapsedMode.TWO_PIECE_WIDE
     val fullBarWidth = remember { IntArray(1) }
     val rowPaddingPx = with(density) { NavRowPadding.toPx() }
     val miniOrigin = with(density) {
+        val originStart = if (miniFrame.merged) miniFrame.start else miniStyle.expandedSideInsetDp.dp
+        val originEnd = if (miniFrame.merged) miniFrame.end else miniStyle.expandedSideInsetDp.dp
         ColorOs17MiniOrigin(
-            left = (miniFrame.start - barSidePadding).toPx(),
-            right = (miniFrame.end - barSidePadding).toPx(),
+            left = (originStart - collapsedRowSidePadding).toPx(),
+            right = (originEnd - collapsedRowSidePadding).toPx(),
             top = -(8.dp + miniFrame.height).toPx(),
             height = miniFrame.height.toPx(),
         )
@@ -288,7 +299,7 @@ fun AppNavigationBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Horizontal))
-                .padding(horizontal = barSidePadding, vertical = 8.dp)
+                .padding(vertical = 8.dp)
                 .height(expandedBarHeight)
                 .align(Alignment.TopCenter),
             contentAlignment = Alignment.BottomCenter,
@@ -297,21 +308,29 @@ fun AppNavigationBar(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .padding(horizontal = barSidePadding)
                         .layout { measurable, constraints ->
                             if (mergesMini) {
                                 val c = compactFold().coerceIn(0f, 1f)
                                 if (constraints.hasBoundedWidth && c <= 0.001f) {
                                     fullBarWidth[0] = constraints.maxWidth
                                 }
-                                val e = c * c * (3f - 2f * c)
-                                val orbInsetPx = 2.dp.toPx()
-                                val orbPx = collapsedOrbSize.toPx()
-                                val w = (constraints.maxWidth + (orbPx - constraints.maxWidth) * e).roundToInt().coerceAtLeast(1)
-                                val h = (constraints.maxHeight + (orbPx - constraints.maxHeight) * e).roundToInt().coerceAtLeast(1)
-                                val placeable = measurable.measure(Constraints.fixed(w, h))
-                                val slotH = constraints.maxHeight.coerceAtLeast(h)
-                                layout(constraints.maxWidth, slotH) {
-                                    placeable.place((orbInsetPx * e).roundToInt(), ((slotH - h) / 2f).roundToInt())
+                                if (hasCollapsedLeftOrb) {
+                                    val e = c * c * (3f - 2f * c)
+                                    val orbInsetPx = 2.dp.toPx()
+                                    val orbPx = collapsedOrbSize.toPx()
+                                    val w = (constraints.maxWidth + (orbPx - constraints.maxWidth) * e).roundToInt().coerceAtLeast(1)
+                                    val h = (constraints.maxHeight + (orbPx - constraints.maxHeight) * e).roundToInt().coerceAtLeast(1)
+                                    val placeable = measurable.measure(Constraints.fixed(w, h))
+                                    val slotH = constraints.maxHeight.coerceAtLeast(h)
+                                    layout(constraints.maxWidth, slotH) {
+                                        placeable.place((orbInsetPx * e).roundToInt(), ((slotH - h) / 2f).roundToInt())
+                                    }
+                                } else {
+                                    val placeable = measurable.measure(constraints)
+                                    layout(placeable.width, placeable.height) {
+                                        placeable.place(0, 0)
+                                    }
                                 }
                             } else {
                                 val fold = compactFold().coerceIn(0f, 1.2f)
@@ -326,10 +345,20 @@ fun AppNavigationBar(
                             }
                         }
                         .graphicsLayer {
-                            val squeeze = scrollSqueeze() * (1f - compactFold().coerceIn(0f, 1f))
+                            val c = compactFold().coerceIn(0f, 1f)
+                            val squeeze = scrollSqueeze() * (1f - c)
                             val s = 1f - ChromeSqueezeAmount * squeeze
-                            scaleX = s
-                            scaleY = s
+                            if (mergesMini && !hasCollapsedLeftOrb) {
+                                val e = c * c * (3f - 2f * c)
+                                alpha = (1f - e * 1.45f).coerceIn(0f, 1f)
+                                translationY = 18.dp.toPx() * e
+                                val shrink = 1f - 0.06f * e
+                                scaleX = s * shrink
+                                scaleY = s * shrink
+                            } else {
+                                scaleX = s
+                                scaleY = s
+                            }
                         }
                         .press3D(maxTilt = 3.5f, pressedScale = 0.95f)
                         .then(if (moduleGlass?.shadow == false) Modifier else Modifier.dropShadow(NavBarShape, ChromeShadow))
@@ -398,7 +427,7 @@ fun AppNavigationBar(
                     capsuleSize = capsuleSize,
                     showSideArcs = showSideArcs,
                     glassLevel = glassLevel,
-                    barSidePadding = barSidePadding,
+                    barSidePadding = collapsedRowSidePadding,
                     miniOrigin = miniOrigin,
                     activeScreen = activeScreen,
                     rightOrbScreen = rightOrbScreen,
@@ -409,7 +438,9 @@ fun AppNavigationBar(
                     onExpand = { scrollCollapse?.expand() },
                     onRightOrbTap = { screen -> onItemClick(screen, false) },
                     onSearchDoubleTap = onSearchDoubleTap,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = collapsedRowSidePadding),
                 )
             }
         }

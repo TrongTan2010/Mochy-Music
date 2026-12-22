@@ -46,6 +46,7 @@ import com.mochyy.mochymusic.constants.MiniCapsuleGlassLevel
 import com.mochyy.mochymusic.constants.MiniCapsuleSideArcsKey
 import com.mochyy.mochymusic.constants.MiniCapsuleSize
 import com.mochyy.mochymusic.constants.MiniCapsuleSizeKey
+import com.mochyy.mochymusic.constants.MiniCollapsedMode
 import com.mochyy.mochymusic.constants.MiniPlayerShowLikeKey
 import com.mochyy.mochymusic.constants.MiniPlayerShowNextKey
 import com.mochyy.mochymusic.constants.MiniPlayerStyle
@@ -497,84 +498,150 @@ internal fun MiniPlayerStylePreview(
                 }
             }
 
-            // Miniature scroll-collapsed bar preview (arcs only for ColorOS family)
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier
-                    .drawBehind {
-                        if (!style.usesColorOsArcs) return@drawBehind
-                        val pillW = size.width * 0.56f
-                        val pillH = 26.dp.toPx()
-                        val left = (size.width - pillW) / 2f
-                        val top = (size.height - pillH) / 2f
-                        val r = pillH / 2f + 4.dp.toPx()
-                        val cy = top + pillH / 2f
-                        val arcSize = Size(r * 2f, r * 2f)
-                        val stroke = Stroke(1.6.dp.toPx(), cap = StrokeCap.Round)
-                        val arcColor = Color.White.copy(alpha = if (style == MiniPlayerStyle.MINIMAL_OLED) 0.25f else 0.50f)
-                        drawArc(arcColor, 156f, 48f, false, Offset(left + pillH / 2f - r, cy - r), arcSize, style = stroke)
-                        drawArc(arcColor, -24f, 48f, false, Offset(left + pillW - pillH / 2f - r, cy - r), arcSize, style = stroke)
-                    },
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(24.dp)
-                        .clip(orbShape)
-                        .background(if (style == MiniPlayerStyle.MINIMAL_OLED || style == MiniPlayerStyle.DYNAMIC_ISLAND) Color(0xFF060608) else Color.White.copy(alpha = 0.12f))
-                        .border(0.8.dp, borderCol, orbShape),
-                )
-                Box(
-                    modifier = Modifier
-                        .width(100.dp)
-                        .height(26.dp)
-                        .clip(pillShape)
-                        .background(pillBg)
-                        .border(0.9.dp, borderCol, pillShape),
-                ) {
-                    if (style == MiniPlayerStyle.PROGRESS_FILL) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxHeight()
-                                .fillMaxWidth(0.62f)
-                                .background(accentCol.copy(alpha = 0.28f)),
-                        )
-                    }
+            // Miniature scroll-collapsed preview matching the REAL collapsed architecture of each style
+            when (style.collapsedMode) {
+                MiniCollapsedMode.THREE_PIECE_ORBS -> {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 5.dp),
+                            .drawBehind {
+                                if (!style.usesColorOsArcs) return@drawBehind
+                                val pillW = size.width * 0.56f
+                                val pillH = 26.dp.toPx()
+                                val left = (size.width - pillW) / 2f
+                                val top = (size.height - pillH) / 2f
+                                val r = pillH / 2f + 4.dp.toPx()
+                                val cy = top + pillH / 2f
+                                val arcSize = Size(r * 2f, r * 2f)
+                                val stroke = Stroke(1.6.dp.toPx(), cap = StrokeCap.Round)
+                                val arcColor = Color.White.copy(alpha = 0.50f)
+                                drawArc(arcColor, 156f, 48f, false, Offset(left + pillH / 2f - r, cy - r), arcSize, style = stroke)
+                                drawArc(arcColor, -24f, 48f, false, Offset(left + pillW - pillH / 2f - r, cy - r), arcSize, style = stroke)
+                            },
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(16.dp)
-                                .clip(coverShape)
-                                .background(accentCol.copy(alpha = 0.80f)),
+                                .size(24.dp)
+                                .clip(orbShape)
+                                .background(Color.White.copy(alpha = 0.12f))
+                                .border(0.8.dp, borderCol, orbShape),
                         )
                         Box(
                             modifier = Modifier
-                                .width(34.dp)
-                                .height(4.dp)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.78f)),
-                        )
+                                .width(100.dp)
+                                .height(26.dp)
+                                .clip(pillShape)
+                                .background(pillBg)
+                                .border(0.9.dp, borderCol, pillShape),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxSize().padding(horizontal = 5.dp),
+                            ) {
+                                Box(Modifier.size(16.dp).clip(coverShape).background(accentCol.copy(alpha = 0.80f)))
+                                Box(Modifier.width(34.dp).height(4.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.78f)))
+                                Box(Modifier.size(14.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.22f)))
+                            }
+                        }
                         Box(
                             modifier = Modifier
-                                .size(14.dp)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.22f)),
+                                .size(24.dp)
+                                .clip(orbShape)
+                                .background(Color.White.copy(alpha = 0.12f))
+                                .border(0.8.dp, borderCol, orbShape),
                         )
                     }
                 }
-                Box(
-                    modifier = Modifier
-                        .size(24.dp)
-                        .clip(orbShape)
-                        .background(if (style == MiniPlayerStyle.MINIMAL_OLED || style == MiniPlayerStyle.DYNAMIC_ISLAND) Color(0xFF060608) else Color.White.copy(alpha = 0.12f))
-                        .border(0.8.dp, borderCol, orbShape),
-                )
+                MiniCollapsedMode.TWO_PIECE_WIDE -> {
+                    // Apple Music iOS 26 / Vinyl / Progress: compact left tab trigger + wide spacious bar
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(26.dp)
+                                .clip(orbShape)
+                                .background(Color.White.copy(alpha = 0.12f))
+                                .border(0.8.dp, borderCol, orbShape),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(26.dp)
+                                .clip(pillShape)
+                                .background(pillBg)
+                                .border(0.9.dp, borderCol, pillShape),
+                        ) {
+                            if (style == MiniPlayerStyle.PROGRESS_FILL) {
+                                Box(Modifier.fillMaxHeight().fillMaxWidth(0.62f).background(accentCol.copy(alpha = 0.28f)))
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp),
+                            ) {
+                                Box(Modifier.size(16.dp).clip(coverShape).background(accentCol.copy(alpha = 0.80f)))
+                                Box(Modifier.weight(1f).height(4.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.78f)))
+                                Icon(painterResource(R.drawable.pause), null, tint = Color.White, modifier = Modifier.size(11.dp))
+                                Icon(painterResource(R.drawable.skip_next), null, tint = Color.White.copy(alpha = 0.80f), modifier = Modifier.size(11.dp))
+                            }
+                        }
+                    }
+                }
+                MiniCollapsedMode.FULL_WIDTH_BAR, MiniCollapsedMode.EDGE_TO_EDGE_BAR -> {
+                    // Spotify Full-Width / YouTube Music Edge-to-Edge: zero side orbs
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(26.dp)
+                            .clip(pillShape)
+                            .background(pillBg)
+                            .border(0.8.dp, borderCol, pillShape),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp),
+                        ) {
+                            Box(Modifier.size(16.dp).clip(coverShape).background(accentCol.copy(alpha = 0.80f)))
+                            Box(Modifier.weight(1f).height(4.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.80f)))
+                            Icon(painterResource(R.drawable.pause), null, tint = Color.White, modifier = Modifier.size(11.dp))
+                            Icon(painterResource(R.drawable.skip_next), null, tint = Color.White.copy(alpha = 0.80f), modifier = Modifier.size(11.dp))
+                        }
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .fillMaxWidth(0.58f)
+                                .height(2.dp)
+                                .background(if (style == MiniPlayerStyle.SPOTIFY_BAR) Color.White else accentCol),
+                        )
+                    }
+                }
+                MiniCollapsedMode.CENTERED_ISLAND -> {
+                    // Dynamic Island / Minimal OLED: centered floating pill, zero side orbs
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(if (style == MiniPlayerStyle.DYNAMIC_ISLAND) 0.68f else 0.80f)
+                            .height(26.dp)
+                            .clip(pillShape)
+                            .background(pillBg)
+                            .border(0.9.dp, borderCol, pillShape),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp),
+                        ) {
+                            Box(Modifier.size(16.dp).clip(CircleShape).background(accentCol.copy(alpha = 0.80f)))
+                            Box(Modifier.width(36.dp).height(4.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.78f)))
+                            Icon(painterResource(R.drawable.pause), null, tint = Color.White, modifier = Modifier.size(11.dp))
+                        }
+                    }
+                }
             }
         }
     }

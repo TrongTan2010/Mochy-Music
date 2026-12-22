@@ -133,23 +133,20 @@ jobs:
           set -euo pipefail
           mkdir -p release-assets
           ARM64_APK=$(ls app/build/outputs/apk/arm64Foss/release/*.apk | head -n 1)
-          cp "$ARM64_APK" release-assets/MochyMusic-v1.6.7_arm64-v8a.apk
+          cp "$ARM64_APK" release-assets/MochyMusic-v1.6.8_arm64-v8a.apk
           cp apk-generated/packs/mochy-spotify.mochypck release-assets/mochy-spotify.mochypck
           cp apk-generated/packs/mochy-soundcloud.mochypck release-assets/mochy-soundcloud.mochypck
-          TAG="v1.6.7"
-          TITLE="Mochy Music v1.6.7"
-          NOTES="Mochy Music v1.6.7 (${GITHUB_SHA::8}) — Thiết kế lại hoàn toàn 8 kiến trúc Mini Player khác biệt (Apple Music, Spotify Bar, YouTube Music, Dynamic Island, ColorOS 17, Đĩa Vinyl xoay, Tiến độ toàn thanh, OLED Tối giản) + 6 bộ giao diện toàn ứng dụng ngay trong Cài đặt → Tùy chỉnh.
+          TAG="v1.6.8"
+          TITLE="Mochy Music v1.6.8"
+          NOTES="Mochy Music v1.6.8 (${GITHUB_SHA::8}) — Nâng cấp toàn bộ bố cục Mini Player SAU KHI THU GỌN (khi cuộn xuống) khác biệt hoàn toàn theo từng kiểu: Apple Music iOS 26 (2 mảnh rộng), Spotify (toàn chiều rộng), YouTube Music (tràn viền 0dp), Dynamic Island (viên thuốc giữa), ColorOS 17 (3 mảnh có ngoặc cong).
 
-          • 8 kiểu Mini Player khác hẳn về hình khối, ảnh bìa, nút bấm và thanh thu gọn khi vuốt xuống:
-            1. Apple Music — thẻ bo góc 14dp kính mờ iOS nổi, ảnh bìa vuông bo 8dp, không ngoặc cong ColorOS, không thanh tiến độ dưới đáy, nút Phát + Chuyển bài gọn gàng.
-            2. Spotify Bar — thanh bo góc 8dp pha màu sâu theo ảnh bìa bài hát, ảnh vuông bo 6dp, thanh tiến độ trắng sát mép dưới.
-            3. YouTube Music — thanh ngang tràn viền 0dp nền lì #212121, ảnh vuông sắc nét, thanh tiến độ đỏ YouTube #FF0033.
-            4. Dynamic Island — viên thuốc đen tuyền nổi giữa màn hình kèm sóng nhạc động 3 cột.
-            5. ColorOS 17 — Live Capsule kính lỏng kèm 2 dấu ngoặc cong ( ) và sóng nhạc trên ảnh bìa tròn.
-            6. Đĩa Vinyl xoay — đĩa nhạc xoay liên tục kèm lỗ đĩa trung tâm & viền vàng ấm.
-            7. Tiến độ toàn thanh — lớp màu trong suốt chạy đầy chiều cao thanh phát theo thời gian.
-            8. OLED Tối giản — đen tuyệt đối #060608 viền mảnh tiết kiệm pin AMOLED.
-          • Kết hợp đồng bộ với 6 bộ giao diện toàn app (Mochy Liquid, Apple Music, Spotify, YouTube Music, SoundCloud, TIDAL HiFi) đặt ngay trong Cài đặt → Tùy chỉnh.
+          • 5 kiến trúc thu gọn khi cuộn xuống riêng biệt thay vì dùng chung 1 bố cục 3 mảnh ColorOS:
+            1. Apple Music (2 mảnh bất đối xứng chuẩn iOS 26): 1 nút tab kính mờ bên trái + thanh Apple Music nổi rộng ~82% (bo 16dp, ảnh vuông bo 8dp, Phát + Chuyển bài, không nút Tìm kiếm chiếm chỗ).
+            2. Spotify Bar (1 mảnh toàn chiều rộng): thanh pha màu theo ảnh bìa trải hết chiều rộng, bỏ hẳn 2 nút tròn hai bên, đầy đủ Tim + Phát + Chuyển bài & thanh tiến độ trắng sát đáy.
+            3. YouTube Music (1 mảnh tràn viền 100%): thanh phẳng #212121 tràn sát 2 mép 0dp kèm thanh tiến độ đỏ YouTube #FF0033, bỏ hẳn nút tròn hai bên.
+            4. Dynamic Island & OLED Tối giản (1 mảnh nổi chính giữa): viên thuốc đen tuyền gọn giữa màn hình (68% / 80%), bỏ hẳn nút tròn hai bên, có sóng nhạc 3 cột cho Dynamic Island.
+            5. ColorOS 17 (3 mảnh đối xứng): giữ nguyên Live Capsule ở giữa + 2 ngoặc cong ( ) + 2 nút tròn kính mờ hai bên.
+          • Thanh điều hướng tự mờ & trượt gọn khi thu gọn ở các kiểu 1 mảnh (cuộn lên hoặc vuốt xuống thanh phát để mở lại ngay).
           • Ký bằng keystore cố định — cập nhật đè trực tiếp lên v1.3.2+."
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \
             --title "$TITLE" \
