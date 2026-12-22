@@ -84,6 +84,7 @@ enum class AppUiLook(
     val defaultHome: HomeStyle,
     val defaultPlaylist: PlaylistStyle,
     val defaultMiniPlayer: MiniPlayerStyle,
+    val defaultPlayerStyle: PlayerStyle,
     val defaultCoverRadius: Float,
 ) {
     MOCHY(
@@ -94,6 +95,7 @@ enum class AppUiLook(
         defaultHome = HomeStyle.MOCHYY,
         defaultPlaylist = PlaylistStyle.FLOW,
         defaultMiniPlayer = MiniPlayerStyle.COLOROS_CAPSULE,
+        defaultPlayerStyle = PlayerStyle.FLAGSHIP,
         defaultCoverRadius = 22f,
     ),
     APPLE_MUSIC(
@@ -104,6 +106,7 @@ enum class AppUiLook(
         defaultHome = HomeStyle.LISTEN_NOW,
         defaultPlaylist = PlaylistStyle.CLASSIC,
         defaultMiniPlayer = MiniPlayerStyle.APPLE_MUSIC,
+        defaultPlayerStyle = PlayerStyle.APPLE_MUSIC,
         defaultCoverRadius = 14f,
     ),
     SPOTIFY(
@@ -114,6 +117,7 @@ enum class AppUiLook(
         defaultHome = HomeStyle.HOP_IN,
         defaultPlaylist = PlaylistStyle.MINIMAL,
         defaultMiniPlayer = MiniPlayerStyle.SPOTIFY_BAR,
+        defaultPlayerStyle = PlayerStyle.SPOTIFY,
         defaultCoverRadius = 8f,
     ),
     YOUTUBE_MUSIC(
@@ -124,6 +128,7 @@ enum class AppUiLook(
         defaultHome = HomeStyle.MOCHYY,
         defaultPlaylist = PlaylistStyle.CLASSIC,
         defaultMiniPlayer = MiniPlayerStyle.YOUTUBE_MUSIC_BAR,
+        defaultPlayerStyle = PlayerStyle.YOUTUBE_MUSIC,
         defaultCoverRadius = 10f,
     ),
     SOUNDCLOUD(
@@ -134,6 +139,7 @@ enum class AppUiLook(
         defaultHome = HomeStyle.LISTEN_NOW,
         defaultPlaylist = PlaylistStyle.FLOW,
         defaultMiniPlayer = MiniPlayerStyle.VINYL_SPIN,
+        defaultPlayerStyle = PlayerStyle.SOUNDCLOUD,
         defaultCoverRadius = 12f,
     ),
     TIDAL_HIFI(
@@ -144,6 +150,7 @@ enum class AppUiLook(
         defaultHome = HomeStyle.MOCHYY,
         defaultPlaylist = PlaylistStyle.MINIMAL,
         defaultMiniPlayer = MiniPlayerStyle.MINIMAL_OLED,
+        defaultPlayerStyle = PlayerStyle.TIDAL_HIFI,
         defaultCoverRadius = 6f,
     ),
 }
@@ -935,6 +942,12 @@ enum class PlayerStyle(@StringRes val displayNameRes: Int, @StringRes val select
     BEDSIDE(R.string.final_player_style_bedside_clock, R.string.final_player_style_big_clock),
     // the nightstand as two tiles side by side, the music on one and the lyrics or a clock on the other, each scrolled on its own
     BEDSIDE_TILES(R.string.final_player_style_bedside, R.string.final_player_style_bedside),
+    // branded full-screen player styles selectable right inside Player Studio
+    APPLE_MUSIC(R.string.player_style_apple_music, R.string.player_style_apple_music),
+    SPOTIFY(R.string.player_style_spotify, R.string.player_style_spotify),
+    YOUTUBE_MUSIC(R.string.player_style_youtube_music, R.string.player_style_youtube_music),
+    SOUNDCLOUD(R.string.player_style_soundcloud, R.string.player_style_soundcloud),
+    TIDAL_HIFI(R.string.player_style_tidal, R.string.player_style_tidal),
     // a look module's own player, drawn from its layout; kept last so the others keep their places, and only offered while such a module is on
     MODULE(R.string.final_player_style_module, R.string.final_player_style_module);
 
@@ -956,7 +969,8 @@ enum class PlayerStyle(@StringRes val displayNameRes: Int, @StringRes val select
     val startsSideways: Boolean get() = this == BEDSIDE_TILES
 
     // the looks that read well across a room and stay smooth on a tv's gpu; the rest stay on phones
-    val availableOnTv: Boolean get() = this == FLAGSHIP || this == POSTER || this == VIDEO || this == TIMELINE || isBedside
+    val availableOnTv: Boolean get() = this == FLAGSHIP || this == POSTER || this == VIDEO || this == TIMELINE || isBedside ||
+        this == APPLE_MUSIC || this == SPOTIFY || this == YOUTUBE_MUSIC || this == SOUNDCLOUD || this == TIDAL_HIFI
 
     companion object {
         /** the styles these replaced, so a stored choice lands on its nearest successor */
@@ -971,6 +985,11 @@ enum class PlayerStyle(@StringRes val displayNameRes: Int, @StringRes val select
         // the selector's columns, each look with its variants stacked under it, a swipe down away
         val selectorColumns: List<List<PlayerStyle>> = listOf(
             listOf(FLAGSHIP),
+            listOf(APPLE_MUSIC),
+            listOf(SPOTIFY),
+            listOf(YOUTUBE_MUSIC),
+            listOf(SOUNDCLOUD),
+            listOf(TIDAL_HIFI),
             listOf(TURNTABLE),
             listOf(VIDEO),
             listOf(IPOD),

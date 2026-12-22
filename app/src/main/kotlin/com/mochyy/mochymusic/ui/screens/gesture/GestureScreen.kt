@@ -371,6 +371,7 @@ private fun CustomiseSectionContent(section: CustomiseSection, fontSectionState:
             val (autoLayout) = rememberPreference(AppLookAutoLayoutKey, defaultValue = true)
             val (_, setPlaylistStyle) = rememberEnumPreference(PlaylistStyleKey, defaultValue = PlaylistStyle.FLOW)
             val (_, setMiniStyle) = rememberEnumPreference(MiniPlayerStyleKey, defaultValue = MiniPlayerStyle.COLOROS_CAPSULE)
+            val (_, setPlayerStyle) = rememberEnumPreference(PlayerStyleKey, defaultValue = PlayerStyle.FLAGSHIP)
             val homeNames = HomeStyle.entries.associateWith { stringResource(it.labelRes) }
             val selectedChoice: HomeStyleChoice = if (appUiLook != AppUiLook.MOCHY) {
                 HomeStyleChoice.BrandedLook(appUiLook)
@@ -396,6 +397,7 @@ private fun CustomiseSectionContent(section: CustomiseSection, fontSectionState:
                                 if (autoLayout && appUiLook != AppUiLook.MOCHY) {
                                     setPlaylistStyle(AppUiLook.MOCHY.defaultPlaylist)
                                     setMiniStyle(AppUiLook.MOCHY.defaultMiniPlayer)
+                                    setPlayerStyle(AppUiLook.MOCHY.defaultPlayerStyle)
                                     setCoverRadius(AppUiLook.MOCHY.defaultCoverRadius)
                                     HomeCardCornerRadius = AppUiLook.MOCHY.defaultCoverRadius.dp
                                 }
@@ -407,6 +409,7 @@ private fun CustomiseSectionContent(section: CustomiseSection, fontSectionState:
                                     onHomeStyleChange(picked.defaultHome)
                                     setPlaylistStyle(picked.defaultPlaylist)
                                     setMiniStyle(picked.defaultMiniPlayer)
+                                    setPlayerStyle(picked.defaultPlayerStyle)
                                     setCoverRadius(picked.defaultCoverRadius)
                                     HomeCardCornerRadius = picked.defaultCoverRadius.dp
                                 }

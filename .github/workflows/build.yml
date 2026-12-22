@@ -133,16 +133,20 @@ jobs:
           set -euo pipefail
           mkdir -p release-assets
           ARM64_APK=$(ls app/build/outputs/apk/arm64Foss/release/*.apk | head -n 1)
-          cp "$ARM64_APK" release-assets/MochyMusic-v1.7.1_arm64-v8a.apk
+          cp "$ARM64_APK" release-assets/MochyMusic-v1.7.2_arm64-v8a.apk
           cp apk-generated/packs/mochy-spotify.mochypck release-assets/mochy-spotify.mochypck
           cp apk-generated/packs/mochy-soundcloud.mochypck release-assets/mochy-soundcloud.mochypck
-          TAG="v1.7.1"
-          TITLE="Mochy Music v1.7.1 (Base Mochy 10.5.0)"
-          NOTES="Mochy Music v1.7.1 (${GITHUB_SHA::8}) — Gộp toàn bộ giao diện ứng dụng (Apple Music, Spotify, YouTube Music, SoundCloud, TIDAL HiFi) trực tiếp vào mục Kiểu trang chủ trong Cài đặt → Tùy chỉnh:
+          TAG="v1.7.2"
+          TITLE="Mochy Music v1.7.2 (Base Mochy 10.5.0)"
+          NOTES="Mochy Music v1.7.2 (${GITHUB_SHA::8}) — Thêm 5 kiểu giao diện Trình phát toàn màn hình chuẩn gốc ngay trong Player Studio (Kiểu giao diện): Apple Music, Spotify, YouTube Music, SoundCloud & TIDAL HiFi:
 
-          • Bỏ mục Giao diện ứng dụng riêng lẻ ở đầu trang Tùy chỉnh cho gọn gàng.
-          • Thanh trượt Kiểu trang chủ nay gộp chung 8 kiểu trong 1 băng chọn duy nhất: Mochy, Nghe ngay, Vào nhanh, Apple Music, Spotify, YouTube Music, SoundCloud, TIDAL HiFi (kèm công tắc tự đồng bộ bố cục & tuỳ biến nguồn Trang chủ ngay bên dưới).
-          • Xây dựng trên nền Mochy gốc mới nhất 10.5.0 (build#1327).
+          • 5 kiểu trình phát toàn màn hình tương tác thật ngay trong mục Kiểu giao diện của trình phát (vuốt phải ngay sau Flagship):
+            1. Apple Music: nền kính mờ Ambient động, ảnh bìa bo 14dp tự thu phóng khi tạm dừng, thanh tua kính dày kèm nhãn Lossless/Codec giữa, thanh âm lượng trượt ngang thật, bộ 3 nút Lời bài hát · Thiết bị phát · Hàng đợi.
+            2. Spotify: nền chuyển sắc theo ảnh bìa về #121212, thanh trên PLAYING FROM, nút Tim xanh #1DB954, nút Phát tròn trắng 64dp, thẻ xem nhanh Lời bài hát pha màu ảnh bìa ở đáy.
+            3. YouTube Music: nút chuyển Song / Video trên đầu (chạm Video mở chế độ Video), dải nút viên thuốc Like · Save · Share, thanh tab đáy UP NEXT · LYRICS · MORE.
+            4. SoundCloud: ảnh bìa tràn toàn màn hình, nhãn tên nghệ sĩ cam #FF5500 & tên bài nền đen góc trên, thanh sóng âm 44 cột tương tác tua trực tiếp màu cam đặc trưng.
+            5. TIDAL HiFi: nền đen OLED tinh gọn với quầng sáng cyan, nhãn chất lượng MAX / HIGH viền vàng/cyan theo luồng phát thực tế, nút mở nhanh Equalizer / Lời / Thiết bị / Hàng đợi.
+          • Tự đồng bộ cả Kiểu trình phát khi chọn giao diện trong Kiểu trang chủ (nếu bật công tắc tự đồng bộ).
           • Ký bằng keystore cố định — cập nhật đè trực tiếp lên v1.3.2+."
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \
             --title "$TITLE" \
