@@ -79,8 +79,9 @@ class RewrapHeroCard internal constructor(internal val bundle: RewarpBundle) {
 @Immutable
 data class RewrapHeroItem(val card: RewrapHeroCard) : HeroCarouselItem {
     override fun label(isPlaying: Boolean): HeroLabel =
-        card.serviceName?.let { HeroLabel("$it Rewrap") } ?: HeroLabel("Rewrap", textRes = R.string.rw_brand_name)
-    override val mainText: String = card.serviceName?.let { "$it Rewrap ${card.year}" } ?: "Your yearly rewrap is here"
+        card.serviceName?.let { HeroLabel("$it Rewrap") } ?: HeroLabel("", textRes = R.string.rw_brand_name)
+    override val mainText: String = card.serviceName?.let { "$it Rewrap ${card.year}" }.orEmpty()
+    override val mainTextRes: Int = if (card.serviceName == null) R.string.ui_hero_rewrap_title else 0
     override val subText: String = ""
     override val thumbnailUrl: String? = null
     override val mediaId: String? = null

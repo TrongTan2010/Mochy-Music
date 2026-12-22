@@ -57,6 +57,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
@@ -437,7 +438,7 @@ fun OnlineSearchResult(
                                     val serviceId = viewModel.activeServiceId
                                     ServiceTopResultCard(
                                         title = topArtist.name,
-                                        subtitle = listOfNotNull("Artist", topArtist.genres.firstOrNull(), activeServiceName).joinToString(" · "),
+                                        subtitle = listOfNotNull(stringResource(R.string.item_kind_artist), topArtist.genres.firstOrNull(), activeServiceName).joinToString(" · "),
                                         artworkUrl = topArtist.artworkUrl,
                                         circle = true,
                                         onClick = {
@@ -597,7 +598,7 @@ fun OnlineSearchResult(
                             ) { playlist ->
                                 ServiceSearchMetaRow(
                                     title = playlist.name,
-                                    subtitle = listOfNotNull(playlist.ownerName, playlist.trackCount?.let { "$it tracks" }).joinToString(" · "),
+                                    subtitle = listOfNotNull(playlist.ownerName, playlist.trackCount?.let { pluralStringResource(R.plurals.sweep_ui1_track_count, it, it) }).joinToString(" · "),
                                     artworkUrl = playlist.artworkUrl,
                                     circle = false,
                                     shareUrl = playlist.shareUrl,

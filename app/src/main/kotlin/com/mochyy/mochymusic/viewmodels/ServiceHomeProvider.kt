@@ -27,6 +27,7 @@ import com.mochyy.mochymusic.module.catalog.CatalogArtistRef
 import com.mochyy.mochymusic.module.catalog.HomePage
 import com.mochyy.mochymusic.module.catalog.SongItem
 import com.mochyy.mochymusic.module.catalog.filterExplicit
+import com.mochyy.mochymusic.R
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -72,6 +73,7 @@ object ServiceHomeProvider {
         track: IntegrationTrack,
         serviceId: String,
         matcher: TrackMatcher?,
+        unknownArtist: String = "Unknown",
     ): SongItem {
         // SoundCloud & Spotify tracks play on-demand via MusicService svc: routing (Monochrome/SoundCloud/JioSaavn/YouTube)
         // so Home loads in ~1-2s instead of stalling on 150+ YouTube TrackMatcher searches.
@@ -90,7 +92,7 @@ object ServiceHomeProvider {
         }
         val syntheticId = "svc:$serviceId:${track.id ?: "${track.title}_${track.artist}".hashCode()}"
         val artistRefs = ServiceArtistProvider.buildArtistRefs(
-            artistText = track.artist,
+            artistText = track.artist.ifBlank { unknownArtist },
             primaryArtistId = track.artistId,
             serviceId = serviceId,
         )
@@ -175,7 +177,7 @@ object ServiceHomeProvider {
                         async {
                             val key = track.id ?: "${track.title.lowercase()}|${track.artist.lowercase()}"
                             matchedCache[key] ?: gate.withPermit {
-                                toPlayableSongItem(track, serviceId, matcher).also { matchedCache[key] = it }
+                                toPlayableSongItem(track, serviceId, matcher, context.getString(R.string.unknown)).also { matchedCache[key] = it }
                             }
                         }
                     }
@@ -559,6 +561,7 @@ object ServiceHomeProvider {
                             homeSections.flatMap { it.items.filterIsInstance<SongItem>() } +
                             categories.flatMap { it.items.filterIsInstance<SongItem>() }
                         ).distinctBy { it.id },
+                    context = context,
                 )
 
                 ServiceHomeFeed(
@@ -624,6 +627,7 @@ object ServiceHomeProvider {
         serviceId: String,
         topArtists: List<IntegrationArtist>,
         allResolvedSongs: List<SongItem>,
+        context: Context,
     ): List<ArtistGroup> {
         if (allResolvedSongs.isEmpty()) return emptyList()
         val byArtistName = allResolvedSongs.groupBy { it.artists.firstOrNull()?.name?.trim()?.lowercase().orEmpty() }
@@ -644,7 +648,7 @@ object ServiceHomeProvider {
             .take(8)
             .map { (_, songs) ->
                 val leadArtist = songs.first().artists.firstOrNull()
-                val displayName = leadArtist?.name ?: "Artist"
+                val displayName = leadArtist?.name ?: context.getString(R.string.item_kind_artist)
                 ArtistGroup(
                     artistName = displayName,
                     artistId = leadArtist?.id ?: ServiceArtistProvider.encodeArtistId(serviceId, null, displayName),

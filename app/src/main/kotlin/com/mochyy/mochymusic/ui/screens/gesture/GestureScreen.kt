@@ -358,11 +358,12 @@ private fun CustomiseSectionContent(section: CustomiseSection, fontSectionState:
         CustomiseSection.PLAYLIST -> {
             val (coverRadiusPx) = rememberPreference(ThumbnailCornerRadiusKey, defaultValue = 25f)
             val (playlistStyle, onPlaylistStyleChange) = rememberEnumPreference(PlaylistStyleKey, defaultValue = PlaylistStyle.FLOW)
+            val playlistNames = PlaylistStyle.entries.associateWith { stringResource(it.labelRes) }
             StylePagerSection(
                 category = stringResource(R.string.customise_playlist_styles),
                 styles = PlaylistStyle.entries,
                 selected = playlistStyle,
-                nameOf = { it.displayName },
+                nameOf = { playlistNames.getValue(it) },
                 onSelect = onPlaylistStyleChange,
                 modifier = pagerBleed,
             ) { PlaylistStylePreview(style = it, coverRadius = coverRadiusPx.dp) }
@@ -385,12 +386,13 @@ private fun CustomiseSectionContent(section: CustomiseSection, fontSectionState:
         CustomiseSection.HOME -> {
             val (coverRadiusPx) = rememberPreference(ThumbnailCornerRadiusKey, defaultValue = 25f)
             val (homeStyle, onHomeStyleChange) = rememberEnumPreference(HomeStyleKey, defaultValue = HomeStyle.MOCHYY)
+            val homeNames = HomeStyle.entries.associateWith { stringResource(it.labelRes) }
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 StylePagerSection(
                     category = stringResource(R.string.customise_home_styles),
                     styles = HomeStyle.entries,
                     selected = homeStyle,
-                    nameOf = { it.displayName },
+                    nameOf = { homeNames.getValue(it) },
                     onSelect = onHomeStyleChange,
                     modifier = pagerBleed,
                 ) { HomeStylePreview(style = it, coverRadius = coverRadiusPx.dp) }

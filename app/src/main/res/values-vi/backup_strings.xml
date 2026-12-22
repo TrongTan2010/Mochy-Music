@@ -39,18 +39,23 @@
     <string name="backup_keep">Giữ lại trên đám mây</string>
     <string name="backup_keep_note">Sau mỗi lần sao lưu, các bản cũ nhất của điện thoại này sẽ bị xóa để chỉ giữ lại số lượng đã chọn. Bản sao lưu của thiết bị khác sẽ được giữ nguyên.</string>
     <plurals name="backup_every_minutes">
+        <item quantity="one">Mỗi phút</item>
         <item quantity="other">Mỗi %d phút</item>
     </plurals>
     <plurals name="backup_every_hours">
+        <item quantity="one">Mỗi giờ</item>
         <item quantity="other">Mỗi %d giờ</item>
     </plurals>
     <plurals name="backup_every_days">
+        <item quantity="one">Mỗi ngày</item>
         <item quantity="other">Mỗi %d ngày</item>
     </plurals>
     <plurals name="backup_every_weeks">
+        <item quantity="one">Mỗi tuần</item>
         <item quantity="other">Mỗi %d tuần</item>
     </plurals>
     <plurals name="backup_keep_count">
+        <item quantity="one">%d bản sao lưu</item>
         <item quantity="other">%d bản sao lưu</item>
     </plurals>
 

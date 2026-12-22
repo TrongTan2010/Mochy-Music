@@ -133,25 +133,23 @@ jobs:
           set -euo pipefail
           mkdir -p release-assets
           ARM64_APK=$(ls app/build/outputs/apk/arm64Foss/release/*.apk | head -n 1)
-          cp "$ARM64_APK" release-assets/MochyMusic-v1.6.9_arm64-v8a.apk
+          cp "$ARM64_APK" release-assets/MochyMusic-v1.7.0_arm64-v8a.apk
           cp apk-generated/packs/mochy-spotify.mochypck release-assets/mochy-spotify.mochypck
           cp apk-generated/packs/mochy-soundcloud.mochypck release-assets/mochy-soundcloud.mochypck
-          TAG="v1.6.9"
-          TITLE="Mochy Music v1.6.9"
-          NOTES="Mochy Music v1.6.9 (${GITHUB_SHA::8}) — Tối ưu hiệu năng, pin, RAM, tốc độ tải & độ mượt toàn diện:
+          TAG="v1.7.0"
+          TITLE="Mochy Music v1.7.0 (Base Mochy 10.5.0)"
+          NOTES="Mochy Music v1.7.0 (${GITHUB_SHA::8}) — Nâng cấp lên nền Mochy gốc mới nhất 10.5.0 (build#1327, 1.499 commit từ upstream) kết hợp trọn bộ tính năng & tối ưu của bản fork:
 
-          • Tiết kiệm pin & giảm tải GPU/CPU khi phát nhạc (tối ưu 30x–60x số lần vẽ thanh tiến độ):
-            - Thanh tiến độ trên Mini Player & thanh thu gọn (Live Capsule) chuyển từ vòng lặp 120 FPS (withFrameNanos) sang cập nhật thông minh 4 Hz + chỉ vẽ lại khi thay đổi >= 0.1% + tự tạm dừng hoàn toàn khi mở trình phát toàn màn hình hoặc khi đang thu gọn.
-            - Sửa lỗi tái dựng (recomposition) toàn bộ thanh thu gọn 120 lần/giây ở kiểu Đĩa than xoay (Vinyl) và sóng nhạc ColorOS / Dynamic Island (chuyển sang graphicsLayer & drawBehind + damageBoundary, tự dừng khi bị che).
-            - Cache toàn bộ Brush gradient trong drawWithCache thay vì cấp phát mỗi khung hình.
-          • Tải nhanh tức thì (~0ms) cho Trang chủ Spotify & SoundCloud:
-            - Thêm bộ nhớ đệm đĩa (disk cache stale-while-revalidate 15 phút) trong HomeFeedCache để mở app hoặc chuyển tab hiện ngay dữ liệu cũ rồi tự làm mới ngầm.
-            - Cô lập trạng thái bài đang phát và cache danh sách lọc ngoài LazyColumn HomeScreen để chuyển bài không làm dựng lại toàn bộ danh sách Trang chủ.
-          • Tối ưu ảnh, lời bài hát, SQLite, mạng & R8:
-            - Bỏ 1 lượt phân tích Palette trùng lặp trong ArtworkPaletteRepository (~35% nhanh hơn mỗi lần đổi bài).
-            - Bỏ RenderEffect blur rỗng (0.dp) trên các dòng lời bài hát đang phát (MochyLyrics, MetroLyrics, MiniLyricsTicker).
-            - Bật PRAGMA temp_store = MEMORY cho SQLite, tăng OkHttp ConnectionPool (5 -> 12 socket ấm), rút ngắn Coil crossfade 300ms -> 180ms.
-            - Mở rộng Compose strong-skipping stability config và tự lược bỏ Timber.v/d trong bản Release R8.
+          • Từ Mochy gốc 10.5.0:
+            - Việt hóa toàn diện ứng dụng (PR #763).
+            - Thêm nhiều widget màn hình chính mới (PR #746).
+            - Tăng tốc tự động nâng cấp chất lượng nhờ tái sử dụng luồng preloader & tăng độ ổn định web module (PR #745).
+            - Tính năng Không đề xuất & chặn nghệ sĩ (Don't recommend & blocking artists).
+            - Sửa lỗi chạm WideBar (PR #743), cải tiến YouTube accounts, ảnh bìa chỉ vẽ lại đúng khung của nó.
+          • Giữ nguyên toàn bộ tính năng bản fork:
+            - 6 giao diện toàn app (Apple Music, Spotify, YouTube Music, SoundCloud, TIDAL HiFi, Mochy Liquid) & 8 kiểu Mini Player (kèm 5 bố cục thu gọn riêng khi cuộn).
+            - Tích hợp sẵn Spotify & SoundCloud (stream, search, radio, Rewrap riêng, disk cache mở tức thì ~0ms).
+            - Studio FX, Best-Part, Shazam tự nhận diện luồng phát, Google Drive OAuth backup, tối ưu pin/GPU 120Hz.
           • Ký bằng keystore cố định — cập nhật đè trực tiếp lên v1.3.2+."
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \
             --title "$TITLE" \
