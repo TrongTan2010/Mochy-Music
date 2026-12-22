@@ -344,9 +344,16 @@ data class RelatedPickItem(
 }
 
 /** one of your own songs brought back with a reason of its own: "On repeat", "Back in rotation" */
-data class ListeningPickItem(val item: MediaMetadata, @StringRes val reasonRes: Int) : HeroCarouselItem {
-    override fun label(isPlaying: Boolean): HeroLabel =
-        HeroLabel("", textRes = if (isPlaying) R.string.pc_hero_now_playing else reasonRes)
+data class ListeningPickItem(
+    val item: MediaMetadata,
+    @StringRes val reasonRes: Int = 0,
+    val reason: String = "",
+) : HeroCarouselItem {
+    override fun label(isPlaying: Boolean): HeroLabel = when {
+        isPlaying -> HeroLabel("", textRes = R.string.pc_hero_now_playing)
+        reasonRes != 0 -> HeroLabel("", textRes = reasonRes)
+        else -> HeroLabel(reason)
+    }
     override val mainText: String = item.title
     override val subText: String = item.artists.joinToString(", ") { it.name }
     override val thumbnailUrl: String? = item.thumbnailUrl
