@@ -86,6 +86,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+private const val SERVICE_FEED_DISK_TTL_MS = 15 * 60_000L
+
 data class DailyDiscoverItem(
     val seed: Song,
     val recommendation: CatalogItem,
@@ -229,7 +231,7 @@ class HomeViewModel @Inject constructor(
             return
         }
         quickSourceFeed.value = if (cached != null && cached.first.startsWith("$baseIdentity|")) cached.second else null
-        quickSourceLoading.value = true
+        quickSourceLoading.value = quickSourceFeed.value == null
         quickSourceJob = viewModelScope.launch(Dispatchers.IO) {
             val latestLocalSeed = runCatching { database.recentEvents(1).first().firstOrNull()?.song?.id.orEmpty() }.getOrDefault("")
             val identity = "$baseIdentity|$latestLocalSeed"
@@ -240,6 +242,23 @@ class HomeViewModel @Inject constructor(
                     quickSourceLoading.value = false
                 }
                 return@launch
+            }
+            // Instant cold-start disk cache (stale-while-revalidate): show cached Spotify/SoundCloud Home immediately
+            val diskCached = if (currentCached == null) homeFeedCache.loadServiceFeed(source.id) else null
+            if (diskCached != null && diskCached.identity.startsWith("$baseIdentity|")) {
+                val restored = diskCached.toServiceHomeFeed()
+                val hasContent = restored.homePage.sections.isNotEmpty() || restored.categories.isNotEmpty() || restored.dailyDiscover.isNotEmpty()
+                if (hasContent) {
+                    quickSourceCache[source.id] = diskCached.identity to restored
+                    if (quickHomeSource.value == source) {
+                        quickSourceFeed.value = restored
+                        quickSourceLoading.value = false
+                    }
+                    val ageMs = System.currentTimeMillis() - diskCached.savedAtMs
+                    if (!forceRefresh && ageMs in 0L until SERVICE_FEED_DISK_TTL_MS) {
+                        return@launch
+                    }
+                }
             }
             val hideExplicit = context.dataStore.get(HideExplicitKey, false)
             val loaded = runCatching {
@@ -260,6 +279,9 @@ class HomeViewModel @Inject constructor(
             }.getOrNull()
             if (loaded != null) {
                 quickSourceCache[source.id] = identity to loaded
+                if (loaded.homePage.sections.isNotEmpty() || loaded.categories.isNotEmpty() || loaded.dailyDiscover.isNotEmpty()) {
+                    homeFeedCache.saveServiceFeed(source.id, identity, loaded)
+                }
             }
             if (quickHomeSource.value == source) {
                 val effective = loaded ?: quickSourceCache[source.id]?.takeIf { it.first == identity }?.second

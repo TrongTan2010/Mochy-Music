@@ -32,17 +32,20 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.geometry.CornerRadius
@@ -88,7 +91,9 @@ import com.mochyy.mochymusic.ui.screens.Screens
 import com.mochyy.mochymusic.ui.theme.CircleShape
 import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
 import com.mochyy.mochymusic.ui.utils.resize
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -222,13 +227,14 @@ internal fun ColorOs17CoverWaveBadge(
     isPlaying: Boolean,
     size: Dp,
     modifier: Modifier = Modifier,
+    animate: Boolean = isPlaying,
 ) {
-    val bar1: Float
-    val bar2: Float
-    val bar3: Float
-    if (isPlaying) {
+    val bar1State: State<Float>?
+    val bar2State: State<Float>?
+    val bar3State: State<Float>?
+    if (animate) {
         val transition = rememberInfiniteTransition(label = "colorOs17CoverWave")
-        bar1 = transition.animateFloat(
+        bar1State = transition.animateFloat(
             initialValue = 0.36f,
             targetValue = 0.92f,
             animationSpec = infiniteRepeatable(
@@ -236,8 +242,8 @@ internal fun ColorOs17CoverWaveBadge(
                 repeatMode = RepeatMode.Reverse,
             ),
             label = "wave1",
-        ).value
-        bar2 = transition.animateFloat(
+        )
+        bar2State = transition.animateFloat(
             initialValue = 0.54f,
             targetValue = 1.0f,
             animationSpec = infiniteRepeatable(
@@ -245,8 +251,8 @@ internal fun ColorOs17CoverWaveBadge(
                 repeatMode = RepeatMode.Reverse,
             ),
             label = "wave2",
-        ).value
-        bar3 = transition.animateFloat(
+        )
+        bar3State = transition.animateFloat(
             initialValue = 0.30f,
             targetValue = 0.84f,
             animationSpec = infiniteRepeatable(
@@ -254,16 +260,17 @@ internal fun ColorOs17CoverWaveBadge(
                 repeatMode = RepeatMode.Reverse,
             ),
             label = "wave3",
-        ).value
+        )
     } else {
-        bar1 = 0.42f
-        bar2 = 0.66f
-        bar3 = 0.48f
+        bar1State = null
+        bar2State = null
+        bar3State = null
     }
 
     Box(
         modifier = modifier
             .size(size)
+            .damageBoundary()
             .clip(CircleShape)
             .background(Color(0xFF121214))
             .padding(1.5.dp)
@@ -282,9 +289,9 @@ internal fun ColorOs17CoverWaveBadge(
                     val cy = this.size.height / 2f
                     val cr = CornerRadius(barW / 2f, barW / 2f)
                     val color = Color.White.copy(alpha = if (isPlaying) 0.96f else 0.78f)
-                    val h1 = maxH * bar1
-                    val h2 = maxH * bar2
-                    val h3 = maxH * bar3
+                    val h1 = maxH * (bar1State?.value ?: 0.42f)
+                    val h2 = maxH * (bar2State?.value ?: 0.66f)
+                    val h3 = maxH * (bar3State?.value ?: 0.48f)
                     drawRoundRect(
                         color = color,
                         topLeft = Offset(startX, cy - h1 / 2f),
@@ -900,54 +907,56 @@ private fun ColorOs17LiveCapsule(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .drawBehind {
+                        .drawWithCache {
                             val cr = if (miniStyle.collapsedCornerDp >= 50f) size.height / 2f else miniStyle.collapsedCornerDp.dp.toPx()
-                            when (miniStyle) {
-                                MiniPlayerStyle.APPLE_MUSIC -> {
-                                    drawRect(
-                                        brush = Brush.verticalGradient(
-                                            0f to Color(0xFF2D2D32).copy(alpha = 0.72f),
-                                            1f to Color(0xFF1A1A1E).copy(alpha = 0.84f),
-                                        ),
-                                    )
-                                    val strokePx = 0.9.dp.toPx()
-                                    drawRoundRect(
-                                        brush = Brush.verticalGradient(
-                                            0f to Color.White.copy(alpha = 0.28f),
-                                            1f to Color.White.copy(alpha = 0.08f),
-                                        ),
-                                        topLeft = Offset(strokePx / 2f, strokePx / 2f),
-                                        size = Size(size.width - strokePx, size.height - strokePx),
-                                        cornerRadius = CornerRadius(cr, cr),
-                                        style = Stroke(strokePx),
-                                    )
-                                }
-                                MiniPlayerStyle.SPOTIFY_BAR -> {
-                                    val wash = accentWash?.invoke() ?: Color(0xFF1DB954)
-                                    val deep = androidx.compose.ui.graphics.lerp(wash, Color(0xFF141414), 0.56f)
-                                    drawRect(deep.copy(alpha = 0.94f))
-                                    val strokePx = 0.8.dp.toPx()
-                                    drawRoundRect(
-                                        color = Color.White.copy(alpha = 0.14f),
-                                        topLeft = Offset(strokePx / 2f, strokePx / 2f),
-                                        size = Size(size.width - strokePx, size.height - strokePx),
-                                        cornerRadius = CornerRadius(cr, cr),
-                                        style = Stroke(strokePx),
-                                    )
-                                }
-                                MiniPlayerStyle.VINYL_SPIN -> {
-                                    drawRect(Color(0xFF16120E).copy(alpha = 0.54f))
-                                    val strokePx = 1.dp.toPx()
-                                    drawRoundRect(
-                                        color = Color(0xFFE6C27A).copy(alpha = 0.40f),
-                                        topLeft = Offset(strokePx / 2f, strokePx / 2f),
-                                        size = Size(size.width - strokePx, size.height - strokePx),
-                                        cornerRadius = CornerRadius(cr, cr),
-                                        style = Stroke(strokePx),
-                                    )
-                                }
-                                else -> {
-                                    drawRect(Color.White.copy(alpha = glassLevel.overlayAlpha))
+                            val appleFill = Brush.verticalGradient(
+                                0f to Color(0xFF2D2D32).copy(alpha = 0.72f),
+                                1f to Color(0xFF1A1A1E).copy(alpha = 0.84f),
+                            )
+                            val appleStroke = Brush.verticalGradient(
+                                0f to Color.White.copy(alpha = 0.28f),
+                                1f to Color.White.copy(alpha = 0.08f),
+                            )
+                            val appleStrokePx = 0.9.dp.toPx()
+                            val spotifyStrokePx = 0.8.dp.toPx()
+                            val vinylStrokePx = 1.dp.toPx()
+                            onDrawBehind {
+                                when (miniStyle) {
+                                    MiniPlayerStyle.APPLE_MUSIC -> {
+                                        drawRect(brush = appleFill)
+                                        drawRoundRect(
+                                            brush = appleStroke,
+                                            topLeft = Offset(appleStrokePx / 2f, appleStrokePx / 2f),
+                                            size = Size(size.width - appleStrokePx, size.height - appleStrokePx),
+                                            cornerRadius = CornerRadius(cr, cr),
+                                            style = Stroke(appleStrokePx),
+                                        )
+                                    }
+                                    MiniPlayerStyle.SPOTIFY_BAR -> {
+                                        val wash = accentWash?.invoke() ?: Color(0xFF1DB954)
+                                        val deep = androidx.compose.ui.graphics.lerp(wash, Color(0xFF141414), 0.56f)
+                                        drawRect(deep.copy(alpha = 0.94f))
+                                        drawRoundRect(
+                                            color = Color.White.copy(alpha = 0.14f),
+                                            topLeft = Offset(spotifyStrokePx / 2f, spotifyStrokePx / 2f),
+                                            size = Size(size.width - spotifyStrokePx, size.height - spotifyStrokePx),
+                                            cornerRadius = CornerRadius(cr, cr),
+                                            style = Stroke(spotifyStrokePx),
+                                        )
+                                    }
+                                    MiniPlayerStyle.VINYL_SPIN -> {
+                                        drawRect(Color(0xFF16120E).copy(alpha = 0.54f))
+                                        drawRoundRect(
+                                            color = Color(0xFFE6C27A).copy(alpha = 0.40f),
+                                            topLeft = Offset(vinylStrokePx / 2f, vinylStrokePx / 2f),
+                                            size = Size(size.width - vinylStrokePx, size.height - vinylStrokePx),
+                                            cornerRadius = CornerRadius(cr, cr),
+                                            style = Stroke(vinylStrokePx),
+                                        )
+                                    }
+                                    else -> {
+                                        drawRect(Color.White.copy(alpha = glassLevel.overlayAlpha))
+                                    }
                                 }
                             }
                         },
@@ -955,10 +964,13 @@ private fun ColorOs17LiveCapsule(
             }
         }
 
+        val isObscured by remember(obscured) { derivedStateOf { obscured() } }
+
         if (miniStyle != MiniPlayerStyle.APPLE_MUSIC) {
             LiveCapsuleProgressBar(
                 trackMediaId = media.id,
                 isPlaying = isPlaying,
+                obscured = obscured,
                 miniStyle = miniStyle,
                 accentColor = accentWash?.invoke() ?: lookAccent,
                 modifier = Modifier
@@ -967,7 +979,7 @@ private fun ColorOs17LiveCapsule(
             )
         }
 
-        val vinylSpinDeg = if (miniStyle == MiniPlayerStyle.VINYL_SPIN && isPlaying) {
+        val vinylSpinState: State<Float>? = if (miniStyle == MiniPlayerStyle.VINYL_SPIN && isPlaying && !isObscured) {
             val spin = rememberInfiniteTransition(label = "vinylCapsuleSpin")
             spin.animateFloat(
                 initialValue = 0f,
@@ -977,9 +989,9 @@ private fun ColorOs17LiveCapsule(
                     repeatMode = RepeatMode.Restart,
                 ),
                 label = "vinylAngle",
-            ).value
+            )
         } else {
-            0f
+            null
         }
 
         Row(
@@ -1000,7 +1012,7 @@ private fun ColorOs17LiveCapsule(
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
-                            if (miniStyle == MiniPlayerStyle.VINYL_SPIN) rotationZ = vinylSpinDeg
+                            if (miniStyle == MiniPlayerStyle.VINYL_SPIN) rotationZ = vinylSpinState?.value ?: 0f
                         }
                         .clip(coverShape)
                         .background(Color.White.copy(alpha = 0.08f))
@@ -1023,6 +1035,7 @@ private fun ColorOs17LiveCapsule(
                 } else if (miniStyle.usesColorOsArcs) {
                     ColorOs17CoverWaveBadge(
                         isPlaying = isPlaying,
+                        animate = isPlaying && !isObscured,
                         size = (capsuleSize.coverDp * 0.37f).dp,
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
@@ -1067,6 +1080,7 @@ private fun ColorOs17LiveCapsule(
             if (miniStyle == MiniPlayerStyle.DYNAMIC_ISLAND) {
                 ColorOs17CoverWaveBadge(
                     isPlaying = isPlaying,
+                    animate = isPlaying && !isObscured,
                     size = 20.dp,
                 )
             }
@@ -1216,6 +1230,7 @@ private fun ColorOs17LiveCapsule(
 private fun LiveCapsuleProgressBar(
     trackMediaId: String,
     isPlaying: Boolean,
+    obscured: () -> Boolean,
     miniStyle: MiniPlayerStyle = MiniPlayerStyle.COLOROS_CAPSULE,
     accentColor: Color? = null,
     modifier: Modifier = Modifier,
@@ -1224,23 +1239,32 @@ private fun LiveCapsuleProgressBar(
     val clock = remember(playerConnection) { PlaybackClock(playerConnection) }
     val fractionState = remember { mutableFloatStateOf(0f) }
 
-    LaunchedEffect(clock, playerConnection, trackMediaId, isPlaying) {
+    LaunchedEffect(clock, playerConnection, trackMediaId, isPlaying, obscured) {
         if (playerConnection == null) {
             fractionState.floatValue = 0f
             return@LaunchedEffect
         }
         while (isActive) {
+            if (obscured()) {
+                snapshotFlow { !obscured() }.first { it }
+                continue
+            }
             val dur = playerConnection.effectiveDurationMs
-            fractionState.floatValue = if (dur > 0L) (clock().toFloat() / dur.toFloat()).coerceIn(0f, 1f) else 0f
+            val next = if (dur > 0L) (clock().toFloat() / dur.toFloat()).coerceIn(0f, 1f) else 0f
+            if (abs(next - fractionState.floatValue) >= 0.001f || next == 0f) {
+                fractionState.floatValue = next
+            }
             if (!playerConnection.isEffectivelyPlayingNow && clock.awaitIfPaused()) {
                 continue
             }
-            withFrameNanos { }
+            delay(250L)
         }
     }
 
     Spacer(
-        modifier = modifier.drawBehind {
+        modifier = modifier
+            .damageBoundary()
+            .drawBehind {
             val frac = fractionState.floatValue.coerceIn(0f, 1f)
             if (miniStyle == MiniPlayerStyle.PROGRESS_FILL) {
                 if (frac > 0.002f) {

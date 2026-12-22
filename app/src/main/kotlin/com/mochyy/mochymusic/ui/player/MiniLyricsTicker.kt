@@ -430,7 +430,13 @@ private fun UpcomingLine(text: String, alpha: Float, blur: Dp) {
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier
             .graphicsLayer { this.alpha = shownAlpha.value }
-            .blur(if (AppMotion.elementBlur) blur else 0.dp, BlurredEdgeTreatment.Unbounded),
+            .then(
+                if (AppMotion.elementBlur && blur > 0.25.dp) {
+                    Modifier.blur(blur, BlurredEdgeTreatment.Unbounded)
+                } else {
+                    Modifier
+                },
+            ),
     )
 }
 

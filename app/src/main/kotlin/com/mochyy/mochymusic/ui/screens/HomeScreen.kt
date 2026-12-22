@@ -1020,6 +1020,25 @@ fun HomeScreen(
     val serviceGachaPool = remember(serviceAllFeedSongs) {
         serviceAllFeedSongs.take(30).map { it.toMediaMetadata() }
     }
+    val serviceDiscoverItems = remember(quickSourceFeed) {
+        quickSourceFeed?.dailyDiscover.orEmpty().map { it.recommendation }.distinctBy { it.id }
+    }
+    val serviceDiscoverSongs = remember(serviceDiscoverItems) {
+        serviceDiscoverItems.filterIsInstance<SongItem>()
+    }
+    val servicePersonalizedCategories = remember(quickSourceFeed) {
+        quickSourceFeed?.categories.orEmpty().filter {
+            it.kind == HomeCategory.Kind.BecauseYouLike || it.kind == HomeCategory.Kind.MoreLikeArtist
+        }
+    }
+    val serviceOtherCategories = remember(quickSourceFeed) {
+        quickSourceFeed?.categories.orEmpty().filterNot {
+            it.kind == HomeCategory.Kind.BecauseYouLike || it.kind == HomeCategory.Kind.MoreLikeArtist
+        }
+    }
+    val serviceValidArtistGroups = remember(quickSourceFeed) {
+        quickSourceFeed?.artistGroups.orEmpty().filter { it.items.isNotEmpty() }
+    }
     val serviceRankedGridState = rememberTrackGridState()
     val serviceDiscoverGridState = rememberTrackGridState()
     LaunchedEffect(quickHomeSource) {
@@ -1522,20 +1541,14 @@ fun HomeScreen(
                             }
                         }
                         val feed = quickSourceFeed
-                        val discoverItems = feed?.dailyDiscover.orEmpty().map { it.recommendation }.distinctBy { it.id }
-                        val discoverSongs = discoverItems.filterIsInstance<SongItem>()
+                        val discoverItems = serviceDiscoverItems
+                        val discoverSongs = serviceDiscoverSongs
                         val sections = feed?.homePage?.sections.orEmpty()
                         val categories = feed?.categories.orEmpty()
-                        val personalizedCategories = categories.filter {
-                            it.kind == HomeCategory.Kind.BecauseYouLike || it.kind == HomeCategory.Kind.MoreLikeArtist
-                        }
-                        val otherCategories = categories.filterNot {
-                            it.kind == HomeCategory.Kind.BecauseYouLike || it.kind == HomeCategory.Kind.MoreLikeArtist
-                        }
+                        val personalizedCategories = servicePersonalizedCategories
+                        val otherCategories = serviceOtherCategories
                         val allFeedSongs = serviceAllFeedSongs
                         val rankedGridSongs = serviceRankedGridSongs
-                        val serviceLastPlayed = (mediaMetadataState.value ?: lastPlayedSongState.value)
-                            ?.takeIf { it.id.startsWith("svc:${quickHomeSource.id}:") }
 
                         if (feed == null || (sections.isEmpty() && categories.isEmpty() && discoverItems.isEmpty())) {
                             item(key = "quick_source_empty", contentType = "sourceEmpty") {
@@ -1572,6 +1585,8 @@ fun HomeScreen(
                             when (homeStyle) {
                                 HomeStyle.MOCHYY -> {
                                     item(key = "qs_hero_${quickHomeSource.id}", contentType = "hero") {
+                                        val serviceLastPlayed = (mediaMetadataState.value ?: lastPlayedSongState.value)
+                                            ?.takeIf { it.id.startsWith("svc:${quickHomeSource.id}:") }
                                         HeroCarousel(
                                             keepListening = null,
                                             lastPlayedSong = serviceLastPlayed,
@@ -1736,7 +1751,7 @@ fun HomeScreen(
                             }
 
                             // 5. Artist Spotlight Carousel (identical to Main Home ArtistListCard row)
-                            val validArtistGroups = feed.artistGroups.filter { it.items.isNotEmpty() }
+                            val validArtistGroups = serviceValidArtistGroups
                             if (validArtistGroups.isNotEmpty()) {
                                 item(key = "qs_artist_list_title_${quickHomeSource.id}", contentType = "title") {
                                     HomeSectionTitle(

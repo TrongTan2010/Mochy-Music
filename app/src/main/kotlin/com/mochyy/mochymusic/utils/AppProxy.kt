@@ -42,7 +42,8 @@ object AppProxy {
         private set
 
     // one pool and dispatcher for every client in the app, so dozens of helpers don't each spin up their own thread pools
-    internal val connectionPool = ConnectionPool()
+    // 12 warm sockets keeps YouTube, Spotify, SoundCloud, and artwork CDN connections alive without TLS re-handshakes
+    internal val connectionPool = ConnectionPool(12, 5, TimeUnit.MINUTES)
     internal val dispatcher = Dispatcher().apply {
         maxRequests = 64
         maxRequestsPerHost = 10

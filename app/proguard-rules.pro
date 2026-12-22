@@ -85,7 +85,7 @@
 -dontwarn org.openjsse.net.ssl.OpenJSSE
 -dontwarn org.slf4j.impl.StaticLoggerBinder
 
-## Logging (does not affect Timber)
+## Logging (strip verbose/debug logs in release builds; Timber.DebugTree is debug/fast only)
 -assumenosideeffects class android.util.Log {
     public static boolean isLoggable(java.lang.String, int);
     public static int v(...);
@@ -94,6 +94,14 @@
     #public static int i(...);
     #public static int w(...);
     #public static int e(...);
+}
+-assumenosideeffects class timber.log.Timber {
+    public static void v(...);
+    public static void d(...);
+}
+-assumenosideeffects class timber.log.Timber$Forest {
+    public void v(...);
+    public void d(...);
 }
 
 # Generated automatically by the Android Gradle plugin.

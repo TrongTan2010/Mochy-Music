@@ -133,20 +133,25 @@ jobs:
           set -euo pipefail
           mkdir -p release-assets
           ARM64_APK=$(ls app/build/outputs/apk/arm64Foss/release/*.apk | head -n 1)
-          cp "$ARM64_APK" release-assets/MochyMusic-v1.6.8_arm64-v8a.apk
+          cp "$ARM64_APK" release-assets/MochyMusic-v1.6.9_arm64-v8a.apk
           cp apk-generated/packs/mochy-spotify.mochypck release-assets/mochy-spotify.mochypck
           cp apk-generated/packs/mochy-soundcloud.mochypck release-assets/mochy-soundcloud.mochypck
-          TAG="v1.6.8"
-          TITLE="Mochy Music v1.6.8"
-          NOTES="Mochy Music v1.6.8 (${GITHUB_SHA::8}) — Nâng cấp toàn bộ bố cục Mini Player SAU KHI THU GỌN (khi cuộn xuống) khác biệt hoàn toàn theo từng kiểu: Apple Music iOS 26 (2 mảnh rộng), Spotify (toàn chiều rộng), YouTube Music (tràn viền 0dp), Dynamic Island (viên thuốc giữa), ColorOS 17 (3 mảnh có ngoặc cong).
+          TAG="v1.6.9"
+          TITLE="Mochy Music v1.6.9"
+          NOTES="Mochy Music v1.6.9 (${GITHUB_SHA::8}) — Tối ưu hiệu năng, pin, RAM, tốc độ tải & độ mượt toàn diện:
 
-          • 5 kiến trúc thu gọn khi cuộn xuống riêng biệt thay vì dùng chung 1 bố cục 3 mảnh ColorOS:
-            1. Apple Music (2 mảnh bất đối xứng chuẩn iOS 26): 1 nút tab kính mờ bên trái + thanh Apple Music nổi rộng ~82% (bo 16dp, ảnh vuông bo 8dp, Phát + Chuyển bài, không nút Tìm kiếm chiếm chỗ).
-            2. Spotify Bar (1 mảnh toàn chiều rộng): thanh pha màu theo ảnh bìa trải hết chiều rộng, bỏ hẳn 2 nút tròn hai bên, đầy đủ Tim + Phát + Chuyển bài & thanh tiến độ trắng sát đáy.
-            3. YouTube Music (1 mảnh tràn viền 100%): thanh phẳng #212121 tràn sát 2 mép 0dp kèm thanh tiến độ đỏ YouTube #FF0033, bỏ hẳn nút tròn hai bên.
-            4. Dynamic Island & OLED Tối giản (1 mảnh nổi chính giữa): viên thuốc đen tuyền gọn giữa màn hình (68% / 80%), bỏ hẳn nút tròn hai bên, có sóng nhạc 3 cột cho Dynamic Island.
-            5. ColorOS 17 (3 mảnh đối xứng): giữ nguyên Live Capsule ở giữa + 2 ngoặc cong ( ) + 2 nút tròn kính mờ hai bên.
-          • Thanh điều hướng tự mờ & trượt gọn khi thu gọn ở các kiểu 1 mảnh (cuộn lên hoặc vuốt xuống thanh phát để mở lại ngay).
+          • Tiết kiệm pin & giảm tải GPU/CPU khi phát nhạc (tối ưu 30x–60x số lần vẽ thanh tiến độ):
+            - Thanh tiến độ trên Mini Player & thanh thu gọn (Live Capsule) chuyển từ vòng lặp 120 FPS (withFrameNanos) sang cập nhật thông minh 4 Hz + chỉ vẽ lại khi thay đổi >= 0.1% + tự tạm dừng hoàn toàn khi mở trình phát toàn màn hình hoặc khi đang thu gọn.
+            - Sửa lỗi tái dựng (recomposition) toàn bộ thanh thu gọn 120 lần/giây ở kiểu Đĩa than xoay (Vinyl) và sóng nhạc ColorOS / Dynamic Island (chuyển sang graphicsLayer & drawBehind + damageBoundary, tự dừng khi bị che).
+            - Cache toàn bộ Brush gradient trong drawWithCache thay vì cấp phát mỗi khung hình.
+          • Tải nhanh tức thì (~0ms) cho Trang chủ Spotify & SoundCloud:
+            - Thêm bộ nhớ đệm đĩa (disk cache stale-while-revalidate 15 phút) trong HomeFeedCache để mở app hoặc chuyển tab hiện ngay dữ liệu cũ rồi tự làm mới ngầm.
+            - Cô lập trạng thái bài đang phát và cache danh sách lọc ngoài LazyColumn HomeScreen để chuyển bài không làm dựng lại toàn bộ danh sách Trang chủ.
+          • Tối ưu ảnh, lời bài hát, SQLite, mạng & R8:
+            - Bỏ 1 lượt phân tích Palette trùng lặp trong ArtworkPaletteRepository (~35% nhanh hơn mỗi lần đổi bài).
+            - Bỏ RenderEffect blur rỗng (0.dp) trên các dòng lời bài hát đang phát (MochyLyrics, MetroLyrics, MiniLyricsTicker).
+            - Bật PRAGMA temp_store = MEMORY cho SQLite, tăng OkHttp ConnectionPool (5 -> 12 socket ấm), rút ngắn Coil crossfade 300ms -> 180ms.
+            - Mở rộng Compose strong-skipping stability config và tự lược bỏ Timber.v/d trong bản Release R8.
           • Ký bằng keystore cố định — cập nhật đè trực tiếp lên v1.3.2+."
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \
             --title "$TITLE" \

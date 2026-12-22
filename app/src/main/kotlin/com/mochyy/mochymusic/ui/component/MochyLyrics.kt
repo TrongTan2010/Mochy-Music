@@ -168,7 +168,7 @@ fun MochyLyricsLine(
             else Color.Transparent
         )
         .padding(horizontal = 24.dp, vertical = (8 * lineSpacing).dp)
-        .blur(animatedBlur.dp)
+        .then(if (animatedBlur > 0.25f) Modifier.blur(animatedBlur.dp) else Modifier)
 
     val agentAlignment = when {
         entry.isBackground -> Alignment.CenterHorizontally

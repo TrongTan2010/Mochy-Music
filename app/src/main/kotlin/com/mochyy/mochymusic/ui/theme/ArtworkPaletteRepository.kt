@@ -122,7 +122,13 @@ object ArtworkPaletteRepository {
             .resizeBitmapArea(DecodeSizePx * DecodeSizePx)
             .generate()
 
-        val themeColor = bitmap.extractThemeColor()
+        // Reuse fullPalette swatches instead of running a second full-bitmap Palette quantization pass
+        val themeColor = fullPalette.swatches
+            .takeIf { it.isNotEmpty() }
+            ?.associate { it.rgb to it.population }
+            ?.let { com.materialkolor.score.Score.score(it).firstOrNull() }
+            ?.let { Color(it) }
+            ?: DefaultThemeColor
         val dominant = fullPalette.dominantSwatch?.rgb?.let { Color(it) }
             ?: Color(fullPalette.getDominantColor(android.graphics.Color.BLACK))
 

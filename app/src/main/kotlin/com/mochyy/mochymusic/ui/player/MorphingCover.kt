@@ -131,15 +131,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import com.mochyy.mochymusic.ui.component.BlurEffectCache
 import com.mochyy.mochymusic.ui.component.DownscaledBlur
+import com.mochyy.mochymusic.ui.component.damageBoundary
 import com.mochyy.mochymusic.ui.component.rememberCoverBlurAvailable
 import kotlinx.coroutines.flow.collectLatest
 import kotlin.math.roundToInt
 import com.mochyy.mochymusic.ui.player.flagship.AnimatedPlayGlyph
 import com.mochyy.mochymusic.ui.player.flagship.AnimatedSkipGlyph
 import com.mochyy.mochymusic.ui.player.flagship.SkipCycleState
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.isActive
+import kotlin.math.abs
 import com.mochyy.mochymusic.module.catalog.CanvasArtwork
 import com.mochyy.mochymusic.LocalGlassState
 import com.mochyy.mochymusic.constants.CanvasThumbnailAnimationKey
@@ -2449,8 +2452,13 @@ private fun MiniPlayerBottomProgressBar(
     miniStyle: MiniPlayerStyle = MiniPlayerStyle.COLOROS_CAPSULE,
     modifier: Modifier = Modifier,
 ) {
-    val visible by remember(progressProvider, isDismissedProvider) {
-        derivedStateOf { !isDismissedProvider() && progressProvider() < 0.12f }
+    val scrollCollapse = com.mochyy.mochymusic.ui.component.LocalChromeScrollCollapse.current
+    val visible by remember(progressProvider, isDismissedProvider, scrollCollapse) {
+        derivedStateOf {
+            !isDismissedProvider() &&
+                progressProvider() < 0.12f &&
+                (scrollCollapse?.mergesMini != true || scrollCollapse.fold.value < 0.5f)
+        }
     }
     if (!visible) return
     val playerConnection = LocalPlayerConnection.current
@@ -2466,16 +2474,21 @@ private fun MiniPlayerBottomProgressBar(
         }
         while (isActive) {
             val dur = playerConnection.effectiveDurationMs
-            fractionState.floatValue = if (dur > 0L) (clock().toFloat() / dur.toFloat()).coerceIn(0f, 1f) else 0f
+            val next = if (dur > 0L) (clock().toFloat() / dur.toFloat()).coerceIn(0f, 1f) else 0f
+            if (abs(next - fractionState.floatValue) >= 0.001f || next == 0f) {
+                fractionState.floatValue = next
+            }
             if (!playerConnection.isEffectivelyPlayingNow && clock.awaitIfPaused()) {
                 continue
             }
-            withFrameNanos { }
+            delay(250L)
         }
     }
 
     Spacer(
-        modifier = modifier.drawBehind {
+        modifier = modifier
+            .damageBoundary()
+            .drawBehind {
             val p = progressProvider().coerceIn(0f, 1f)
             val pillAlpha = (1f - p / 0.10f).coerceIn(0f, 1f)
             if (pillAlpha <= 0.005f) return@drawBehind
