@@ -173,7 +173,6 @@ private fun BrandedScrubber(
 
     Column(modifier = modifier.fillMaxWidth()) {
         Box(
-            contentAlignment = Alignment.Center,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(26.dp)
