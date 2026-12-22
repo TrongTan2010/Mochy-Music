@@ -132,16 +132,25 @@ private val PageTitleStyle: TextStyle get() = PageTitleStyleCache.current()
 @Composable
 fun GestureScreen(navController: NavController) = CustomisationScreen(navController)
 
+// unified entries shown in the Home styles carousel: Mochy's 3 native layouts + 5 branded full-app UI looks
+private sealed interface HomeStyleChoice {
+    data class MochyLayout(val style: HomeStyle) : HomeStyleChoice
+    data class BrandedLook(val look: AppUiLook) : HomeStyleChoice
+}
+
+private val AllHomeStyleChoices: List<HomeStyleChoice> =
+    HomeStyle.entries.map(HomeStyleChoice::MochyLayout) +
+        AppUiLook.entries.filter { it != AppUiLook.MOCHY }.map(HomeStyleChoice::BrandedLook)
+
 // the customize page's parts in order, with what a search or a settings result can find each one by
 private enum class CustomiseSection(@StringRes val titleRes: Int, val keys: List<String>, val words: String) {
-    APP_LOOK(R.string.customise_title, listOf(com.mochyy.mochymusic.ui.screens.settings.AppLookHighlightKey), "theme look ui skin apple music spotify youtube music soundcloud tidal hifi mochy giao dien"),
     ICONS(R.string.customise_icons, listOf("Icons", "App icon"), "icon icons app launcher home screen mochy outline anime material you white black dark transparent"),
     FONT(R.string.customise_font, listOf(FontHighlightKey), "font typeface ttf otf import system heading subheading global bold italic light customizer 폰트 글꼴"),
     ROUNDING(R.string.customise_cover_rounding, listOf("Cover rounding"), "cover rounding corner radius square rounded art"),
     PLAYLIST(R.string.customise_playlist_styles, listOf("Playlist styles"), "playlist styles flow classic minimal header"),
     PLAYER(R.string.customise_player_styles, listOf("Player styles"), "player styles flagship turntable ipod poster timeline lyrics editor customize"),
     MINI_PLAYER(R.string.customise_player_styles, listOf(com.mochyy.mochymusic.ui.screens.settings.MiniPlayerHighlightKey), "mini player styles apple music spotify bar youtube music dynamic island capsule coloros 17 vinyl disc progress fill oled size glass arcs heart next"),
-    HOME(R.string.customise_home_styles, listOf("Home styles"), "home styles mochyy listen now hop in hero spotify soundcloud rewrap source accent switcher"),
+    HOME(R.string.customise_home_styles, listOf("Home styles", com.mochyy.mochymusic.ui.screens.settings.AppLookHighlightKey), "home styles mochyy listen now hop in hero theme look ui skin apple music spotify youtube music soundcloud tidal hifi rewrap source accent switcher giao dien"),
     BLUR(R.string.appearance_blur, listOf("Blur", "Progressive blur", "Blur quality", "Blur strength"), "blur glass frosted progressive flat quality low high strength px"),
     ELEMENT_BLUR(R.string.customise_element_blur, listOf("Element blur"), "element blur lyrics lines cover zoom titles menus page swipes"),
     ANIMATION(R.string.appearance_animation, listOf("Animation", "Animation speed"), "animation speed motion transitions off faster slower"),
@@ -315,34 +324,6 @@ fun CustomisationScreen(navController: NavController) {
 private fun CustomiseSectionContent(section: CustomiseSection, fontSectionState: FontSectionState, bleedPager: Boolean = true) {
     val pagerBleed = if (bleedPager) Modifier.bleedHorizontally(CustomisePageMargin) else Modifier
     when (section) {
-        CustomiseSection.APP_LOOK -> {
-            val (appUiLook, setAppUiLook) = rememberEnumPreference(AppUiLookKey, defaultValue = AppUiLook.MOCHY)
-            val (autoLayout) = rememberPreference(AppLookAutoLayoutKey, defaultValue = true)
-            val (_, setHomeStyle) = rememberEnumPreference(HomeStyleKey, defaultValue = HomeStyle.MOCHYY)
-            val (_, setPlaylistStyle) = rememberEnumPreference(PlaylistStyleKey, defaultValue = PlaylistStyle.FLOW)
-            val (_, setMiniStyle) = rememberEnumPreference(MiniPlayerStyleKey, defaultValue = MiniPlayerStyle.COLOROS_CAPSULE)
-            val (_, setCoverRadius) = rememberPreference(ThumbnailCornerRadiusKey, defaultValue = DefaultCoverRadius)
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                StylePagerSection(
-                    category = if (com.mochyy.mochymusic.ui.screens.settings.customVi()) "Giao diện ứng dụng" else "App UI themes",
-                    styles = AppUiLook.entries,
-                    selected = appUiLook,
-                    nameOf = { com.mochyy.mochymusic.ui.screens.settings.appUiLookLabel(it) },
-                    onSelect = { picked ->
-                        setAppUiLook(picked)
-                        if (autoLayout) {
-                            setHomeStyle(picked.defaultHome)
-                            setPlaylistStyle(picked.defaultPlaylist)
-                            setMiniStyle(picked.defaultMiniPlayer)
-                            setCoverRadius(picked.defaultCoverRadius)
-                            HomeCardCornerRadius = picked.defaultCoverRadius.dp
-                        }
-                    },
-                    modifier = pagerBleed,
-                ) { com.mochyy.mochymusic.ui.screens.settings.AppUiLookPreview(look = it) }
-                com.mochyy.mochymusic.ui.screens.settings.AppLookAutoLayoutCard()
-            }
-        }
         CustomiseSection.ICONS -> IconsSection()
         CustomiseSection.FONT -> FontSection(fontSectionState)
         CustomiseSection.ROUNDING -> {
@@ -384,18 +365,62 @@ private fun CustomiseSectionContent(section: CustomiseSection, fontSectionState:
             }
         }
         CustomiseSection.HOME -> {
-            val (coverRadiusPx) = rememberPreference(ThumbnailCornerRadiusKey, defaultValue = 25f)
+            val (coverRadiusPx, setCoverRadius) = rememberPreference(ThumbnailCornerRadiusKey, defaultValue = DefaultCoverRadius)
             val (homeStyle, onHomeStyleChange) = rememberEnumPreference(HomeStyleKey, defaultValue = HomeStyle.MOCHYY)
+            val (appUiLook, setAppUiLook) = rememberEnumPreference(AppUiLookKey, defaultValue = AppUiLook.MOCHY)
+            val (autoLayout) = rememberPreference(AppLookAutoLayoutKey, defaultValue = true)
+            val (_, setPlaylistStyle) = rememberEnumPreference(PlaylistStyleKey, defaultValue = PlaylistStyle.FLOW)
+            val (_, setMiniStyle) = rememberEnumPreference(MiniPlayerStyleKey, defaultValue = MiniPlayerStyle.COLOROS_CAPSULE)
             val homeNames = HomeStyle.entries.associateWith { stringResource(it.labelRes) }
+            val selectedChoice: HomeStyleChoice = if (appUiLook != AppUiLook.MOCHY) {
+                HomeStyleChoice.BrandedLook(appUiLook)
+            } else {
+                HomeStyleChoice.MochyLayout(homeStyle)
+            }
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 StylePagerSection(
                     category = stringResource(R.string.customise_home_styles),
-                    styles = HomeStyle.entries,
-                    selected = homeStyle,
-                    nameOf = { homeNames.getValue(it) },
-                    onSelect = onHomeStyleChange,
+                    styles = AllHomeStyleChoices,
+                    selected = selectedChoice,
+                    nameOf = { choice ->
+                        when (choice) {
+                            is HomeStyleChoice.MochyLayout -> homeNames.getValue(choice.style)
+                            is HomeStyleChoice.BrandedLook -> com.mochyy.mochymusic.ui.screens.settings.appUiLookLabel(choice.look)
+                        }
+                    },
+                    onSelect = { choice ->
+                        when (choice) {
+                            is HomeStyleChoice.MochyLayout -> {
+                                setAppUiLook(AppUiLook.MOCHY)
+                                onHomeStyleChange(choice.style)
+                                if (autoLayout && appUiLook != AppUiLook.MOCHY) {
+                                    setPlaylistStyle(AppUiLook.MOCHY.defaultPlaylist)
+                                    setMiniStyle(AppUiLook.MOCHY.defaultMiniPlayer)
+                                    setCoverRadius(AppUiLook.MOCHY.defaultCoverRadius)
+                                    HomeCardCornerRadius = AppUiLook.MOCHY.defaultCoverRadius.dp
+                                }
+                            }
+                            is HomeStyleChoice.BrandedLook -> {
+                                val picked = choice.look
+                                setAppUiLook(picked)
+                                if (autoLayout) {
+                                    onHomeStyleChange(picked.defaultHome)
+                                    setPlaylistStyle(picked.defaultPlaylist)
+                                    setMiniStyle(picked.defaultMiniPlayer)
+                                    setCoverRadius(picked.defaultCoverRadius)
+                                    HomeCardCornerRadius = picked.defaultCoverRadius.dp
+                                }
+                            }
+                        }
+                    },
                     modifier = pagerBleed,
-                ) { HomeStylePreview(style = it, coverRadius = coverRadiusPx.dp) }
+                ) { choice ->
+                    when (choice) {
+                        is HomeStyleChoice.MochyLayout -> HomeStylePreview(style = choice.style, coverRadius = coverRadiusPx.dp)
+                        is HomeStyleChoice.BrandedLook -> com.mochyy.mochymusic.ui.screens.settings.AppUiLookPreview(look = choice.look)
+                    }
+                }
+                com.mochyy.mochymusic.ui.screens.settings.AppLookAutoLayoutCard()
                 com.mochyy.mochymusic.ui.screens.settings.HomeSourcesCustomiseCard()
             }
         }

@@ -133,23 +133,16 @@ jobs:
           set -euo pipefail
           mkdir -p release-assets
           ARM64_APK=$(ls app/build/outputs/apk/arm64Foss/release/*.apk | head -n 1)
-          cp "$ARM64_APK" release-assets/MochyMusic-v1.7.0_arm64-v8a.apk
+          cp "$ARM64_APK" release-assets/MochyMusic-v1.7.1_arm64-v8a.apk
           cp apk-generated/packs/mochy-spotify.mochypck release-assets/mochy-spotify.mochypck
           cp apk-generated/packs/mochy-soundcloud.mochypck release-assets/mochy-soundcloud.mochypck
-          TAG="v1.7.0"
-          TITLE="Mochy Music v1.7.0 (Base Mochy 10.5.0)"
-          NOTES="Mochy Music v1.7.0 (${GITHUB_SHA::8}) — Nâng cấp lên nền Mochy gốc mới nhất 10.5.0 (build#1327, 1.499 commit từ upstream) kết hợp trọn bộ tính năng & tối ưu của bản fork:
+          TAG="v1.7.1"
+          TITLE="Mochy Music v1.7.1 (Base Mochy 10.5.0)"
+          NOTES="Mochy Music v1.7.1 (${GITHUB_SHA::8}) — Gộp toàn bộ giao diện ứng dụng (Apple Music, Spotify, YouTube Music, SoundCloud, TIDAL HiFi) trực tiếp vào mục Kiểu trang chủ trong Cài đặt → Tùy chỉnh:
 
-          • Từ Mochy gốc 10.5.0:
-            - Việt hóa toàn diện ứng dụng (PR #763).
-            - Thêm nhiều widget màn hình chính mới (PR #746).
-            - Tăng tốc tự động nâng cấp chất lượng nhờ tái sử dụng luồng preloader & tăng độ ổn định web module (PR #745).
-            - Tính năng Không đề xuất & chặn nghệ sĩ (Don't recommend & blocking artists).
-            - Sửa lỗi chạm WideBar (PR #743), cải tiến YouTube accounts, ảnh bìa chỉ vẽ lại đúng khung của nó.
-          • Giữ nguyên toàn bộ tính năng bản fork:
-            - 6 giao diện toàn app (Apple Music, Spotify, YouTube Music, SoundCloud, TIDAL HiFi, Mochy Liquid) & 8 kiểu Mini Player (kèm 5 bố cục thu gọn riêng khi cuộn).
-            - Tích hợp sẵn Spotify & SoundCloud (stream, search, radio, Rewrap riêng, disk cache mở tức thì ~0ms).
-            - Studio FX, Best-Part, Shazam tự nhận diện luồng phát, Google Drive OAuth backup, tối ưu pin/GPU 120Hz.
+          • Bỏ mục Giao diện ứng dụng riêng lẻ ở đầu trang Tùy chỉnh cho gọn gàng.
+          • Thanh trượt Kiểu trang chủ nay gộp chung 8 kiểu trong 1 băng chọn duy nhất: Mochy, Nghe ngay, Vào nhanh, Apple Music, Spotify, YouTube Music, SoundCloud, TIDAL HiFi (kèm công tắc tự đồng bộ bố cục & tuỳ biến nguồn Trang chủ ngay bên dưới).
+          • Xây dựng trên nền Mochy gốc mới nhất 10.5.0 (build#1327).
           • Ký bằng keystore cố định — cập nhật đè trực tiếp lên v1.3.2+."
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \
             --title "$TITLE" \
