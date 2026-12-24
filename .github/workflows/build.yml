@@ -134,21 +134,21 @@ jobs:
           set -euo pipefail
           mkdir -p release-assets
           ARM64_APK=$(ls app/build/outputs/apk/arm64Foss/release/*.apk | head -n 1)
-          cp "$ARM64_APK" release-assets/MochyMusic-v1.7.5_arm64-v8a.apk
+          cp "$ARM64_APK" release-assets/MochyMusic-v1.7.6_arm64-v8a.apk
           cp apk-generated/packs/mochy-spotify.mochypck release-assets/mochy-spotify.mochypck
           cp apk-generated/packs/mochy-soundcloud.mochypck release-assets/mochy-soundcloud.mochypck
-          TAG="v1.7.5"
-          TITLE="Mochy Music v1.7.5 (Visual Holiday Edition)"
-          NOTES="Mochy Music v1.7.5 (${GITHUB_SHA::8}) — Nâng cấp toàn diện giao diện 6 mùa lễ khớp mockup:
+          TAG="v1.7.6"
+          TITLE="Mochy Music v1.7.6 (Animated Visual Holiday Edition)"
+          NOTES="Mochy Music v1.7.6 (${GITHUB_SHA::8}) — Nâng cấp toàn diện giao diện 6 mùa lễ khớp mockup + hoạt ảnh mượt cho từng charm trên logo Mochy:
 
-          • Nền cảnh mùa lễ cho Hero Banner & nền app (6 ảnh WebP siêu nhẹ ~105KB tổng, feather mượt hai đầu đen tuyền giữ nguyên ảnh bìa & chữ sắc nét):
-            - Giáng sinh: Cây thông ấm áp, lò sưởi & bokeh, bông tuyết 6 cánh chi tiết, mũ ông già Noel + lá nhựa ruồi trên logo Mochy.
-            - Tết Nguyên Đán: Cành mai vàng, mái ngói đèn lồng đỏ & cánh đào rơi, cụm hoa mai vàng + đèn lồng nhỏ treo ở logo Mochy.
-            - Năm mới: Pháo hoa vàng nở rộ trên nền đêm, kim tuyến lật 3D & sao 4 cánh lấp lánh, mũ tiệc sọc vàng đen trên logo.
-            - Valentine: Bầu trời hồng mận lãng mạn, trái tim phát sáng mềm trôi nổi, nơ lụa hồng + tim nhỏ trên logo.
-            - Halloween: Trăng tròn huyền bí, cây cổ thụ, bí ngô phát sáng ở hai góc, dơi vỗ cánh + đom đóm, mũ phù thủy trên logo.
-            - Trung Thu: Trăng rằm, mái chùa cổ, đèn trời trôi bồng bềnh & sao 4 cánh, trăng khuyết + đèn ông sao treo cạnh logo.
-          • Tối ưu pin (0 FPS nền tĩnh, tự dừng hạt rơi khi tắt animation hoặc ẩn app) & ký release keystore cố định (cài đè trực tiếp lên v1.3.2+)."
+          • Hoạt ảnh charm trên logo Mochy (~30fps trên graphicsLayer, tự dừng khi mở Player / ẩn app / tắt animation + nảy đàn hồi khi chạm):
+            - Giáng sinh: Mũ ông già Noel lắc nhẹ + lá nhựa ruồi rung rinh.
+            - Tết Nguyên Đán: Cành hoa mai rung trong gió + đèn lồng đỏ đung đưa như con lắc.
+            - Năm mới: Mũ tiệc sọc vàng nhún nhảy + ngôi sao 4 cánh lấp lánh xoay tròn.
+            - Valentine: Nơ lụa rung nhẹ + trái tim hồng đập nhịp tim + hào quang phía sau.
+            - Halloween: Mũ phù thủy lơ lửng ma mị.
+            - Trung Thu: Trăng khuyết tỏa sáng nhịp nhàng + đèn ông sao treo đung đưa.
+          • Nền cảnh WebP siêu nhẹ cho Hero Banner & nền app, 6 bộ hạt rơi nâng cấp & ký keystore cố định (cài đè trực tiếp lên v1.3.2+)."
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \
             --title "$TITLE" \
             --notes "$NOTES"

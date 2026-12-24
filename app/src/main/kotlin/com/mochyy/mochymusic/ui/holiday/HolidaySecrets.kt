@@ -32,8 +32,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -54,6 +56,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -71,6 +74,7 @@ import androidx.compose.ui.unit.sp
 import androidx.datastore.preferences.core.edit
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.mochyy.mochymusic.LocalAppContentObscured
 import com.mochyy.mochymusic.R
 import com.mochyy.mochymusic.constants.HolidayBackdropDisabledKey
 import com.mochyy.mochymusic.constants.HolidayDisabledKey
@@ -370,6 +374,9 @@ object HolidayEngine {
     private val _backdropEnabled = MutableStateFlow(true)
     val backdropEnabled: StateFlow<Boolean> = _backdropEnabled.asStateFlow()
 
+    private val _logoPulseAtMs = MutableStateFlow(0L)
+    val logoPulseAtMs: StateFlow<Long> = _logoPulseAtMs.asStateFlow()
+
     private val _temporaryHoliday = MutableStateFlow<Holiday>(Holiday.NONE)
     private var temporaryJob: Job? = null
 
@@ -465,6 +472,7 @@ object HolidayEngine {
 
     fun onLogoTapped(haptics: MochyHaptics? = null) {
         val now = SystemClock.uptimeMillis()
+        _logoPulseAtMs.value = now
         if (now - logoFirstTapMs > 3000L) {
             logoFirstTapMs = now
             logoTapCount = 1
@@ -1516,12 +1524,59 @@ fun HolidayBackgroundLayer(
     }
 }
 
+@Composable
+private fun rememberHolidayCharmPhase(holiday: Holiday): State<Float> {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val windowInfo = LocalWindowInfo.current
+    val obscured = LocalAppContentObscured.current
+    val timeSec = remember(holiday) { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(holiday, lifecycleOwner, windowInfo) {
+        if (holiday == Holiday.NONE || isReducedMotionEnabled(context)) return@LaunchedEffect
+        snapshotFlow {
+            windowInfo.isWindowFocused &&
+                !obscured.value &&
+                lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        }.collectLatest { active ->
+            if (!active) return@collectLatest
+            var lastNs = -1L
+            var lastEmitNs = 0L
+            val stepNs = 32_000_000L // ~30fps silky charm sway with minimal GPU draw wakeups
+            while (isActive) {
+                withFrameNanos { now ->
+                    if (lastNs >= 0L && now - lastEmitNs >= stepNs) {
+                        val dt = ((now - lastNs) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                        timeSec.floatValue = (timeSec.floatValue + dt) % 628.3185f
+                        lastEmitNs = now
+                    }
+                    if (lastNs < 0L) lastEmitNs = now
+                    lastNs = now
+                }
+            }
+        }
+    }
+    return timeSec
+}
+
+private fun charmTapBounce(tapAtMs: Long): Float {
+    if (tapAtMs == 0L) return 1f
+    val elapsed = SystemClock.uptimeMillis() - tapAtMs
+    if (elapsed !in 0L..260L) return 1f
+    val p = elapsed / 260f
+    return 1f + 0.24f * sin(p * PI.toFloat())
+}
+
 /**
  * Rich behind-logo seasonal charm layer placed inside the Mochy logo Box before `ic_mochy_mark`.
  */
 @Composable
 fun BoxScope.HolidayLogoBackCharm() {
     val holiday by HolidayEngine.effectiveHoliday.collectAsState()
+    if (holiday == Holiday.NONE) return
+    val phase = rememberHolidayCharmPhase(holiday)
+    val tapAt by HolidayEngine.logoPulseAtMs.collectAsState()
+
     when (holiday) {
         Holiday.MID_AUTUMN -> Image(
             painter = painterResource(R.drawable.ic_charm_midautumn_moon),
@@ -1529,15 +1584,30 @@ fun BoxScope.HolidayLogoBackCharm() {
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .size(22.dp)
-                .offset(x = 9.dp, y = (-6).dp),
+                .offset(x = 9.dp, y = (-6).dp)
+                .graphicsLayer {
+                    val t = phase.value
+                    val pulse = 0.97f + 0.05f * sin(t * 1.9f)
+                    val s = pulse * charmTapBounce(tapAt)
+                    scaleX = s
+                    scaleY = s
+                    alpha = 0.84f + 0.16f * sin(t * 1.9f)
+                },
         )
         Holiday.VALENTINE -> Spacer(
             modifier = Modifier
                 .align(Alignment.Center)
-                .size(44.dp)
+                .size(46.dp)
+                .graphicsLayer {
+                    val t = phase.value
+                    val s = 0.92f + 0.14f * abs(sin(t * 2.6f))
+                    scaleX = s
+                    scaleY = s
+                    alpha = 0.58f + 0.42f * abs(sin(t * 2.6f))
+                }
                 .drawWithCache {
                     val glow = Brush.radialGradient(
-                        0.0f to Color(0x55F43F5E),
+                        0.0f to Color(0x66F43F5E),
                         1.0f to Color.Transparent,
                     )
                     onDrawBehind { drawCircle(brush = glow) }
@@ -1548,12 +1618,16 @@ fun BoxScope.HolidayLogoBackCharm() {
 }
 
 /**
- * Rich foreground charms attached cleanly around `ic_mochy_mark` (matching Santa hat + holly,
+ * Rich animated foreground charms attached cleanly around `ic_mochy_mark` (matching Santa hat + holly,
  * hoa mai + red lantern, New Year party hat, Valentine bow + heart, witch hat, or star lantern).
  */
 @Composable
 fun BoxScope.HolidayLogoFrontCharm() {
     val holiday by HolidayEngine.effectiveHoliday.collectAsState()
+    if (holiday == Holiday.NONE) return
+    val phase = rememberHolidayCharmPhase(holiday)
+    val tapAt by HolidayEngine.logoPulseAtMs.collectAsState()
+
     when (holiday) {
         Holiday.CHRISTMAS -> {
             Image(
@@ -1563,7 +1637,15 @@ fun BoxScope.HolidayLogoFrontCharm() {
                     .align(Alignment.TopEnd)
                     .size(30.dp, 24.dp)
                     .offset(x = 6.dp, y = (-11).dp)
-                    .graphicsLayer { rotationZ = 10f },
+                    .graphicsLayer {
+                        val t = phase.value
+                        val pop = charmTapBounce(tapAt)
+                        transformOrigin = TransformOrigin(0.30f, 0.85f)
+                        rotationZ = 10f + sin(t * 2.1f) * 3.5f
+                        translationY = -abs(sin(t * 2.1f)) * 1.4.dp.toPx()
+                        scaleX = pop
+                        scaleY = pop
+                    },
             )
             Image(
                 painter = painterResource(R.drawable.ic_charm_christmas_holly),
@@ -1571,7 +1653,11 @@ fun BoxScope.HolidayLogoFrontCharm() {
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .size(18.dp)
-                    .offset(x = (-7).dp, y = 4.dp),
+                    .offset(x = (-7).dp, y = 4.dp)
+                    .graphicsLayer {
+                        val t = phase.value
+                        rotationZ = cos(t * 1.8f) * 3.5f
+                    },
             )
         }
         Holiday.TET -> {
@@ -1581,7 +1667,15 @@ fun BoxScope.HolidayLogoFrontCharm() {
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .size(36.dp)
-                    .offset(x = (-7).dp, y = (-8).dp),
+                    .offset(x = (-7).dp, y = (-8).dp)
+                    .graphicsLayer {
+                        val t = phase.value
+                        val pop = charmTapBounce(tapAt)
+                        transformOrigin = TransformOrigin(0.15f, 0.35f)
+                        rotationZ = sin(t * 1.6f) * 2.8f
+                        scaleX = pop
+                        scaleY = pop
+                    },
             )
             Image(
                 painter = painterResource(R.drawable.ic_charm_tet_lantern),
@@ -1589,7 +1683,12 @@ fun BoxScope.HolidayLogoFrontCharm() {
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .size(17.dp, 22.dp)
-                    .offset(x = 7.dp, y = 8.dp),
+                    .offset(x = 7.dp, y = 8.dp)
+                    .graphicsLayer {
+                        val t = phase.value
+                        transformOrigin = TransformOrigin(0.5f, 0.05f)
+                        rotationZ = sin(t * 2.4f) * 7.5f
+                    },
             )
         }
         Holiday.NEW_YEAR -> {
@@ -1600,13 +1699,29 @@ fun BoxScope.HolidayLogoFrontCharm() {
                     .align(Alignment.TopEnd)
                     .size(25.dp, 27.dp)
                     .offset(x = 6.dp, y = (-14).dp)
-                    .graphicsLayer { rotationZ = 16f },
+                    .graphicsLayer {
+                        val t = phase.value
+                        val pop = charmTapBounce(tapAt)
+                        transformOrigin = TransformOrigin(0.45f, 0.88f)
+                        rotationZ = 16f + sin(t * 2.8f) * 4.2f
+                        translationY = -abs(sin(t * 2.8f)) * 1.5.dp.toPx()
+                        scaleX = pop
+                        scaleY = pop
+                    },
             )
             Canvas(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .size(12.dp)
-                    .offset(x = 6.dp, y = (-3).dp),
+                    .offset(x = 6.dp, y = (-3).dp)
+                    .graphicsLayer {
+                        val t = phase.value
+                        val tw = 0.72f + 0.38f * abs(sin(t * 3.4f))
+                        scaleX = tw
+                        scaleY = tw
+                        rotationZ = t * 42f
+                        alpha = 0.45f + 0.55f * abs(sin(t * 3.4f))
+                    },
             ) {
                 val r = size.minDimension * 0.45f
                 val cx = size.width * 0.5f
@@ -1623,7 +1738,14 @@ fun BoxScope.HolidayLogoFrontCharm() {
                     .align(Alignment.TopEnd)
                     .size(25.dp, 21.dp)
                     .offset(x = 7.dp, y = (-9).dp)
-                    .graphicsLayer { rotationZ = 16f },
+                    .graphicsLayer {
+                        val t = phase.value
+                        val pop = charmTapBounce(tapAt)
+                        transformOrigin = TransformOrigin(0.5f, 0.55f)
+                        rotationZ = 16f + sin(t * 2.2f) * 3.2f
+                        scaleX = pop
+                        scaleY = pop
+                    },
             )
             Image(
                 painter = painterResource(R.drawable.ic_charm_valentine_heart),
@@ -1631,7 +1753,14 @@ fun BoxScope.HolidayLogoFrontCharm() {
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .size(14.dp)
-                    .offset(x = 12.dp, y = 2.dp),
+                    .offset(x = 12.dp, y = 2.dp)
+                    .graphicsLayer {
+                        val t = phase.value
+                        val beat = (1.0f + 0.18f * abs(sin(t * 3.1f))) * charmTapBounce(tapAt)
+                        scaleX = beat
+                        scaleY = beat
+                        translationY = -sin(t * 3.1f) * 1.8.dp.toPx()
+                    },
             )
         }
         Holiday.HALLOWEEN -> {
@@ -1642,7 +1771,15 @@ fun BoxScope.HolidayLogoFrontCharm() {
                     .align(Alignment.TopEnd)
                     .size(32.dp, 24.dp)
                     .offset(x = 5.dp, y = (-12).dp)
-                    .graphicsLayer { rotationZ = 10f },
+                    .graphicsLayer {
+                        val t = phase.value
+                        val pop = charmTapBounce(tapAt)
+                        transformOrigin = TransformOrigin(0.45f, 0.85f)
+                        rotationZ = 10f + cos(t * 1.7f) * 3.8f
+                        translationY = sin(t * 2.0f) * 1.8.dp.toPx()
+                        scaleX = pop
+                        scaleY = pop
+                    },
             )
         }
         Holiday.MID_AUTUMN -> {
@@ -1652,7 +1789,15 @@ fun BoxScope.HolidayLogoFrontCharm() {
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .size(19.dp, 26.dp)
-                    .offset(x = (-10).dp, y = 16.dp),
+                    .offset(x = (-10).dp, y = 16.dp)
+                    .graphicsLayer {
+                        val t = phase.value
+                        val pop = charmTapBounce(tapAt)
+                        transformOrigin = TransformOrigin(0.5f, 0.05f)
+                        rotationZ = sin(t * 2.2f) * 6.5f
+                        scaleX = pop
+                        scaleY = pop
+                    },
             )
         }
         Holiday.NONE -> Unit
