@@ -1461,6 +1461,8 @@ class MainActivity : ComponentActivity() {
                                                 modifier = Modifier.fillMaxSize(),
                                             )
                                         }
+                                    } else {
+                                        com.mochyy.mochymusic.ui.holiday.HolidayBackgroundLayer(isDark = useDarkTheme)
                                     }
                                     Row(Modifier.fillMaxSize()) {
                                     if (isWideLayout() && rootMaxWidth >= 600.dp) {

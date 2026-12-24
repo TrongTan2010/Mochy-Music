@@ -2,6 +2,7 @@ package com.mochyy.mochymusic.ui.holiday
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
 
@@ -59,5 +60,17 @@ class HolidayResolverTest {
         // Should not false-trigger on substrings inside unrelated English words
         assertNull(HolidayResolver.matchSearchKeyword("better days"))
         assertNull(HolidayResolver.matchSearchKeyword("boogeyman"))
+    }
+
+    @Test fun `backdrop palettes stay non-glaring across dark and light modes`() {
+        for (holiday in Holiday.selectable) {
+            for (dark in listOf(true, false)) {
+                val p = holiday.backdropPalette(dark)
+                assertTrue("${holiday.name} dark=$dark primaryAlpha", p.primaryAlpha in 0.05f..0.24f)
+                assertTrue("${holiday.name} dark=$dark secondaryAlpha", p.secondaryAlpha in 0.04f..0.20f)
+                assertTrue("${holiday.name} dark=$dark accentAlpha", p.accentAlpha in 0.02f..0.16f)
+                assertTrue("${holiday.name} dark=$dark motifAlpha", p.motifAlpha in 0.04f..0.20f)
+            }
+        }
     }
 }

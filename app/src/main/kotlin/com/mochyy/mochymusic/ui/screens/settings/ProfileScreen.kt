@@ -487,11 +487,19 @@ fun ProfileScreen(navController: NavController) {
     val bottomBarInset = LocalPlayerAwareWindowInsets.current.asPaddingValues().calculateBottomPadding()
 
     // the Mochy page, and over it the profile page when the card has been tapped
+    val holidayNow by com.mochyy.mochymusic.ui.holiday.HolidayEngine.effectiveHoliday.collectAsState()
+    val holidayBackdropOn by com.mochyy.mochymusic.ui.holiday.HolidayEngine.backdropEnabled.collectAsState()
+    val showHolidayBackdrop = com.mochyy.mochymusic.modules.skin.ActiveSkin.appBackground == null &&
+        holidayNow != com.mochyy.mochymusic.ui.holiday.Holiday.NONE &&
+        holidayBackdropOn
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+        if (showHolidayBackdrop) {
+            com.mochyy.mochymusic.ui.holiday.HolidayBackgroundLayer()
+        }
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black)
+                .background(if (showHolidayBackdrop) Color.Transparent else Color.Black)
                 .onGloballyPositioned { coords ->
                     val p = coords.positionOnScreen()
                     if (kotlin.math.abs(p.x - rootOnScreen.x) > 0.5f || kotlin.math.abs(p.y - rootOnScreen.y) > 0.5f) {
@@ -858,15 +866,16 @@ fun ProfileScreen(navController: NavController) {
                     },
                     content = {
                     // ---- curved black sheet rising over the dot-grid header (or right pane in landscape) ----
+                    val sheetBg = if (showHolidayBackdrop) Color.Black.copy(alpha = 0.78f) else Color.Black
                     val sheetModifier = if (landscape) {
                         Modifier
                             .fillMaxWidth()
-                            .background(Color.Black)
+                            .background(sheetBg)
                     } else {
                         Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(topStart = SheetCornerDp, topEnd = SheetCornerDp))
-                            .background(Color.Black)
+                            .background(sheetBg)
                     }
                     Column(
                         modifier = sheetModifier

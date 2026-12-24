@@ -124,6 +124,9 @@ fun SearchScreen(
                 .fillMaxSize()
                 .background(SearchColors.page(pureBlack))
         ) {
+            if (com.mochyy.mochymusic.modules.skin.ActiveSkin.appBackground == null) {
+                com.mochyy.mochymusic.ui.holiday.HolidayBackgroundLayer()
+            }
             SearchBrowseContent(
                 listState = rememberLazyListState(),
                 navController = navController,
@@ -313,6 +316,9 @@ fun SearchScreen(
                 // recorded while scrolling too, so the bar's blur never drops out mid-scroll
                 .glassRoot(glassState, isActive = { progressProvider() > 0.01f })
         ) {
+            if (com.mochyy.mochymusic.modules.skin.ActiveSkin.appBackground == null) {
+                com.mochyy.mochymusic.ui.holiday.HolidayBackgroundLayer()
+            }
             if (showBrowse) {
                 Box(
                     modifier = Modifier

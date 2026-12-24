@@ -134,26 +134,18 @@ jobs:
           set -euo pipefail
           mkdir -p release-assets
           ARM64_APK=$(ls app/build/outputs/apk/arm64Foss/release/*.apk | head -n 1)
-          cp "$ARM64_APK" release-assets/MochyMusic-v1.7.3_arm64-v8a.apk
+          cp "$ARM64_APK" release-assets/MochyMusic-v1.7.4_arm64-v8a.apk
           cp apk-generated/packs/mochy-spotify.mochypck release-assets/mochy-spotify.mochypck
           cp apk-generated/packs/mochy-soundcloud.mochypck release-assets/mochy-soundcloud.mochypck
-          TAG="v1.7.3"
-          TITLE="Mochy Music v1.7.3 (Holiday Secrets)"
-          NOTES="Mochy Music v1.7.3 (${GITHUB_SHA::8}) — Ra mắt 6 Secret Ngày Lễ (Easter eggs) vẽ Canvas siêu nhẹ (60 FPS, zero-GC, tự dừng khi tắt chuyển động hoặc ẩn app):
+          TAG="v1.7.4"
+          TITLE="Mochy Music v1.7.4 (Seasonal Backdrop & Holiday Secrets)"
+          NOTES="Mochy Music v1.7.4 (${GITHUB_SHA::8}) — Bổ sung hiệu ứng nền mùa lễ (HolidayBackgroundLayer) đặt phía sau toàn bộ giao diện (Trang chủ, Tìm kiếm, Thư viện, Cá nhân & thanh điều hướng kính mờ):
 
-          • 6 dịp lễ tự kích hoạt theo lịch Dương & Âm lịch (2025–2035):
-            1. Giáng sinh (20/12 – 26/12): Tuyết rơi + mũ Noel nhỏ gắn góc logo Mochy & lời chúc ấm áp.
-            2. Năm mới (31/12 – 02/01): Pháo hoa nổ tia radial + confetti xoay rơi.
-            3. Tết Nguyên Đán (28 Tết – Mùng 5 Tết): Cánh hoa mai vàng & đào hồng bay theo gió + chấm đỏ lì xì.
-            4. Valentine (14/02): Trái tim bay nổi từ đáy + nhấp nhô theo nhịp.
-            5. Trung Thu (13/08 – 16/08 ÂL): Đèn lồng giấy phát sáng & sao bay lơ lửng + trăng lưỡi liềm.
-            6. Halloween (30/10 – 31/10): Dơi vỗ cánh zíc-zắc + đom đóm cam tím.
-          • Cách kích hoạt & thử nhanh bất kỳ lúc nào:
-            - Chạm logo Mochy ở Trang chủ 7 lần: bắn đợt hạt lớn + xoay vòng lễ ngẫu nhiên nếu là ngày thường.
-            - Giữ logo Mochy ở Trang chủ / giữ thẻ Phiên bản trong Cá nhân / hoặc gõ /holiday hay mochy://holiday vào Tìm kiếm: mở bảng Secret Ngày Lễ (Tự động / Tắt / Ép chạy 1 trong 6 lễ + nút Bắn Burst).
-            - Gõ từ khoá lễ (noel, giáng sinh, tết, lì xì, trung thu, valentine, halloween, pháo hoa, secret...): bắn hiệu ứng 5 giây không gián đoạn tìm nhạc.
-            - Chạm nhanh nút Tim ≥ 5 lần trong 2 giây trên trình phát: bắn chùm hạt từ đúng nút Tim.
-          • Ký bằng keystore cố định — cập nhật đè trực tiếp lên v1.3.2+."
+          • Hiệu ứng nền mùa lễ phía sau UI (0 FPS idle, shader + Path cache qua drawWithCache):
+            - Ánh sáng cực quang/hào quang 3 góc dịu mắt theo từng lễ hội (Noel xanh-băng, Năm mới vàng champagne-chàm, Tết đỏ son-vàng mai, Valentine hồng-mận, Trung Thu hổ phách-đêm, Halloween tím-cam) + đốm bokeh mờ ở mép ngoài (không che chữ/bìa nhạc) + nét họa tiết góc (chòm sao Noel, tia pháo hoa Năm mới, cành mai/đào Tết, trăng lưỡi liềm & mây Trung Thu, mạng nhện góc Halloween, tim nét mảnh Valentine).
+            - Tự ăn xuyên kính mờ của thanh điều hướng dưới và không làm tái ghi hình glassRoot.
+            - Công tắc bật/tắt riêng Nền mùa lễ ngay trong bảng Secret Ngày Lễ (giữ logo Mochy / giữ thẻ Phiên bản / tìm /holiday).
+          • Giữ nguyên toàn bộ 6 Secret Ngày Lễ, 4 cách kích hoạt ẩn & chữ ký keystore cố định (cài đè trực tiếp lên v1.3.2+)."
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \
             --title "$TITLE" \
             --notes "$NOTES"

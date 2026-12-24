@@ -71,6 +71,9 @@ fun LibraryScaffold(
                 .fillMaxSize()
                 .glassRoot(glassState, isActive = { collapseProvider() > 0.01f }),
         ) {
+            if (com.mochyy.mochymusic.modules.skin.ActiveSkin.appBackground == null) {
+                com.mochyy.mochymusic.ui.holiday.HolidayBackgroundLayer()
+            }
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
