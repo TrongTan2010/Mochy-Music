@@ -167,8 +167,9 @@ import com.mochyy.mochymusic.ui.component.HomeTopGlow
 import com.mochyy.mochymusic.ui.component.homeRowHeight
 import com.mochyy.mochymusic.ui.component.HomeSectionBones
 import com.mochyy.mochymusic.ui.component.HeroCarousel
+import com.mochyy.mochymusic.ui.component.HeroCarouselBones
 import com.mochyy.mochymusic.ui.holiday.HolidayLogoBackCharm
-import com.mochyy.mochymusic.ui.holiday.HolidayLogoFrontCharmBones
+import com.mochyy.mochymusic.ui.holiday.HolidayLogoFrontCharm
 import com.mochyy.mochymusic.ui.launch.launchMarkTarget
 import com.mochyy.mochymusic.ui.launch.launchRise
 import com.mochyy.mochymusic.ui.launch.rememberLaunchHold
