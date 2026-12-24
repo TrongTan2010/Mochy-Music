@@ -1,0 +1,38 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="34dp"
+    android:height="26dp"
+    android:viewportWidth="68"
+    android:viewportHeight="52">
+    <!-- Pointed bent crown -->
+    <path android:pathData="M18,37 L27,14 C29,9 36,6 45,10 C39,12 37,16 39,21 L49,38 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="22"
+                android:startY="10"
+                android:endX="48"
+                android:endY="38"
+                android:startColor="#FF7E22CE"
+                android:endColor="#FF2E1065" />
+        </aapt:attr>
+    </path>
+    <!-- Orange band -->
+    <path android:pathData="M20,32 L47,33 L49,38 L18,37 Z" android:fillColor="#FFF97316" />
+    <!-- Wide curved witch brim -->
+    <path android:pathData="M5,39 C20,34 48,35 63,41 C49,45 19,44 5,39 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="8"
+                android:startY="38"
+                android:endX="60"
+                android:endY="42"
+                android:startColor="#FF581C87"
+                android:centerColor="#FF3B0764"
+                android:endColor="#FF1E1B4B" />
+        </aapt:attr>
+    </path>
+    <!-- Gold buckle -->
+    <path android:pathData="M31,31 L39,31.4 L39,38 L31,37.6 Z" android:fillColor="#00000000" android:strokeColor="#FFFACC15" android:strokeWidth="2.4" />
+</vector>

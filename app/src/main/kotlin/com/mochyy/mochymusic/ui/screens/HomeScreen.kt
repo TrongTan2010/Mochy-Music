@@ -146,6 +146,8 @@ import com.mochyy.mochymusic.ui.component.ArtistListCard
 import com.mochyy.mochymusic.ui.component.BonesHost
 import com.mochyy.mochymusic.ui.component.coverTintBackground
 import com.mochyy.mochymusic.ui.component.HeroCarousel
+import com.mochyy.mochymusic.ui.holiday.HolidayLogoBackCharm
+import com.mochyy.mochymusic.ui.holiday.HolidayLogoFrontCharm
 import com.mochyy.mochymusic.ui.component.ListeningPickItem
 import com.mochyy.mochymusic.ui.component.RewrapPillBanner
 import com.mochyy.mochymusic.ui.component.rememberServiceRewrapHero
@@ -164,7 +166,9 @@ import com.mochyy.mochymusic.ui.component.HomeHopInCard
 import com.mochyy.mochymusic.ui.component.HomeTopGlow
 import com.mochyy.mochymusic.ui.component.homeRowHeight
 import com.mochyy.mochymusic.ui.component.HomeSectionBones
-import com.mochyy.mochymusic.ui.component.HeroCarouselBones
+import com.mochyy.mochymusic.ui.component.HeroCarousel
+import com.mochyy.mochymusic.ui.holiday.HolidayLogoBackCharm
+import com.mochyy.mochymusic.ui.holiday.HolidayLogoFrontCharmBones
 import com.mochyy.mochymusic.ui.launch.launchMarkTarget
 import com.mochyy.mochymusic.ui.launch.launchRise
 import com.mochyy.mochymusic.ui.launch.rememberLaunchHold
@@ -2555,6 +2559,7 @@ fun HomeScreen(
                                     },
                                 ),
                         ) {
+                            HolidayLogoBackCharm()
                             Icon(
                                 painter = painterResource(R.drawable.ic_mochy_mark),
                                 contentDescription = stringResource(R.string.app_name),
@@ -2563,11 +2568,7 @@ fun HomeScreen(
                                     .launchMarkTarget()
                                     .size(HomeMarkWidth, HomeMarkHeight),
                             )
-                            com.mochyy.mochymusic.ui.holiday.HolidayLogoCharm(
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .offset(x = 7.dp, y = (-5).dp),
-                            )
+                            HolidayLogoFrontCharm()
                         }
 
                         Text(

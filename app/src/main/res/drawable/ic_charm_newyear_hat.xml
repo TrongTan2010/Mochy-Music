@@ -1,0 +1,38 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="26dp"
+    android:height="28dp"
+    android:viewportWidth="52"
+    android:viewportHeight="56">
+    <!-- Party cone -->
+    <path android:pathData="M28,8 L11,42 L41,45 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="16"
+                android:startY="16"
+                android:endX="40"
+                android:endY="44"
+                android:startColor="#FF27272A"
+                android:endColor="#FF09090B" />
+        </aapt:attr>
+    </path>
+    <!-- Diagonal gold foil stripes -->
+    <path android:pathData="M23,18 L32,20 L33,24 L21,21 Z" android:fillColor="#FFFDE047" />
+    <path android:pathData="M18,28 L35,31 L36,35 L16,32 Z" android:fillColor="#FFFACC15" />
+    <!-- Gold scalloped brim -->
+    <path android:pathData="M9,41 C16,45 35,47 43,44 L41,47 C32,50 16,48 8,44 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="10"
+                android:startY="42"
+                android:endX="42"
+                android:endY="46"
+                android:startColor="#FFFEF08A"
+                android:endColor="#FFCA8A04" />
+        </aapt:attr>
+    </path>
+    <!-- Gold pom-pom tip -->
+    <path android:pathData="M28,8 m-5,0 a5,5 0 1,0 10,0 a5,5 0 1,0 -10,0" android:fillColor="#FFFDE047" />
+</vector>

@@ -134,18 +134,21 @@ jobs:
           set -euo pipefail
           mkdir -p release-assets
           ARM64_APK=$(ls app/build/outputs/apk/arm64Foss/release/*.apk | head -n 1)
-          cp "$ARM64_APK" release-assets/MochyMusic-v1.7.4_arm64-v8a.apk
+          cp "$ARM64_APK" release-assets/MochyMusic-v1.7.5_arm64-v8a.apk
           cp apk-generated/packs/mochy-spotify.mochypck release-assets/mochy-spotify.mochypck
           cp apk-generated/packs/mochy-soundcloud.mochypck release-assets/mochy-soundcloud.mochypck
-          TAG="v1.7.4"
-          TITLE="Mochy Music v1.7.4 (Seasonal Backdrop & Holiday Secrets)"
-          NOTES="Mochy Music v1.7.4 (${GITHUB_SHA::8}) — Bổ sung hiệu ứng nền mùa lễ (HolidayBackgroundLayer) đặt phía sau toàn bộ giao diện (Trang chủ, Tìm kiếm, Thư viện, Cá nhân & thanh điều hướng kính mờ):
+          TAG="v1.7.5"
+          TITLE="Mochy Music v1.7.5 (Visual Holiday Edition)"
+          NOTES="Mochy Music v1.7.5 (${GITHUB_SHA::8}) — Nâng cấp toàn diện giao diện 6 mùa lễ khớp mockup:
 
-          • Hiệu ứng nền mùa lễ phía sau UI (0 FPS idle, shader + Path cache qua drawWithCache):
-            - Ánh sáng cực quang/hào quang 3 góc dịu mắt theo từng lễ hội (Noel xanh-băng, Năm mới vàng champagne-chàm, Tết đỏ son-vàng mai, Valentine hồng-mận, Trung Thu hổ phách-đêm, Halloween tím-cam) + đốm bokeh mờ ở mép ngoài (không che chữ/bìa nhạc) + nét họa tiết góc (chòm sao Noel, tia pháo hoa Năm mới, cành mai/đào Tết, trăng lưỡi liềm & mây Trung Thu, mạng nhện góc Halloween, tim nét mảnh Valentine).
-            - Tự ăn xuyên kính mờ của thanh điều hướng dưới và không làm tái ghi hình glassRoot.
-            - Công tắc bật/tắt riêng Nền mùa lễ ngay trong bảng Secret Ngày Lễ (giữ logo Mochy / giữ thẻ Phiên bản / tìm /holiday).
-          • Giữ nguyên toàn bộ 6 Secret Ngày Lễ, 4 cách kích hoạt ẩn & chữ ký keystore cố định (cài đè trực tiếp lên v1.3.2+)."
+          • Nền cảnh mùa lễ cho Hero Banner & nền app (6 ảnh WebP siêu nhẹ ~105KB tổng, feather mượt hai đầu đen tuyền giữ nguyên ảnh bìa & chữ sắc nét):
+            - Giáng sinh: Cây thông ấm áp, lò sưởi & bokeh, bông tuyết 6 cánh chi tiết, mũ ông già Noel + lá nhựa ruồi trên logo Mochy.
+            - Tết Nguyên Đán: Cành mai vàng, mái ngói đèn lồng đỏ & cánh đào rơi, cụm hoa mai vàng + đèn lồng nhỏ treo ở logo Mochy.
+            - Năm mới: Pháo hoa vàng nở rộ trên nền đêm, kim tuyến lật 3D & sao 4 cánh lấp lánh, mũ tiệc sọc vàng đen trên logo.
+            - Valentine: Bầu trời hồng mận lãng mạn, trái tim phát sáng mềm trôi nổi, nơ lụa hồng + tim nhỏ trên logo.
+            - Halloween: Trăng tròn huyền bí, cây cổ thụ, bí ngô phát sáng ở hai góc, dơi vỗ cánh + đom đóm, mũ phù thủy trên logo.
+            - Trung Thu: Trăng rằm, mái chùa cổ, đèn trời trôi bồng bềnh & sao 4 cánh, trăng khuyết + đèn ông sao treo cạnh logo.
+          • Tối ưu pin (0 FPS nền tĩnh, tự dừng hạt rơi khi tắt animation hoặc ẩn app) & ký release keystore cố định (cài đè trực tiếp lên v1.3.2+)."
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \
             --title "$TITLE" \
             --notes "$NOTES"

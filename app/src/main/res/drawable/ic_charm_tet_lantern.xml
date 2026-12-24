@@ -1,0 +1,45 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="18dp"
+    android:height="24dp"
+    android:viewportWidth="36"
+    android:viewportHeight="48">
+    <!-- Thin hanging cord -->
+    <path
+        android:pathData="M18,0 L18,9"
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFACC15"
+        android:strokeWidth="1.6"
+        android:strokeLineCap="round" />
+    <!-- Top gold cap -->
+    <path android:pathData="M12,9 L24,9 L23,12 L13,12 Z" android:fillColor="#FFFACC15" />
+    <!-- Glowing red lantern body -->
+    <path
+        android:pathData="M13,12 C6,15 6,29 13,32 L23,32 C30,29 30,15 23,12 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="18"
+                android:startY="12"
+                android:endX="18"
+                android:endY="32"
+                android:startColor="#FFEF4444"
+                android:centerColor="#FFF97316"
+                android:endColor="#FFB91C1C" />
+        </aapt:attr>
+    </path>
+    <!-- Rib lines -->
+    <path
+        android:pathData="M18,12 L18,32 M14,12.5 C11,17 11,27 14,31.5 M22,12.5 C25,17 25,27 22,31.5"
+        android:fillColor="#00000000"
+        android:strokeColor="#667F1D1D"
+        android:strokeWidth="1.1" />
+    <!-- Bottom gold cap & tassel -->
+    <path android:pathData="M13,32 L23,32 L22,35 L14,35 Z" android:fillColor="#FFEAB308" />
+    <path
+        android:pathData="M18,35 L18,45 M15.5,35 L14.5,43 M20.5,35 L21.5,43"
+        android:fillColor="#00000000"
+        android:strokeColor="#FFDC2626"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round" />
+</vector>

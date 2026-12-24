@@ -1,0 +1,49 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="20dp"
+    android:height="28dp"
+    android:viewportWidth="40"
+    android:viewportHeight="56">
+    <!-- Hanging string -->
+    <path
+        android:pathData="M20,0 L20,12"
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFACC15"
+        android:strokeWidth="1.6"
+        android:strokeLineCap="round" />
+    <!-- Outer round bamboo frame -->
+    <path
+        android:pathData="M20,25 m-12,0 a12,12 0 1,0 24,0 a12,12 0 1,0 -24,0"
+        android:fillColor="#22F59E0B"
+        android:strokeColor="#FFFDE047"
+        android:strokeWidth="2.0" />
+    <!-- 5-point star lantern (Den Ong Sao) -->
+    <path android:pathData="M20,13 L22.9,21 L31.4,21.2 L24.6,26.3 L27,34.5 L20,29.6 L13,34.5 L15.4,26.3 L8.6,21.2 L17.1,21 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="20"
+                android:startY="13"
+                android:endX="20"
+                android:endY="35"
+                android:startColor="#FFEF4444"
+                android:centerColor="#FFDC2626"
+                android:endColor="#FF991B1B" />
+        </aapt:attr>
+    </path>
+    <!-- Gold outline + inner star warm flame -->
+    <path
+        android:pathData="M20,13 L22.9,21 L31.4,21.2 L24.6,26.3 L27,34.5 L20,29.6 L13,34.5 L15.4,26.3 L8.6,21.2 L17.1,21 Z"
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFDE047"
+        android:strokeWidth="1.2"
+        android:strokeLineJoin="round" />
+    <path android:pathData="M20,25 m-3.2,0 a3.2,3.2 0 1,0 6.4,0 a3.2,3.2 0 1,0 -6.4,0" android:fillColor="#FFFEF08A" />
+    <!-- Hanging tassel -->
+    <path
+        android:pathData="M20,37 L20,49 M18,38 L17,46 M22,38 L23,46"
+        android:fillColor="#00000000"
+        android:strokeColor="#FFEF4444"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round" />
+</vector>

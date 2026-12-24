@@ -1,0 +1,53 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="38dp"
+    android:height="38dp"
+    android:viewportWidth="76"
+    android:viewportHeight="76">
+    <!-- Curved dark apricot twig around top-left of logo -->
+    <path
+        android:pathData="M10,54 C7,38 14,20 34,12 C42,9 51,9 59,13"
+        android:fillColor="#00000000"
+        android:strokeColor="#FF5C3A21"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M19,26 C14,20 12,14 14,9"
+        android:fillColor="#00000000"
+        android:strokeColor="#FF6E472B"
+        android:strokeWidth="2.2"
+        android:strokeLineCap="round" />
+    <!-- Top center-left main hoa mai bloom -->
+    <path android:pathData="M34,15 C30,9 38,9 34,15 C40,11 42,19 34,15 C40,21 32,24 34,15 C28,23 25,16 34,15 C26,12 31,7 34,15 Z" android:fillColor="#FFFACC15" />
+    <path android:pathData="M34,15 m-6.5,0 a6.5,6.5 0 1,0 13,0 a6.5,6.5 0 1,0 -13,0" android:fillColor="#55FDE047" />
+    <!-- Individual 5 petals top-left big blossom (34,15) -->
+    <path android:pathData="M34,15 m-3.5,-6 a3.8,3.8 0 1,0 7,0 a3.8,3.8 0 1,0 -7,0" android:fillColor="#FFFDE047" />
+    <path android:pathData="M40,15 m-3.5,-1 a3.8,3.8 0 1,0 7,0 a3.8,3.8 0 1,0 -7,0" android:fillColor="#FFFACC15" />
+    <path android:pathData="M37,20 m-3.5,0 a3.8,3.8 0 1,0 7,0 a3.8,3.8 0 1,0 -7,0" android:fillColor="#FFEAB308" />
+    <path android:pathData="M31,20 m-3.5,0 a3.8,3.8 0 1,0 7,0 a3.8,3.8 0 1,0 -7,0" android:fillColor="#FFFACC15" />
+    <path android:pathData="M28,15 m-3.5,-1 a3.8,3.8 0 1,0 7,0 a3.8,3.8 0 1,0 -7,0" android:fillColor="#FFFDE047" />
+    <path android:pathData="M34,15.5 m-2.3,0 a2.3,2.3 0 1,0 4.6,0 a2.3,2.3 0 1,0 -4.6,0" android:fillColor="#FFEA580C" />
+    <!-- Side blossom (14,34) -->
+    <path android:pathData="M14,34 m-2.8,-4.5 a3,3 0 1,0 5.6,0 a3,3 0 1,0 -5.6,0" android:fillColor="#FFFDE047" />
+    <path android:pathData="M18.5,33 m-2.8,0 a3,3 0 1,0 5.6,0 a3,3 0 1,0 -5.6,0" android:fillColor="#FFFACC15" />
+    <path android:pathData="M16.5,38 m-2.8,0 a3,3 0 1,0 5.6,0 a3,3 0 1,0 -5.6,0" android:fillColor="#FFEAB308" />
+    <path android:pathData="M11.5,38 m-2.8,0 a3,3 0 1,0 5.6,0 a3,3 0 1,0 -5.6,0" android:fillColor="#FFFACC15" />
+    <path android:pathData="M9.5,33 m-2.8,0 a3,3 0 1,0 5.6,0 a3,3 0 1,0 -5.6,0" android:fillColor="#FFFDE047" />
+    <path android:pathData="M14,34.5 m-1.8,0 a1.8,1.8 0 1,0 3.6,0 a1.8,1.8 0 1,0 -3.6,0" android:fillColor="#FFDC2626" />
+    <!-- Small top-right blossom (52,13) + green buds -->
+    <path android:pathData="M52,13 m-4.5,0 a4.5,4.5 0 1,0 9,0 a4.5,4.5 0 1,0 -9,0">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="48"
+                android:startY="9"
+                android:endX="56"
+                android:endY="17"
+                android:startColor="#FFFEF08A"
+                android:endColor="#FFEAB308" />
+        </aapt:attr>
+    </path>
+    <path android:pathData="M52,13 m-1.6,0 a1.6,1.6 0 1,0 3.2,0 a1.6,1.6 0 1,0 -3.2,0" android:fillColor="#FFEA580C" />
+    <path android:pathData="M14,9 C16,7 19,8 18,11 C15,11 13,10 14,9 Z" android:fillColor="#FF84CC16" />
+    <path android:pathData="M21,54 C24,52 26,55 24,58 C21,58 20,56 21,54 Z" android:fillColor="#FF4ADE80" />
+</vector>

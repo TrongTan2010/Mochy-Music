@@ -1,0 +1,54 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="32dp"
+    android:height="26dp"
+    android:viewportWidth="64"
+    android:viewportHeight="52">
+    <!-- Hat body draping cleanly over right edge -->
+    <path
+        android:pathData="M11,34 C13,17 27,7 41,9 C49,10 53,16 55,24 C50,23 47,20 43,19 C39,24 44,29 45,35 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="16"
+                android:startY="10"
+                android:endX="48"
+                android:endY="36"
+                android:startColor="#FFEF4444"
+                android:centerColor="#FFDC2626"
+                android:endColor="#FF991B1B" />
+        </aapt:attr>
+    </path>
+    <!-- Soft highlight fold -->
+    <path
+        android:pathData="M18,28 C21,17 31,12 40,13 C33,16 25,21 22,29 Z"
+        android:fillColor="#44FFFFFF" />
+    <!-- Drooping white fur pom-pom -->
+    <path
+        android:pathData="M53.5,24 m-6.5,0 a6.5,6.5 0 1,0 13,0 a6.5,6.5 0 1,0 -13,0">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="49"
+                android:startY="18"
+                android:endX="58"
+                android:endY="30"
+                android:startColor="#FFFFFFFF"
+                android:endColor="#FFCBD5E1" />
+        </aapt:attr>
+    </path>
+    <!-- Fluffy scalloped white fur cuff -->
+    <path
+        android:pathData="M7,36 C5,33 8,29 13,30 C16,28 21,29 24,31 C28,28 34,29 37,31 C41,29 47,30 48,35 C49,39 45,42 40,41 C35,43 29,42 25,41 C20,43 13,42 10,40 C6,40 5,38 7,36 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="28"
+                android:startY="28"
+                android:endX="28"
+                android:endY="43"
+                android:startColor="#FFFFFFFF"
+                android:endColor="#FFD1D5DB" />
+        </aapt:attr>
+    </path>
+</vector>

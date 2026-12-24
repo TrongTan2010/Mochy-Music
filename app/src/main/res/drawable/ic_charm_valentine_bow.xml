@@ -1,0 +1,44 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="26dp"
+    android:height="22dp"
+    android:viewportWidth="52"
+    android:viewportHeight="44">
+    <!-- Left ribbon tail -->
+    <path android:pathData="M24,22 L15,39 L20,36 L24,39 L26,23 Z" android:fillColor="#FFE11D48" />
+    <!-- Right ribbon tail -->
+    <path android:pathData="M28,22 L38,38 L33,36 L30,40 L26,23 Z" android:fillColor="#FFBE123C" />
+    <!-- Left pleated satin loop -->
+    <path android:pathData="M25,19 C15,6 5,9 7,19 C9,27 18,27 25,21 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="8"
+                android:startY="10"
+                android:endX="24"
+                android:endY="24"
+                android:startColor="#FFFBCFE8"
+                android:centerColor="#FFF472B6"
+                android:endColor="#FFDB2777" />
+        </aapt:attr>
+    </path>
+    <!-- Right pleated satin loop -->
+    <path android:pathData="M27,19 C37,6 47,9 45,19 C43,27 34,27 27,21 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="44"
+                android:startY="10"
+                android:endX="28"
+                android:endY="24"
+                android:startColor="#FFFBCFE8"
+                android:centerColor="#FFF472B6"
+                android:endColor="#FFDB2777" />
+        </aapt:attr>
+    </path>
+    <!-- Inner loop creases -->
+    <path android:pathData="M11,17 C15,17 20,18 24,20" android:fillColor="#00000000" android:strokeColor="#66831843" android:strokeWidth="1.5" />
+    <path android:pathData="M41,17 C37,17 32,18 28,20" android:fillColor="#00000000" android:strokeColor="#66831843" android:strokeWidth="1.5" />
+    <!-- Center pinched knot -->
+    <path android:pathData="M22,16 C22,14 30,14 30,16 L30,22 C30,24 22,24 22,22 Z" android:fillColor="#FFF9A8D4" />
+</vector>
