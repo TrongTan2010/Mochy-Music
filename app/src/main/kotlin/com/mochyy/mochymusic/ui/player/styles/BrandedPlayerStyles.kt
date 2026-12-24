@@ -389,7 +389,10 @@ internal fun AppleMusicPlayerStyle(actions: StyleActions, modifier: Modifier, pr
                     size = 18.dp,
                     touchSize = 34.dp,
                     background = Color.White.copy(alpha = 0.16f),
-                    onClick = { connection?.toggleLike() },
+                    onClick = {
+                        com.mochyy.mochymusic.ui.holiday.HolidayEngine.onHeartTapped()
+                        connection?.toggleLike()
+                    },
                 )
                 Spacer(Modifier.width(10.dp))
                 BrandedIconButton(
@@ -736,7 +739,10 @@ internal fun SpotifyPlayerStyle(actions: StyleActions, modifier: Modifier, previ
                     tint = if (track.liked) spotifyGreen else Color.White.copy(alpha = 0.85f),
                     size = 24.dp,
                     touchSize = 42.dp,
-                    onClick = { connection?.toggleLike() },
+                    onClick = {
+                        com.mochyy.mochymusic.ui.holiday.HolidayEngine.onHeartTapped()
+                        connection?.toggleLike()
+                    },
                 )
             }
 
@@ -1025,7 +1031,10 @@ internal fun YouTubeMusicPlayerStyle(actions: StyleActions, modifier: Modifier, 
                     icon = if (track.liked) R.drawable.ic_untitled_heart else R.drawable.ic_untitled_heart_unfill,
                     label = if (track.liked) "Liked" else "Like",
                     tint = if (track.liked) Color(0xFFFF0033) else Color.White,
-                    onClick = { connection?.toggleLike() },
+                    onClick = {
+                        com.mochyy.mochymusic.ui.holiday.HolidayEngine.onHeartTapped()
+                        connection?.toggleLike()
+                    },
                     modifier = Modifier.weight(1f),
                 )
                 YtActionPill(
@@ -1391,7 +1400,10 @@ internal fun SoundCloudPlayerStyle(actions: StyleActions, modifier: Modifier, pr
                     tint = if (track.liked) scOrange else Color.White.copy(alpha = 0.86f),
                     size = 21.dp,
                     touchSize = 40.dp,
-                    onClick = { connection?.toggleLike() },
+                    onClick = {
+                        com.mochyy.mochymusic.ui.holiday.HolidayEngine.onHeartTapped()
+                        connection?.toggleLike()
+                    },
                 )
                 BrandedIconButton(
                     icon = R.drawable.shuffle,
@@ -1726,7 +1738,10 @@ internal fun TidalHiFiPlayerStyle(actions: StyleActions, modifier: Modifier, pre
                     tint = if (track.liked) tidalCyan else Color.White.copy(alpha = 0.82f),
                     size = 22.dp,
                     touchSize = 40.dp,
-                    onClick = { connection?.toggleLike() },
+                    onClick = {
+                        com.mochyy.mochymusic.ui.holiday.HolidayEngine.onHeartTapped()
+                        connection?.toggleLike()
+                    },
                 )
             }
 

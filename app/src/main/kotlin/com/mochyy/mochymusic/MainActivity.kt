@@ -506,6 +506,12 @@ class MainActivity : ComponentActivity() {
         }
         // kept in step with the icon in use, in case it was switched some way other than customisation
         com.mochyy.mochymusic.utils.AppIcons.syncSplash(this)
+        com.mochyy.mochymusic.ui.holiday.HolidayEngine.init(applicationContext)
+        lifecycleScope.launch {
+            LaunchGate.awaitIntro()
+            delay(450L)
+            com.mochyy.mochymusic.ui.holiday.HolidayEngine.greetIfHolidayOnce()
+        }
         // the first start after an import says so once the intro is out of the way
         com.mochyy.mochymusic.importer.transfer.TransferRestore.takeRestoredNote(this)?.let { note ->
             lifecycleScope.launch {
@@ -1595,6 +1601,8 @@ class MainActivity : ComponentActivity() {
 
                     // action feedback ("Added to Queue", "Undo"...) drops in over the sheets too
                     com.mochyy.mochymusic.ui.component.TopToastHost()
+
+                    com.mochyy.mochymusic.ui.holiday.HolidayOverlay()
 
                     com.mochyy.mochymusic.ui.player.info.CacheFloatieHost()
 

@@ -1,0 +1,63 @@
+package com.mochyy.mochymusic.ui.holiday
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+import java.time.LocalDate
+
+class HolidayResolverTest {
+
+    @Test fun `detects Christmas between Dec 20 and Dec 26`() {
+        assertEquals(Holiday.CHRISTMAS, HolidayResolver.detectByDate(LocalDate.of(2026, 12, 20)))
+        assertEquals(Holiday.CHRISTMAS, HolidayResolver.detectByDate(LocalDate.of(2026, 12, 24)))
+        assertEquals(Holiday.CHRISTMAS, HolidayResolver.detectByDate(LocalDate.of(2026, 12, 26)))
+        assertEquals(Holiday.NONE, HolidayResolver.detectByDate(LocalDate.of(2026, 12, 27)))
+    }
+
+    @Test fun `detects New Year between Dec 31 and Jan 2`() {
+        assertEquals(Holiday.NEW_YEAR, HolidayResolver.detectByDate(LocalDate.of(2026, 12, 31)))
+        assertEquals(Holiday.NEW_YEAR, HolidayResolver.detectByDate(LocalDate.of(2027, 1, 1)))
+        assertEquals(Holiday.NEW_YEAR, HolidayResolver.detectByDate(LocalDate.of(2027, 1, 2)))
+        assertEquals(Holiday.NONE, HolidayResolver.detectByDate(LocalDate.of(2027, 1, 3)))
+    }
+
+    @Test fun `detects Lunar New Year Tet 2026 to 2030`() {
+        // 2026 Tet: Feb 17 -> active Feb 15..Feb 21
+        assertEquals(Holiday.TET, HolidayResolver.detectByDate(LocalDate.of(2026, 2, 15)))
+        assertEquals(Holiday.TET, HolidayResolver.detectByDate(LocalDate.of(2026, 2, 17)))
+        assertEquals(Holiday.TET, HolidayResolver.detectByDate(LocalDate.of(2026, 2, 21)))
+        // 2027 Tet: Feb 6
+        assertEquals(Holiday.TET, HolidayResolver.detectByDate(LocalDate.of(2027, 2, 6)))
+        // 2030 Tet: Feb 3
+        assertEquals(Holiday.TET, HolidayResolver.detectByDate(LocalDate.of(2030, 2, 3)))
+    }
+
+    @Test fun `detects Valentine, Mid-Autumn, and Halloween`() {
+        assertEquals(Holiday.VALENTINE, HolidayResolver.detectByDate(LocalDate.of(2026, 2, 14)))
+        assertEquals(Holiday.MID_AUTUMN, HolidayResolver.detectByDate(LocalDate.of(2026, 9, 25)))
+        assertEquals(Holiday.MID_AUTUMN, HolidayResolver.detectByDate(LocalDate.of(2026, 9, 23)))
+        assertEquals(Holiday.HALLOWEEN, HolidayResolver.detectByDate(LocalDate.of(2026, 10, 30)))
+        assertEquals(Holiday.HALLOWEEN, HolidayResolver.detectByDate(LocalDate.of(2026, 10, 31)))
+    }
+
+    @Test fun `resolves Auto, Off, and Force modes`() {
+        val xmas = LocalDate.of(2026, 12, 24)
+        assertEquals(Holiday.CHRISTMAS, HolidayResolver.resolve(HolidayMode.Auto, xmas))
+        assertEquals(Holiday.NONE, HolidayResolver.resolve(HolidayMode.Off, xmas))
+        assertEquals(Holiday.TET, HolidayResolver.resolve(HolidayMode.Force(Holiday.TET), xmas))
+    }
+
+    @Test fun `matches secret search commands and normalized Vietnamese keywords`() {
+        assertEquals(SearchHolidayTrigger.OpenSheet, HolidayResolver.matchSearchKeyword("/holiday"))
+        assertEquals(SearchHolidayTrigger.OpenSheet, HolidayResolver.matchSearchKeyword("  mochy://holiday "))
+        assertEquals(SearchHolidayTrigger.Burst(Holiday.CHRISTMAS), HolidayResolver.matchSearchKeyword("Giáng Sinh an lành"))
+        assertEquals(SearchHolidayTrigger.Burst(Holiday.TET), HolidayResolver.matchSearchKeyword("Nhạc Tết lì xì"))
+        assertEquals(SearchHolidayTrigger.Burst(Holiday.MID_AUTUMN), HolidayResolver.matchSearchKeyword("Đèn lồng Trung Thu"))
+        assertEquals(SearchHolidayTrigger.Burst(Holiday.VALENTINE), HolidayResolver.matchSearchKeyword("Valentine 14/2"))
+        assertEquals(SearchHolidayTrigger.Burst(Holiday.HALLOWEEN), HolidayResolver.matchSearchKeyword("Halloween"))
+        assertEquals(SearchHolidayTrigger.BurstRandom, HolidayResolver.matchSearchKeyword("mochy magic"))
+        // Should not false-trigger on substrings inside unrelated English words
+        assertNull(HolidayResolver.matchSearchKeyword("better days"))
+        assertNull(HolidayResolver.matchSearchKeyword("boogeyman"))
+    }
+}

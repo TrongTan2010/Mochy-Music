@@ -86,6 +86,7 @@ jobs:
         run: |
           ./gradlew :app:testArm64FossDebugUnitTest \
             --tests "com.mochyy.mochymusic.ui.component.ColorOs17ChromePhysicsTest" \
+            --tests "com.mochyy.mochymusic.ui.holiday.HolidayResolverTest" \
             --tests "com.mochyy.mochymusic.backup.GoogleDriveOAuthTest" \
             --tests "com.mochyy.mochymusic.eq.StudioFxAudioProcessorTest" \
             --tests "com.mochyy.mochymusic.playback.BestPartDetectorTest" \
@@ -133,20 +134,25 @@ jobs:
           set -euo pipefail
           mkdir -p release-assets
           ARM64_APK=$(ls app/build/outputs/apk/arm64Foss/release/*.apk | head -n 1)
-          cp "$ARM64_APK" release-assets/MochyMusic-v1.7.2_arm64-v8a.apk
+          cp "$ARM64_APK" release-assets/MochyMusic-v1.7.3_arm64-v8a.apk
           cp apk-generated/packs/mochy-spotify.mochypck release-assets/mochy-spotify.mochypck
           cp apk-generated/packs/mochy-soundcloud.mochypck release-assets/mochy-soundcloud.mochypck
-          TAG="v1.7.2"
-          TITLE="Mochy Music v1.7.2 (Base Mochy 10.5.0)"
-          NOTES="Mochy Music v1.7.2 (${GITHUB_SHA::8}) — Thêm 5 kiểu giao diện Trình phát toàn màn hình chuẩn gốc ngay trong Player Studio (Kiểu giao diện): Apple Music, Spotify, YouTube Music, SoundCloud & TIDAL HiFi:
+          TAG="v1.7.3"
+          TITLE="Mochy Music v1.7.3 (Holiday Secrets)"
+          NOTES="Mochy Music v1.7.3 (${GITHUB_SHA::8}) — Ra mắt 6 Secret Ngày Lễ (Easter eggs) vẽ Canvas siêu nhẹ (60 FPS, zero-GC, tự dừng khi tắt chuyển động hoặc ẩn app):
 
-          • 5 kiểu trình phát toàn màn hình tương tác thật ngay trong mục Kiểu giao diện của trình phát (vuốt phải ngay sau Flagship):
-            1. Apple Music: nền kính mờ Ambient động, ảnh bìa bo 14dp tự thu phóng khi tạm dừng, thanh tua kính dày kèm nhãn Lossless/Codec giữa, thanh âm lượng trượt ngang thật, bộ 3 nút Lời bài hát · Thiết bị phát · Hàng đợi.
-            2. Spotify: nền chuyển sắc theo ảnh bìa về #121212, thanh trên PLAYING FROM, nút Tim xanh #1DB954, nút Phát tròn trắng 64dp, thẻ xem nhanh Lời bài hát pha màu ảnh bìa ở đáy.
-            3. YouTube Music: nút chuyển Song / Video trên đầu (chạm Video mở chế độ Video), dải nút viên thuốc Like · Save · Share, thanh tab đáy UP NEXT · LYRICS · MORE.
-            4. SoundCloud: ảnh bìa tràn toàn màn hình, nhãn tên nghệ sĩ cam #FF5500 & tên bài nền đen góc trên, thanh sóng âm 44 cột tương tác tua trực tiếp màu cam đặc trưng.
-            5. TIDAL HiFi: nền đen OLED tinh gọn với quầng sáng cyan, nhãn chất lượng MAX / HIGH viền vàng/cyan theo luồng phát thực tế, nút mở nhanh Equalizer / Lời / Thiết bị / Hàng đợi.
-          • Tự đồng bộ cả Kiểu trình phát khi chọn giao diện trong Kiểu trang chủ (nếu bật công tắc tự đồng bộ).
+          • 6 dịp lễ tự kích hoạt theo lịch Dương & Âm lịch (2025–2035):
+            1. Giáng sinh (20/12 – 26/12): Tuyết rơi + mũ Noel nhỏ gắn góc logo Mochy & lời chúc ấm áp.
+            2. Năm mới (31/12 – 02/01): Pháo hoa nổ tia radial + confetti xoay rơi.
+            3. Tết Nguyên Đán (28 Tết – Mùng 5 Tết): Cánh hoa mai vàng & đào hồng bay theo gió + chấm đỏ lì xì.
+            4. Valentine (14/02): Trái tim bay nổi từ đáy + nhấp nhô theo nhịp.
+            5. Trung Thu (13/08 – 16/08 ÂL): Đèn lồng giấy phát sáng & sao bay lơ lửng + trăng lưỡi liềm.
+            6. Halloween (30/10 – 31/10): Dơi vỗ cánh zíc-zắc + đom đóm cam tím.
+          • Cách kích hoạt & thử nhanh bất kỳ lúc nào:
+            - Chạm logo Mochy ở Trang chủ 7 lần: bắn đợt hạt lớn + xoay vòng lễ ngẫu nhiên nếu là ngày thường.
+            - Giữ logo Mochy ở Trang chủ / giữ thẻ Phiên bản trong Cá nhân / hoặc gõ /holiday hay mochy://holiday vào Tìm kiếm: mở bảng Secret Ngày Lễ (Tự động / Tắt / Ép chạy 1 trong 6 lễ + nút Bắn Burst).
+            - Gõ từ khoá lễ (noel, giáng sinh, tết, lì xì, trung thu, valentine, halloween, pháo hoa, secret...): bắn hiệu ứng 5 giây không gián đoạn tìm nhạc.
+            - Chạm nhanh nút Tim ≥ 5 lần trong 2 giây trên trình phát: bắn chùm hạt từ đúng nút Tim.
           • Ký bằng keystore cố định — cập nhật đè trực tiếp lên v1.3.2+."
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \
             --title "$TITLE" \

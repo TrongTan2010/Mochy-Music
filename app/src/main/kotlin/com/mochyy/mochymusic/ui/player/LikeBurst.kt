@@ -118,10 +118,12 @@ class LikeBurstState {
 
     /** A like button tapped. Liking sends a heart up out of the button; unliking is quiet. */
     fun likeFromButton(slot: LikeSlot, liked: Boolean, toggleLike: () -> Unit) {
+        val origin = buttonBounds[slot]?.center
         if (!liked) {
-            buttonBounds[slot]?.let { launch(it.center, fromButton = true) }
+            origin?.let { launch(it, fromButton = true) }
             likeCount++
         }
+        com.mochyy.mochymusic.ui.holiday.HolidayEngine.onHeartTapped(origin)
         toggleLike()
     }
 

@@ -942,6 +942,7 @@ fun ProfileScreen(navController: NavController) {
                         VersionCard(
                             hasUpdate = hasUpdate,
                             onCardClick = { zoomOutState.showUpdateSheet(updateState, onOpenDevSpace = openDevSpace) },
+                            onCardLongClick = { com.mochyy.mochymusic.ui.holiday.showHolidaySecretSheet(zoomOutState) },
                         )
                         Spacer(Modifier.height(12.dp))
                         DeveloperCard(onClick = { zoomOutState.showAboutSheet(onOpenDevSpace = openDevSpace) })
@@ -1354,17 +1355,29 @@ private fun parseVersionDisplay(raw: String): VersionDisplay {
 private fun VersionCard(
     hasUpdate: Boolean,
     onCardClick: () -> Unit,
+    onCardLongClick: (() -> Unit)? = null,
 ) {
     val version = remember { parseVersionDisplay(BuildConfig.VERSION_NAME) }
     val interaction = remember { MutableInteractionSource() }
     val watermarkMeasurer = rememberTextMeasurer()
+    val haptics = com.mochyy.mochymusic.ui.component.LocalMochyHaptics.current
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
             .tactilePressScale(interaction)
             .clip(ProfileCardShape)
             .background(PageCard)
-            .clickable(interactionSource = interaction, indication = RemoteFocus, onClick = onCardClick)
+            .combinedClickable(
+                interactionSource = interaction,
+                indication = RemoteFocus,
+                onClick = onCardClick,
+                onLongClick = onCardLongClick?.let { trigger ->
+                    {
+                        haptics?.play(com.mochyy.mochymusic.ui.component.HapticCue.LONG_PRESS)
+                        trigger()
+                    }
+                },
+            )
             .clipToBounds(),
     ) {
         val k = widthScale(maxWidth.value)

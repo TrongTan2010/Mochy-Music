@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -2526,14 +2527,10 @@ fun HomeScreen(
                     )
 
                     // the brand mark over the hero, swapped for a bold home once the hero scrolls away, and it's where the launch intro lands the splash mark
+                    val homeHaptics = com.mochyy.mochymusic.ui.component.LocalMochyHaptics.current
                     Box(contentAlignment = Alignment.CenterStart) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_mochy_mark),
-                            contentDescription = stringResource(R.string.app_name),
-                            tint = com.mochyy.mochymusic.ui.theme.LookTheme.ink ?: Color.White,
+                        Box(
                             modifier = Modifier
-                                .launchMarkTarget()
-                                .size(HomeMarkWidth, HomeMarkHeight)
                                 .graphicsLayer {
                                     val p = topBarProgressState.value
                                     val a = 1f - p
@@ -2546,7 +2543,32 @@ fun HomeScreen(
                                     val blurPx = ((p * 15f) / 3f).toInt() * 3f
                                     renderEffect = if (a > 0.001f && blurPx > 0.5f) BlurEffectCache.element(blurPx) else null
                                 }
-                        )
+                                .combinedClickable(
+                                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = { com.mochyy.mochymusic.ui.holiday.HolidayEngine.onLogoTapped(homeHaptics) },
+                                    onLongClick = {
+                                        homeHaptics?.play(com.mochyy.mochymusic.ui.component.HapticCue.LONG_PRESS)
+                                        menuState.let {
+                                            com.mochyy.mochymusic.ui.holiday.showHolidaySecretSheet(it)
+                                        }
+                                    },
+                                ),
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_mochy_mark),
+                                contentDescription = stringResource(R.string.app_name),
+                                tint = com.mochyy.mochymusic.ui.theme.LookTheme.ink ?: Color.White,
+                                modifier = Modifier
+                                    .launchMarkTarget()
+                                    .size(HomeMarkWidth, HomeMarkHeight),
+                            )
+                            com.mochyy.mochymusic.ui.holiday.HolidayLogoCharm(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .offset(x = 7.dp, y = (-5).dp),
+                            )
+                        }
 
                         Text(
                             text = stringResource(R.string.home),

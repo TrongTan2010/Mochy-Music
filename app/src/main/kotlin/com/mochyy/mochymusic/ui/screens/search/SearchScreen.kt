@@ -200,47 +200,59 @@ fun SearchScreen(
         { maxOf(collapse.value, activeProgress.value) }
     }
 
-    val commit: (String) -> Unit = remember(navController, pauseSearchHistory, localOnlySearch, selectedSourceId, allSources) {
+    val menuState = LocalMenuState.current
+    val commit: (String) -> Unit = remember(navController, pauseSearchHistory, localOnlySearch, selectedSourceId, allSources, menuState) {
         { raw ->
             val text = raw.trim()
-            if (localOnlySearch && allSources.isEmpty() && text.isNotEmpty()) {
-                // local-only mode: library matches stay on screen with zero online queries
+            val holidayTrigger = com.mochyy.mochymusic.ui.holiday.HolidayResolver.matchSearchKeyword(text)
+            if (holidayTrigger is com.mochyy.mochymusic.ui.holiday.SearchHolidayTrigger.OpenSheet) {
+                active = false
                 focusManager.clearFocus()
-            } else if (selectedSourceId != null && allSources.size > 1 && text.isNotEmpty()) {
-                focusManager.clearFocus()
-                navController.navigate(searchRoute(text, selectedSourceId))
-                if (!pauseSearchHistory) coroutineScope.launch(Dispatchers.IO) {
-                    database.query { insert(SearchHistory(query = text)) }
+                query = TextFieldValue()
+                com.mochyy.mochymusic.ui.holiday.showHolidaySecretSheet(menuState)
+            } else {
+                if (holidayTrigger != null) {
+                    com.mochyy.mochymusic.ui.holiday.HolidayEngine.triggerSearchSecret(holidayTrigger)
                 }
-            } else if (text.isNotEmpty()) {
-                focusManager.clearFocus()
-                when (val parsed = MediaUrlParser.parse(text)) {
-                    is MediaUrlParser.ParsedUrl.Track -> {
-                        active = false
-                        playerConnection?.playQueue(YouTubeQueue.radio(parsed.id))
-                    }
-
-                    is MediaUrlParser.ParsedUrl.Artist -> {
-                        active = false
-                        navController.navigate("artist/${parsed.id}")
-                    }
-
-                    is MediaUrlParser.ParsedUrl.Album -> {
-                        active = false
-                        navController.navigate("album/${parsed.id}")
-                    }
-
-                    is MediaUrlParser.ParsedUrl.Playlist -> {
-                        active = false
-                        navController.navigate("online_playlist/${parsed.id}")
-                    }
-
-                    null ->
-                        navController.navigate(searchRoute(text, selectedSourceId))
-                }
-                if (!pauseSearchHistory) {
-                    coroutineScope.launch(Dispatchers.IO) {
+                if (localOnlySearch && allSources.isEmpty() && text.isNotEmpty()) {
+                    // local-only mode: library matches stay on screen with zero online queries
+                    focusManager.clearFocus()
+                } else if (selectedSourceId != null && allSources.size > 1 && text.isNotEmpty()) {
+                    focusManager.clearFocus()
+                    navController.navigate(searchRoute(text, selectedSourceId))
+                    if (!pauseSearchHistory) coroutineScope.launch(Dispatchers.IO) {
                         database.query { insert(SearchHistory(query = text)) }
+                    }
+                } else if (text.isNotEmpty()) {
+                    focusManager.clearFocus()
+                    when (val parsed = MediaUrlParser.parse(text)) {
+                        is MediaUrlParser.ParsedUrl.Track -> {
+                            active = false
+                            playerConnection?.playQueue(YouTubeQueue.radio(parsed.id))
+                        }
+
+                        is MediaUrlParser.ParsedUrl.Artist -> {
+                            active = false
+                            navController.navigate("artist/${parsed.id}")
+                        }
+
+                        is MediaUrlParser.ParsedUrl.Album -> {
+                            active = false
+                            navController.navigate("album/${parsed.id}")
+                        }
+
+                        is MediaUrlParser.ParsedUrl.Playlist -> {
+                            active = false
+                            navController.navigate("online_playlist/${parsed.id}")
+                        }
+
+                        null ->
+                            navController.navigate(searchRoute(text, selectedSourceId))
+                    }
+                    if (!pauseSearchHistory) {
+                        coroutineScope.launch(Dispatchers.IO) {
+                            database.query { insert(SearchHistory(query = text)) }
+                        }
                     }
                 }
             }
