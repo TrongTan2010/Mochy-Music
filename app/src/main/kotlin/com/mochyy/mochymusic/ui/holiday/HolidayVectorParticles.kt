@@ -168,7 +168,11 @@ internal fun rememberHolidayVectorAtlas(holiday: Holiday): HolidayVectorSpriteAt
                 Holiday.CHRISTMAS, Holiday.TET -> 128
                 else -> 112
             }
-            val bitmaps = ids.mapNotNull { id -> rasterizeVectorMask(context, id, rasterSize) }
+            val bitmaps = buildList(ids.size) {
+                for (id in ids) {
+                    rasterizeVectorMask(context, id, rasterSize)?.let(::add)
+                }
+            }
             if (bitmaps.isEmpty()) null else HolidayVectorSpriteAtlas(bitmaps, bakeSoftWhiteGlow(64))
         }
     }
