@@ -1421,6 +1421,11 @@ private fun ColorOs17GlassOrb(
                         shape = orbShape,
                     ),
             )
+            com.mochyy.mochymusic.ui.holiday.HolidayPillSnowCap(
+                compact = true,
+                seed = 7,
+                modifier = Modifier.fillMaxSize().clip(orbShape),
+            )
         }
         Icon(
             painter = iconPainter,

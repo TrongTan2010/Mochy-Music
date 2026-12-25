@@ -203,31 +203,24 @@ fun SearchScreen(
         { maxOf(collapse.value, activeProgress.value) }
     }
 
-    val menuState = LocalMenuState.current
-    val commit: (String) -> Unit = remember(navController, pauseSearchHistory, localOnlySearch, selectedSourceId, allSources, menuState) {
+    val commit: (String) -> Unit = remember(navController, pauseSearchHistory, localOnlySearch, selectedSourceId, allSources) {
         { raw ->
             val text = raw.trim()
             val holidayTrigger = com.mochyy.mochymusic.ui.holiday.HolidayResolver.matchSearchKeyword(text)
-            if (holidayTrigger is com.mochyy.mochymusic.ui.holiday.SearchHolidayTrigger.OpenSheet) {
-                active = false
+            if (holidayTrigger != null) {
+                com.mochyy.mochymusic.ui.holiday.HolidayEngine.triggerSearchSecret(holidayTrigger)
+            }
+            if (localOnlySearch && allSources.isEmpty() && text.isNotEmpty()) {
+                // local-only mode: library matches stay on screen with zero online queries
                 focusManager.clearFocus()
-                query = TextFieldValue()
-                com.mochyy.mochymusic.ui.holiday.showHolidaySecretSheet(menuState)
-            } else {
-                if (holidayTrigger != null) {
-                    com.mochyy.mochymusic.ui.holiday.HolidayEngine.triggerSearchSecret(holidayTrigger)
+            } else if (selectedSourceId != null && allSources.size > 1 && text.isNotEmpty()) {
+                focusManager.clearFocus()
+                navController.navigate(searchRoute(text, selectedSourceId))
+                if (!pauseSearchHistory) coroutineScope.launch(Dispatchers.IO) {
+                    database.query { insert(SearchHistory(query = text)) }
                 }
-                if (localOnlySearch && allSources.isEmpty() && text.isNotEmpty()) {
-                    // local-only mode: library matches stay on screen with zero online queries
-                    focusManager.clearFocus()
-                } else if (selectedSourceId != null && allSources.size > 1 && text.isNotEmpty()) {
-                    focusManager.clearFocus()
-                    navController.navigate(searchRoute(text, selectedSourceId))
-                    if (!pauseSearchHistory) coroutineScope.launch(Dispatchers.IO) {
-                        database.query { insert(SearchHistory(query = text)) }
-                    }
-                } else if (text.isNotEmpty()) {
-                    focusManager.clearFocus()
+            } else if (text.isNotEmpty()) {
+                focusManager.clearFocus()
                     when (val parsed = MediaUrlParser.parse(text)) {
                         is MediaUrlParser.ParsedUrl.Track -> {
                             active = false
@@ -257,7 +250,6 @@ fun SearchScreen(
                             database.query { insert(SearchHistory(query = text)) }
                         }
                     }
-                }
             }
         }
     }

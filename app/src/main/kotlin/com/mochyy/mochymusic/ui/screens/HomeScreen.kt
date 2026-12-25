@@ -2545,16 +2545,10 @@ fun HomeScreen(
                                     val blurPx = ((p * 15f) / 3f).toInt() * 3f
                                     renderEffect = if (a > 0.001f && blurPx > 0.5f) BlurEffectCache.element(blurPx) else null
                                 }
-                                .combinedClickable(
+                                .clickable(
                                     interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                                     indication = null,
                                     onClick = { com.mochyy.mochymusic.ui.holiday.HolidayEngine.onLogoTapped(homeHaptics) },
-                                    onLongClick = {
-                                        homeHaptics?.play(com.mochyy.mochymusic.ui.component.HapticCue.LONG_PRESS)
-                                        menuState.let {
-                                            com.mochyy.mochymusic.ui.holiday.showHolidaySecretSheet(it)
-                                        }
-                                    },
                                 ),
                         ) {
                             HolidayLogoBackCharm()
@@ -2615,16 +2609,24 @@ fun HomeScreen(
                         ) {
                             val avatarBoundsModifier = profileAnchorMod
                             if (profileImageUrl != null) {
-                                AsyncImage(
-                                    model = profileImageRequest,
-                                    placeholder = painterResource(R.drawable.person),
-                                    error = painterResource(R.drawable.person),
-                                    contentDescription = stringResource(R.string.profile_label),
+                                Box(
                                     modifier = avatarBoundsModifier
                                         .size(36.dp)
                                         .clip(CircleShape),
-                                    contentScale = ContentScale.Crop
-                                )
+                                ) {
+                                    AsyncImage(
+                                        model = profileImageRequest,
+                                        placeholder = painterResource(R.drawable.person),
+                                        error = painterResource(R.drawable.person),
+                                        contentDescription = stringResource(R.string.profile_label),
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentScale = ContentScale.Crop
+                                    )
+                                    com.mochyy.mochymusic.ui.holiday.HolidayPillSnowCap(
+                                        compact = true,
+                                        seed = 9,
+                                    )
+                                }
                             } else {
                                 Box(
                                     modifier = avatarBoundsModifier
@@ -2638,6 +2640,10 @@ fun HomeScreen(
                                         contentDescription = stringResource(R.string.profile_label),
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(20.dp)
+                                    )
+                                    com.mochyy.mochymusic.ui.holiday.HolidayPillSnowCap(
+                                        compact = true,
+                                        seed = 9,
                                     )
                                 }
                             }
@@ -2691,8 +2697,7 @@ private fun QuickSourceSwitcherRow(
                         color = accentBorder,
                         shape = RoundedCornerShape(50),
                     )
-                    .clickable { onSelect(source) }
-                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                    .clickable { onSelect(source) },
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -2702,6 +2707,12 @@ private fun QuickSourceSwitcherRow(
                     fontSize = 12.sp,
                     fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                     maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                )
+                com.mochyy.mochymusic.ui.holiday.HolidayPillSnowCap(
+                    compact = true,
+                    seed = source.ordinal + 1,
+                    modifier = Modifier.matchParentSize(),
                 )
             }
         }

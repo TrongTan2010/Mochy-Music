@@ -2335,6 +2335,12 @@ private fun SheetPillGlass(
                     surface = com.mochyy.mochymusic.ui.component.ChromeSurface.MiniPlayer,
                     obscured = if (fixedFrost) remember(covered) { { covered.value } } else null,
                 )
+                com.mochyy.mochymusic.ui.holiday.HolidayPillSnowCap(
+                    compact = false,
+                    seed = 5,
+                    alphaProvider = { (1f - progressProvider().coerceIn(0f, 1f) / 0.10f).coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxSize(),
+                )
                 Spacer(
                     modifier = Modifier
                         .fillMaxSize()

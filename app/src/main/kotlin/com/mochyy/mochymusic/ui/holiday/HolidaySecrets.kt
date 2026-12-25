@@ -249,7 +249,6 @@ sealed interface HolidayMode {
 }
 
 sealed interface SearchHolidayTrigger {
-    data object OpenSheet : SearchHolidayTrigger
     data class Burst(val holiday: Holiday) : SearchHolidayTrigger
     data object BurstRandom : SearchHolidayTrigger
 }
@@ -358,10 +357,6 @@ object HolidayResolver {
     }
 
     fun matchSearchKeyword(rawQuery: String): SearchHolidayTrigger? {
-        val raw = rawQuery.trim().lowercase(Locale.ROOT)
-        if (raw == "/holiday" || raw == "mochy://holiday" || raw == "/le" || raw == "/secrets") {
-            return SearchHolidayTrigger.OpenSheet
-        }
         val norm = normalizeKeyword(rawQuery)
         if (norm.isBlank()) return null
 
@@ -561,7 +556,6 @@ object HolidayEngine {
 
     fun triggerSearchSecret(trigger: SearchHolidayTrigger) {
         when (trigger) {
-            SearchHolidayTrigger.OpenSheet -> Unit
             SearchHolidayTrigger.BurstRandom -> {
                 val chosen = Holiday.selectable.random()
                 fireBurst(chosen, count = 36, origin = null, temporarySec = 5L, showToast = true)
@@ -1835,8 +1829,207 @@ fun HeroHolidayAtmosphere(modifier: Modifier = Modifier) {
 }
 
 /**
- * Delicate falling snow / seasonal particles + subtle frosted top-rim trim living directly inside
- * the floating glass bottom dock and collapsed capsule (Mochy OLED glass style, zero touch impact).
+ * Sculpted 3D snow-cap / seasonal frost clinging cleanly along the top edge of a glass pill,
+ * chip, avatar, mini-player, or dock (matching crisp pure-white puffy snow mounds on OLED glass).
+ */
+internal fun DrawScope.drawHolidaySnowCap(
+    holiday: Holiday,
+    compact: Boolean,
+    alphaMul: Float,
+    path: Path,
+    seed: Int = 0,
+) {
+    val w = size.width
+    val h = size.height
+    if (w <= 2f || h <= 2f || alphaMul <= 0.01f) return
+    val dpPx = density
+    val a = alphaMul.coerceIn(0f, 1f)
+
+    when (holiday) {
+        Holiday.CHRISTMAS -> {
+            val baseDepth = (if (compact) 4.4f else 7.4f) * dpPx
+            val maxDepth = baseDepth.coerceAtMost(h * (if (compact) 0.34f else 0.24f))
+            val startX = w * (if (compact) 0.04f else 0.015f)
+            val endX = w * (if (compact) 0.96f else 0.985f)
+            val span = (endX - startX).coerceAtLeast(1f)
+            val lobes = if (compact) 4 else 8
+            val lobeW = span / lobes
+
+            fun buildDriftPath(yOffset: Float, depthScale: Float) {
+                path.reset()
+                path.moveTo(startX, yOffset)
+                path.lineTo(endX, yOffset)
+                // Taper softly down right shoulder
+                path.quadraticTo(
+                    endX - lobeW * 0.15f,
+                    yOffset + maxDepth * 0.48f * depthScale,
+                    endX - lobeW * 0.38f,
+                    yOffset + maxDepth * 0.42f * depthScale,
+                )
+                // Sculpted puffy undulating snowdrift lobes from right to left
+                for (i in lobes - 1 downTo 0) {
+                    val xRight = startX + (i + 1) * lobeW
+                    val xLeft = startX + i * lobeW
+                    val xMid = (xLeft + xRight) * 0.5f
+                    val hSeed = ((i * 29 + seed * 17 + 7) % 7) / 6f
+                    val dip = maxDepth * (0.58f + 0.52f * hSeed) * depthScale
+                    val valley = maxDepth * (0.34f + 0.22f * (((i + seed) * 13) % 4) / 3f) * depthScale
+                    if (i == 0) {
+                        path.quadraticTo(xMid, yOffset + dip, startX, yOffset + maxDepth * 0.30f * depthScale)
+                    } else {
+                        path.quadraticTo(xMid, yOffset + dip, xLeft, yOffset + valley)
+                    }
+                }
+                path.close()
+            }
+
+            // 1. Soft drop shadow right beneath the snow cap so it reads 3D on frosted glass
+            buildDriftPath(yOffset = 1.6f * dpPx, depthScale = 1.06f)
+            drawPath(path = path, color = Color.Black.copy(alpha = 0.44f * a))
+
+            // 2. Crisp solid bright-white puffy snow cap with subtle icy-blue underside shading
+            buildDriftPath(yOffset = 0f, depthScale = 1.0f)
+            drawPath(
+                path = path,
+                brush = Brush.verticalGradient(
+                    0.0f to Color.White.copy(alpha = 0.98f * a),
+                    0.58f to Color(0xFFF2F8FF).copy(alpha = 0.96f * a),
+                    1.0f to Color(0xFFCDE4FA).copy(alpha = 0.92f * a),
+                    startY = 0f,
+                    endY = maxDepth * 1.15f,
+                ),
+            )
+
+            // 3. Crisp top highlight crest + tiny frost sparkle dots perched on snow
+            drawLine(
+                color = Color.White.copy(alpha = 0.95f * a),
+                start = Offset(startX + span * 0.08f, 0.9f * dpPx),
+                end = Offset(endX - span * 0.08f, 0.9f * dpPx),
+                strokeWidth = 1.1f * dpPx,
+                cap = StrokeCap.Round,
+            )
+            if (!compact) {
+                val sparkCount = 4
+                for (s in 0 until sparkCount) {
+                    val sx = startX + span * (0.14f + s * 0.24f)
+                    val sy = maxDepth * (0.28f + (s % 2) * 0.16f)
+                    drawCircle(color = Color.White.copy(alpha = 0.95f * a), radius = 1.15f * dpPx, center = Offset(sx, sy))
+                }
+            }
+        }
+        Holiday.TET -> {
+            val depth = (if (compact) 3.4f else 5.2f) * dpPx
+            drawRect(
+                brush = Brush.verticalGradient(
+                    0.0f to Color(0xFFFFD54F).copy(alpha = 0.45f * a),
+                    0.55f to Color(0xFFFF80AB).copy(alpha = 0.18f * a),
+                    1.0f to Color.Transparent,
+                    startY = 0f,
+                    endY = depth,
+                ),
+                size = Size(w, depth),
+            )
+            val petals = if (compact) 3 else 7
+            for (i in 0 until petals) {
+                val px = w * (0.12f + i * (0.76f / (petals - 1).coerceAtLeast(1)))
+                val py = (1.5f + (i % 2) * 1.6f) * dpPx
+                val pc = if (i % 2 == 0) Color(0xFFFDE047) else Color(0xFFF9A8D4)
+                drawOval(
+                    color = pc.copy(alpha = 0.88f * a),
+                    topLeft = Offset(px - 2.6f * dpPx, py - 1.3f * dpPx),
+                    size = Size(5.2f * dpPx, 2.6f * dpPx),
+                )
+            }
+        }
+        Holiday.NEW_YEAR -> {
+            val depth = (if (compact) 3.2f else 4.8f) * dpPx
+            drawRect(
+                brush = Brush.verticalGradient(
+                    0.0f to Color(0xFFFFF59D).copy(alpha = 0.48f * a),
+                    1.0f to Color.Transparent,
+                    startY = 0f,
+                    endY = depth,
+                ),
+                size = Size(w, depth),
+            )
+            drawLine(
+                color = Color(0xFFFFD54F).copy(alpha = 0.78f * a),
+                start = Offset(w * 0.08f, 0.8f * dpPx),
+                end = Offset(w * 0.92f, 0.8f * dpPx),
+                strokeWidth = 1.2f * dpPx,
+                cap = StrokeCap.Round,
+            )
+        }
+        Holiday.VALENTINE -> {
+            val depth = (if (compact) 3.6f else 5.4f) * dpPx
+            drawRect(
+                brush = Brush.verticalGradient(
+                    0.0f to Color(0xFFFBCFE8).copy(alpha = 0.46f * a),
+                    0.6f to Color(0xFFF43F5E).copy(alpha = 0.18f * a),
+                    1.0f to Color.Transparent,
+                    startY = 0f,
+                    endY = depth,
+                ),
+                size = Size(w, depth),
+            )
+        }
+        Holiday.MID_AUTUMN -> {
+            val depth = (if (compact) 3.4f else 5.2f) * dpPx
+            drawRect(
+                brush = Brush.verticalGradient(
+                    0.0f to Color(0xFFFEF3C7).copy(alpha = 0.46f * a),
+                    0.6f to Color(0xFFF59E0B).copy(alpha = 0.16f * a),
+                    1.0f to Color.Transparent,
+                    startY = 0f,
+                    endY = depth,
+                ),
+                size = Size(w, depth),
+            )
+        }
+        Holiday.HALLOWEEN -> {
+            val depth = (if (compact) 3.4f else 5.2f) * dpPx
+            drawRect(
+                brush = Brush.verticalGradient(
+                    0.0f to Color(0xFFD8B4FE).copy(alpha = 0.36f * a),
+                    0.6f to Color(0xFF7C3AED).copy(alpha = 0.16f * a),
+                    1.0f to Color.Transparent,
+                    startY = 0f,
+                    endY = depth,
+                ),
+                size = Size(w, depth),
+            )
+        }
+        Holiday.NONE -> Unit
+    }
+}
+
+/**
+ * Static zero-FPS sculpted snow-cap / seasonal rim mounted on glass pills, chips, avatars, or MiniPlayer.
+ */
+@Composable
+fun HolidayPillSnowCap(
+    modifier: Modifier = Modifier,
+    compact: Boolean = false,
+    seed: Int = 0,
+    alphaProvider: () -> Float = { 1f },
+) {
+    val activeHoliday by HolidayEngine.effectiveHoliday.collectAsState()
+    if (activeHoliday == Holiday.NONE) return
+    val path = remember { Path() }
+    Canvas(modifier = modifier.fillMaxSize()) {
+        drawHolidaySnowCap(
+            holiday = activeHoliday,
+            compact = compact,
+            alphaMul = alphaProvider(),
+            path = path,
+            seed = seed,
+        )
+    }
+}
+
+/**
+ * Sculpted snowy cap clinging along the glass dock's top border + live mini falling snowflakes
+ * inside the frosted dock pill and collapsed capsule (zero touch impact, pauses when obscured).
  */
 @Composable
 fun HolidayDockOverlay(
@@ -1884,9 +2077,9 @@ fun HolidayDockOverlay(
         List(12) { idx ->
             CanopyLight(
                 xFrac = ((idx + 0.25f + rng.nextFloat() * 0.5f) / 12f).coerceIn(0.05f, 0.95f),
-                yFrac = rng.nextFloat(), // starting vertical offset phase
-                sizeDp = 5.5f + rng.nextFloat() * 7.5f,
-                speed = 0.22f + rng.nextFloat() * 0.26f, // cycles per second across dock height
+                yFrac = rng.nextFloat(),
+                sizeDp = 6.0f + rng.nextFloat() * 8.0f,
+                speed = 0.22f + rng.nextFloat() * 0.26f,
                 phase = rng.nextFloat() * (2f * PI.toFloat()),
             )
         }
@@ -1905,53 +2098,8 @@ fun HolidayDockOverlay(
         val dpPx = density
         val boost = intensity.canopyAlpha
 
-        // 1. Subtle frosted seasonal crest along the top inner edge of the glass dock pill
-        val rimColor = when (activeHoliday) {
-            Holiday.CHRISTMAS -> Color(0xFFEFF8FF)
-            Holiday.TET -> Color(0xFFFFD54F)
-            Holiday.NEW_YEAR -> Color(0xFFFFF59D)
-            Holiday.VALENTINE -> Color(0xFFFDA4AF)
-            Holiday.MID_AUTUMN -> Color(0xFFFFCA28)
-            Holiday.HALLOWEEN -> Color(0xFFC084FC)
-            Holiday.NONE -> Color.Transparent
-        }
-        val rimDepth = (if (activeHoliday == Holiday.CHRISTMAS) 8.5f else 6.0f) * dpPx
-        rimPath.reset()
-        rimPath.moveTo(0f, 0f)
-        rimPath.lineTo(w, 0f)
-        rimPath.lineTo(w, rimDepth * 0.45f)
-        // Gentle organic snowdrift / shimmer wave across top edge of dock
-        val segments = 6
-        val segW = w / segments
-        for (i in segments - 1 downTo 0) {
-            val xRight = (i + 1) * segW
-            val xLeft = i * segW
-            val xMid = (xLeft + xRight) * 0.5f
-            val mound = rimDepth * (0.42f + 0.55f * ((i * 37 + activeHoliday.ordinal * 13) % 5) / 4f)
-            rimPath.quadraticTo(xMid, mound, xLeft, rimDepth * 0.40f)
-        }
-        rimPath.close()
-        drawPath(
-            path = rimPath,
-            brush = Brush.verticalGradient(
-                0.0f to rimColor.copy(alpha = (0.34f * boost).coerceIn(0.10f, 0.36f)),
-                0.65f to rimColor.copy(alpha = (0.12f * boost).coerceIn(0.04f, 0.14f)),
-                1.0f to Color.Transparent,
-                startY = 0f,
-                endY = rimDepth * 1.1f,
-            ),
-        )
-        // Soft top-edge highlight hairline
-        drawLine(
-            color = rimColor.copy(alpha = (0.42f * boost).coerceIn(0.14f, 0.45f)),
-            start = Offset(w * 0.08f, 0.8f * dpPx),
-            end = Offset(w * 0.92f, 0.8f * dpPx),
-            strokeWidth = 1.15f * dpPx,
-            cap = StrokeCap.Round,
-        )
-
-        // 2. Live mini falling/drifting snowflakes & seasonal particles inside the dock glass
-        val count = (flakes.size * intensity.particleScale).roundToInt().coerceIn(5, flakes.size)
+        // 1. Live mini falling/drifting snowflakes & seasonal particles inside the dock glass
+        val count = (flakes.size * intensity.particleScale).roundToInt().coerceIn(6, flakes.size)
         val goesUp = activeHoliday == Holiday.VALENTINE || activeHoliday == Holiday.MID_AUTUMN
         for (i in 0 until count) {
             val f = flakes[i]
@@ -1959,8 +2107,7 @@ fun HolidayDockOverlay(
             val y = if (goesUp) h * (1.08f - prog * 1.16f) else h * (-0.08f + prog * 1.16f)
             val sway = sin(t * 1.9f + f.phase) * 7f * dpPx
             val x = (w * f.xFrac + sway).coerceIn(4f, w - 4f)
-            // Soft entry/exit fade near top & bottom of the dock pill
-            val edgeAlpha = (sin(prog * PI.toFloat()).coerceIn(0f, 1f) * 0.88f * boost).coerceIn(0f, 0.92f)
+            val edgeAlpha = (sin(prog * PI.toFloat()).coerceIn(0f, 1f) * 0.92f).coerceIn(0f, 0.95f)
             if (edgeAlpha <= 0.02f) continue
 
             val dia = f.sizeDp * dpPx
@@ -1973,9 +2120,18 @@ fun HolidayDockOverlay(
                 val spin = if (activeHoliday == Holiday.CHRISTMAS || activeHoliday == Holiday.TET) (t * 28f + i * 47f) % 360f else 0f
                 drawCenteredSprite(bmp, x, y, dia, edgeAlpha, angleDeg = spin)
             } else {
-                drawCircle(color = rimColor.copy(alpha = edgeAlpha), radius = dia * 0.28f, center = Offset(x, y))
+                drawCircle(color = Color.White.copy(alpha = edgeAlpha), radius = dia * 0.28f, center = Offset(x, y))
             }
         }
+
+        // 2. Sculpted bright-white snow cap clinging cleanly to the top rim of the glass dock
+        drawHolidaySnowCap(
+            holiday = activeHoliday,
+            compact = false,
+            alphaMul = (boost * 1.15f).coerceIn(0.75f, 1f),
+            path = rimPath,
+            seed = 3,
+        )
     }
 }
 
@@ -2384,305 +2540,3 @@ fun HolidayLogoCharm(modifier: Modifier = Modifier) {
     }
 }
 
-// --------------------------------------------------------------------------------------------
-// Holiday Preview BottomSheet ("/holiday", "mochy://holiday", VersionCard long-press)
-// --------------------------------------------------------------------------------------------
-
-@OptIn(ExperimentalLayoutApi::class)
-fun showHolidaySecretSheet(popup: PopupSheetState) {
-    popup.show {
-        val context = LocalContext.current
-        val mode by HolidayEngine.mode.collectAsState()
-        val effective by HolidayEngine.effectiveHoliday.collectAsState()
-        val backdropOn by HolidayEngine.backdropEnabled.collectAsState()
-        val intensity by HolidayEngine.intensity.collectAsState()
-        val autoToday = remember { HolidayResolver.detectByDate() }
-        val vi = remember { Locale.getDefault().language.equals("vi", ignoreCase = true) }
-
-        Column(
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 10.dp),
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column {
-                    Text(
-                        text = if (vi) "Secret Ngày Lễ" else "Holiday Secrets",
-                        color = Color.White,
-                        fontFamily = InterFontFamily,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        text = if (vi) {
-                            "Hôm nay: ${autoToday.localizedName(true)}" +
-                                if (effective != Holiday.NONE) " · Đang bật ${effective.localizedName(true)}" else ""
-                        } else {
-                            "Today: ${autoToday.localizedName(false)}" +
-                                if (effective != Holiday.NONE) " · Active: ${effective.localizedName(false)}" else ""
-                        },
-                        color = Color.White.copy(alpha = 0.62f),
-                        fontFamily = InterFontFamily,
-                        fontSize = 12.5.sp,
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.12f))
-                        .clickable { popup.dismiss() }
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                ) {
-                    Text(
-                        text = if (vi) "Đóng" else "Done",
-                        color = Color.White,
-                        fontFamily = InterFontFamily,
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-            }
-
-            // Live 60fps VectorDrawable + PathMeasure particle preview stage
-            HolidaySecretPreviewStage(
-                holiday = effective,
-                vi = vi,
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            // Mode selector: Auto | Off | Force
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                val modes = listOf(
-                    Triple(if (vi) "Tự động" else "Auto", mode is HolidayMode.Auto) {
-                        HolidayEngine.setMode(context, HolidayMode.Auto)
-                    },
-                    Triple(if (vi) "Tắt" else "Off", mode is HolidayMode.Off) {
-                        HolidayEngine.setMode(context, HolidayMode.Off)
-                    },
-                    Triple(if (vi) "Ép chạy" else "Force", mode is HolidayMode.Force) {
-                        val target = (mode as? HolidayMode.Force)?.holiday
-                            ?: effective.takeIf { it != Holiday.NONE }
-                            ?: Holiday.CHRISTMAS
-                        HolidayEngine.setMode(context, HolidayMode.Force(target))
-                        HolidayEngine.fireBurst(target, count = 36, showToast = true)
-                    },
-                )
-                modes.forEach { (label, selected, onClick) ->
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(38.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (selected) Color.White else MenuRowSurface)
-                            .clickable(onClick = onClick),
-                    ) {
-                        Text(
-                            text = label,
-                            color = if (selected) Color.Black else Color.White.copy(alpha = 0.85f),
-                            fontFamily = InterFontFamily,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-                }
-            }
-
-            // Background aura toggle
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(MenuRowSurface)
-                    .clickable { HolidayEngine.setBackdropEnabled(context, !backdropOn) }
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = if (vi) "Hiệu ứng nền mùa lễ" else "Seasonal Background Aura",
-                        color = Color.White,
-                        fontFamily = InterFontFamily,
-                        fontSize = 13.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        text = if (vi) "Ánh sáng & họa tiết mờ phía sau giao diện" else "Subtle glow & corner motif behind UI",
-                        color = Color.White.copy(alpha = 0.56f),
-                        fontFamily = InterFontFamily,
-                        fontSize = 11.5.sp,
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(if (backdropOn) Color.White else Color.White.copy(alpha = 0.14f))
-                        .padding(horizontal = 12.dp, vertical = 5.dp),
-                ) {
-                    Text(
-                        text = if (backdropOn) (if (vi) "Đang bật" else "On") else (if (vi) "Đang tắt" else "Off"),
-                        color = if (backdropOn) Color.Black else Color.White.copy(alpha = 0.8f),
-                        fontFamily = InterFontFamily,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-            }
-
-            // Intensity selector: Subtle | Balanced | Festive (Mochy-style segmented pill row)
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                HolidayIntensity.entries.forEach { level ->
-                    val selected = intensity == level
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(34.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (selected) Color.White.copy(alpha = 0.18f) else MenuRowSurface)
-                            .border(
-                                width = if (selected) 1.dp else 0.5.dp,
-                                color = if (selected) Color.White.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.10f),
-                                shape = RoundedCornerShape(10.dp),
-                            )
-                            .clickable { HolidayEngine.setIntensity(context, level) },
-                    ) {
-                        Text(
-                            text = level.label(vi),
-                            color = if (selected) Color.White else Color.White.copy(alpha = 0.68f),
-                            fontFamily = InterFontFamily,
-                            fontSize = 12.5.sp,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        )
-                    }
-                }
-            }
-
-            // 6 quick holiday chips
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Holiday.selectable.forEach { holiday ->
-                    val isSelected = (mode as? HolidayMode.Force)?.holiday == holiday ||
-                        (mode is HolidayMode.Auto && effective == holiday)
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(if (isSelected) holiday.accentColor.copy(alpha = 0.22f) else MenuRowSurface)
-                            .border(
-                                width = if (isSelected) 1.dp else 0.6.dp,
-                                color = if (isSelected) holiday.accentColor else Color.White.copy(alpha = 0.14f),
-                                shape = RoundedCornerShape(14.dp),
-                            )
-                            .clickable {
-                                HolidayEngine.setMode(context, HolidayMode.Force(holiday))
-                                HolidayEngine.fireBurst(holiday, count = 36, showToast = true)
-                            }
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(holiday.accentColor),
-                        )
-                        Column {
-                            Text(
-                                text = holiday.localizedName(vi),
-                                color = Color.White,
-                                fontFamily = InterFontFamily,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Text(
-                                text = holiday.dateHint,
-                                color = Color.White.copy(alpha = 0.56f),
-                                fontFamily = InterFontFamily,
-                                fontSize = 10.5.sp,
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Actions: Fire Burst + Reset Auto
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(44.dp)
-                        .clip(CircleShape)
-                        .background(Color.White)
-                        .clickable {
-                            val target = effective.takeIf { it != Holiday.NONE } ?: Holiday.selectable.random()
-                            HolidayEngine.fireBurst(
-                                holiday = target,
-                                count = 42,
-                                temporarySec = if (HolidayResolver.resolve(mode) == Holiday.NONE) 6L else 0L,
-                                showToast = true,
-                            )
-                        },
-                ) {
-                    Text(
-                        text = if (vi) "Bắn Burst" else "Fire Burst",
-                        color = Color.Black,
-                        fontFamily = InterFontFamily,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(44.dp)
-                        .clip(CircleShape)
-                        .background(MenuRowSurface)
-                        .clickable {
-                            HolidayEngine.setMode(context, HolidayMode.Auto)
-                        },
-                ) {
-                    Text(
-                        text = if (vi) "Về Tự động" else "Reset Auto",
-                        color = Color.White,
-                        fontFamily = InterFontFamily,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-            }
-
-            Text(
-                text = if (vi) {
-                    "Mẹo ẩn: chạm logo Mochy 7 lần · gõ từ khoá lễ (noel, tet, trung thu, halloween, valentine, secret) · bấm tim 5 lần liên tiếp."
-                } else {
-                    "Secret triggers: tap Mochy logo 7x · search holiday keywords (noel, tet, valentine, halloween, secret) · tap Like 5x fast."
-                },
-                color = Color.White.copy(alpha = 0.50f),
-                fontFamily = InterFontFamily,
-                fontSize = 11.5.sp,
-                lineHeight = 16.sp,
-            )
-        }
-    }
-}

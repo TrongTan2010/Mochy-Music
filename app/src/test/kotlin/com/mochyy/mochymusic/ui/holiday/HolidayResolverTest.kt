@@ -48,9 +48,9 @@ class HolidayResolverTest {
         assertEquals(Holiday.TET, HolidayResolver.resolve(HolidayMode.Force(Holiday.TET), xmas))
     }
 
-    @Test fun `matches secret search commands and normalized Vietnamese keywords`() {
-        assertEquals(SearchHolidayTrigger.OpenSheet, HolidayResolver.matchSearchKeyword("/holiday"))
-        assertEquals(SearchHolidayTrigger.OpenSheet, HolidayResolver.matchSearchKeyword("  mochy://holiday "))
+    @Test fun `matches secret search keywords without exposing any menu command`() {
+        assertNull(HolidayResolver.matchSearchKeyword("/holiday"))
+        assertNull(HolidayResolver.matchSearchKeyword("  mochy://holiday "))
         assertEquals(SearchHolidayTrigger.Burst(Holiday.CHRISTMAS), HolidayResolver.matchSearchKeyword("Giáng Sinh an lành"))
         assertEquals(SearchHolidayTrigger.Burst(Holiday.TET), HolidayResolver.matchSearchKeyword("Nhạc Tết lì xì"))
         assertEquals(SearchHolidayTrigger.Burst(Holiday.MID_AUTUMN), HolidayResolver.matchSearchKeyword("Đèn lồng Trung Thu"))

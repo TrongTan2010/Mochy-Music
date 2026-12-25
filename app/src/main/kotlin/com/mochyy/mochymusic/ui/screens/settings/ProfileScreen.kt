@@ -951,7 +951,6 @@ fun ProfileScreen(navController: NavController) {
                         VersionCard(
                             hasUpdate = hasUpdate,
                             onCardClick = { zoomOutState.showUpdateSheet(updateState, onOpenDevSpace = openDevSpace) },
-                            onCardLongClick = { com.mochyy.mochymusic.ui.holiday.showHolidaySecretSheet(zoomOutState) },
                         )
                         Spacer(Modifier.height(12.dp))
                         DeveloperCard(onClick = { zoomOutState.showAboutSheet(onOpenDevSpace = openDevSpace) })
