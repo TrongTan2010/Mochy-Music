@@ -828,7 +828,7 @@ private fun bakeMidAutumnLantern(sizePx: Int = 96): ImageBitmap {
     val glow = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
         shader = AndroidRadialGradient(
             cx, cy + sizePx * 0.05f, sizePx * 0.5f,
-            intArrayOf(0x88FFAB00, 0x33FF6D00, 0x00000000),
+            intArrayOf(0x88FFAB00.toInt(), 0x33FF6D00, 0x00000000),
             floatArrayOf(0f, 0.5f, 1f),
             Shader.TileMode.CLAMP,
         )
