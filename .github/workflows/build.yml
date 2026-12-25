@@ -134,24 +134,16 @@ jobs:
           set -euo pipefail
           mkdir -p release-assets
           ARM64_APK=$(ls app/build/outputs/apk/arm64Foss/release/*.apk | head -n 1)
-          cp "$ARM64_APK" release-assets/MochyMusic-v1.8.1_arm64-v8a.apk
+          cp "$ARM64_APK" release-assets/MochyMusic-v1.8.2_arm64-v8a.apk
           cp apk-generated/packs/mochy-spotify.mochypck release-assets/mochy-spotify.mochypck
           cp apk-generated/packs/mochy-soundcloud.mochypck release-assets/mochy-soundcloud.mochypck
-          TAG="v1.8.1"
-          TITLE="Mochy Music v1.8.1 (Animated Branded Players)"
-          NOTES="Mochy Music v1.8.1 (${GITHUB_SHA::8}) — Bổ sung trọn bộ hoạt ảnh mượt mà, phản hồi xúc giác & hiệu ứng động cho cả 5 giao diện trình phát (Apple Music, Spotify, YouTube Music, SoundCloud, TIDAL HiFi):
+          TAG="v1.8.2"
+          TITLE="Mochy Music v1.8.2 (Clean Player — No Snowfall Over Player)"
+          NOTES="Mochy Music v1.8.2 (${GITHUB_SHA::8}) — Gỡ hiệu ứng tuyết rơi phủ lên trình phát nhạc toàn màn hình (Player & Kiểu giao diện):
 
-          • Hoạt ảnh dùng chung trên cả 5 Player:
-            - Nút Play/Pause nảy đàn hồi khi nhấn + morph mượt giữa biểu tượng Phát/Tạm dừng + vòng hào quang nhịp thở khi đang phát.
-            - Nút Tim / Sao nổ vòng sáng & nảy đàn hồi (spring pop) khi thả tim; toàn bộ nút điều khiển đều có nén-nảy + chuyển màu mượt + rung xúc giác.
-            - Tiêu đề & nghệ sĩ trượt-mờ mượt khi đổi bài; thanh tua đàn hồi dày lên kèm quầng sáng quanh chấm kéo khi tua.
-          • Hoạt ảnh đặc trưng từng kiểu Player:
-            - Apple Music: Mở khoá nền màu lỏng xoay chuyển sống động (AmbientBackdrop + rememberAmbientClock), bìa album thu phóng kèm đổ bóng theo trạng thái phát/tạm dừng, thanh âm lượng phồng dày + nâng loa khi kéo như iOS.
-            - Spotify: Nền gradient chuyển màu mượt theo bìa bài mới + ánh spotlight thở nhẹ + bìa đàn hồi + thẻ Lyrics chuyển màu & nhấn nảy.
-            - YouTube Music: Nền & bìa chuyển động đàn hồi, các nút pill Like/Save/Share nhấn nảy & thả tim nổ nhịp.
-            - SoundCloud: Ảnh nền full-bleed zoom Ken Burns nhẹ khi phát, vòng radar cam nhịp quanh nút Play, thanh sóng âm 44 cột nhảy sống động quanh vị trí đang phát & phóng đại theo ngón tay khi kéo tua.
-            - TIDAL HiFi: Hào quang studio xanh cyan thở nhẹ theo bìa nhạc + hiệu ứng ánh kim quét ngang nhãn MAX / HIGH Hi-Res khi đang phát.
-          • Ký release keystore cố định (cài đè trực tiếp lên v1.3.2+)."
+          • Tự động làm mờ và tạm dừng hoàn toàn vòng lặp tuyết rơi / hạt ngày lễ (HolidayOverlay) khi mở trình phát nhạc toàn màn hình (và trong màn hình chọn Kiểu giao diện) — giúp giao diện Player sạch sẽ và tiết kiệm CPU/GPU tối đa cho hoạt ảnh của trình phát.
+          • Vẫn giữ nguyên tuyết rơi & tuyết bám 3D trên Trang chủ, Thanh Dock kính mờ, Tìm kiếm, Thư viện và Mini Player khi thu gọn.
+          • Giữ nguyên trọn bộ hoạt ảnh cho 5 giao diện Player (Apple Music, Spotify, YouTube Music, SoundCloud, TIDAL HiFi) & ký release keystore cố định (cài đè trực tiếp lên v1.3.2+)."
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \
             --title "$TITLE" \
             --notes "$NOTES"

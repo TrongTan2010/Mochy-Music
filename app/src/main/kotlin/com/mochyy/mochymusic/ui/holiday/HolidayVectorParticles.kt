@@ -30,6 +30,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -48,6 +49,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -592,8 +594,12 @@ private fun DrawScope.drawTintedVectorParticle(
  * Replaces legacy procedural sprites with monochrome #FFFFFF VectorDrawables tinted per holiday.
  */
 @Composable
-internal fun HolidayVectorOverlayContent(modifier: Modifier = Modifier) {
+internal fun HolidayVectorOverlayContent(
+    modifier: Modifier = Modifier,
+    playerProgress: () -> Float = { 0f },
+) {
     val context = LocalContext.current
+    val currentPlayerProgress by rememberUpdatedState(playerProgress)
     val activeHoliday by HolidayEngine.effectiveHoliday.collectAsState()
     val intensity by HolidayEngine.intensity.collectAsState()
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -697,6 +703,7 @@ internal fun HolidayVectorOverlayContent(modifier: Modifier = Modifier) {
         snapshotFlow {
             windowInfo.isWindowFocused &&
                 lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) &&
+                currentPlayerProgress() < 0.18f &&
                 (activeHoliday != Holiday.NONE || hasActiveBursts.value)
         }.collectLatest { shouldRun ->
             if (!shouldRun) return@collectLatest
@@ -817,9 +824,14 @@ internal fun HolidayVectorOverlayContent(modifier: Modifier = Modifier) {
     Canvas(
         modifier = modifier
             .fillMaxSize()
+            .graphicsLayer {
+                val p = currentPlayerProgress().coerceIn(0f, 1f)
+                alpha = (1f - p / 0.18f).coerceIn(0f, 1f)
+            }
             .damageBoundary(),
     ) {
         canvasSize[0] = size
+        if (currentPlayerProgress() >= 0.18f) return@Canvas
         val tick = frameTick.longValue
         val timeSec = tick / 1_000_000_000f
 

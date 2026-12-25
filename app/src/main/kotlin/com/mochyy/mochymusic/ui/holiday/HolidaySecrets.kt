@@ -922,8 +922,14 @@ internal fun isReducedMotionEnabled(context: Context): Boolean = runCatching {
 }.getOrDefault(false)
 
 @Composable
-fun HolidayOverlay(modifier: Modifier = Modifier) {
-    HolidayVectorOverlayContent(modifier = modifier)
+fun HolidayOverlay(
+    modifier: Modifier = Modifier,
+    playerProgress: () -> Float = { 0f },
+) {
+    HolidayVectorOverlayContent(
+        modifier = modifier,
+        playerProgress = playerProgress,
+    )
 }
 
 @Suppress("unused")

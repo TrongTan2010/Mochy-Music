@@ -1604,7 +1604,9 @@ class MainActivity : ComponentActivity() {
                     // action feedback ("Added to Queue", "Undo"...) drops in over the sheets too
                     com.mochyy.mochymusic.ui.component.TopToastHost()
 
-                    com.mochyy.mochymusic.ui.holiday.HolidayOverlay()
+                    com.mochyy.mochymusic.ui.holiday.HolidayOverlay(
+                        playerProgress = { playerBottomSheetState.progress },
+                    )
 
                     com.mochyy.mochymusic.ui.player.info.CacheFloatieHost()
 
