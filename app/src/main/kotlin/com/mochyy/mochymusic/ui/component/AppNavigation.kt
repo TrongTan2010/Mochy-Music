@@ -377,6 +377,11 @@ fun AppNavigationBar(
                         obscured = obscured,
                     )
 
+                    com.mochyy.mochymusic.ui.holiday.HolidayDockOverlay(
+                        obscured = obscured,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+
                     Row(
                         modifier = Modifier
                             .then(

@@ -925,8 +925,6 @@ private fun HeroPage(
             heroScrollProgressProvider = heroScrollProgressProvider,
         )
 
-        com.mochyy.mochymusic.ui.holiday.HeroHolidayAtmosphere(modifier = Modifier.matchParentSize())
-
         // per page and under the text: drawn once over the whole pager it would dim the titles too
         if (tv) TvHeroScrims() else HeroScrims()
 

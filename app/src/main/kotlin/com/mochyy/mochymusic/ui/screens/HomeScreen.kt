@@ -1465,12 +1465,6 @@ fun HomeScreen(
                     .fillMaxSize()
             ) {
                 val backgroundColor = Color.Black
-                if (com.mochyy.mochymusic.modules.skin.ActiveSkin.appBackground == null) {
-                    com.mochyy.mochymusic.ui.holiday.HolidayTopCanopy(
-                        modifier = Modifier.align(Alignment.TopCenter),
-                        scrollProgress = heroScrollProgressProvider,
-                    )
-                }
                 CompositionLocalProvider(
                     com.mochyy.mochymusic.ui.component.LocalGridItemPadding provides 0.dp
                 ) {

@@ -1197,11 +1197,7 @@ fun HolidayOverlay(modifier: Modifier = Modifier) {
         for (p in pool) {
             if (!p.active) continue
             val fade = if (p.isBurst) (1f - (p.life / p.maxLife)).coerceIn(0f, 1f) else 1f
-            // Softly dim bottom 10% so bottom navigation chrome stays ultra-clean
-            val bottomFade = if (!p.isBurst && size.height > 0f && p.y > size.height * 0.88f) {
-                (1f - (p.y - size.height * 0.88f) / (size.height * 0.14f)).coerceIn(0.25f, 1f)
-            } else 1f
-            val effectiveAlpha = (p.alpha * fade * bottomFade).coerceIn(0f, 1f)
+            val effectiveAlpha = (p.alpha * fade).coerceIn(0f, 1f)
             if (effectiveAlpha <= 0.01f) continue
             drawHolidayParticle(p, effectiveAlpha, timeSec, reusablePath, if (p.kind == activeHoliday.ordinal) sprites else null)
         }
@@ -1833,8 +1829,153 @@ fun HeroHolidayAtmosphere(modifier: Modifier = Modifier) {
 }
 
 /**
- * Ultra-light behind-UI seasonal backdrop rendered with cached shaders, soft scenic canopy & Paths
- * (0 FPS idle overhead, safe inside `glassRoot`).
+ * Delicate falling snow / seasonal particles + subtle frosted top-rim trim living directly inside
+ * the floating glass bottom dock and collapsed capsule (Mochy OLED glass style, zero touch impact).
+ */
+@Composable
+fun HolidayDockOverlay(
+    modifier: Modifier = Modifier,
+    obscured: () -> Boolean = { false },
+) {
+    val activeHoliday by HolidayEngine.effectiveHoliday.collectAsState()
+    val intensity by HolidayEngine.intensity.collectAsState()
+    if (activeHoliday == Holiday.NONE) return
+
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val windowInfo = LocalWindowInfo.current
+    val sprites = rememberHolidaySprites(activeHoliday)
+    val timeSec = remember(activeHoliday) { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(activeHoliday, lifecycleOwner, windowInfo) {
+        if (isReducedMotionEnabled(context)) return@LaunchedEffect
+        snapshotFlow {
+            windowInfo.isWindowFocused &&
+                !obscured() &&
+                lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        }.collectLatest { running ->
+            if (!running) return@collectLatest
+            var lastNs = -1L
+            var lastEmitNs = 0L
+            val stepNs = 32_000_000L // ~30fps smooth dock snowfall without burning battery
+            while (isActive) {
+                withFrameNanos { now ->
+                    if (lastNs >= 0L && now - lastEmitNs >= stepNs) {
+                        val dt = ((now - lastNs) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                        timeSec.floatValue = (timeSec.floatValue + dt) % 628.3185f
+                        lastEmitNs = now
+                    }
+                    if (lastNs < 0L) lastEmitNs = now
+                    lastNs = now
+                }
+            }
+        }
+    }
+
+    // Deterministic dock flake tracks (0 allocations per frame)
+    val flakes = remember(activeHoliday) {
+        val rng = Random(activeHoliday.ordinal * 3571 + 19)
+        List(12) { idx ->
+            CanopyLight(
+                xFrac = ((idx + 0.25f + rng.nextFloat() * 0.5f) / 12f).coerceIn(0.05f, 0.95f),
+                yFrac = rng.nextFloat(), // starting vertical offset phase
+                sizeDp = 5.5f + rng.nextFloat() * 7.5f,
+                speed = 0.22f + rng.nextFloat() * 0.26f, // cycles per second across dock height
+                phase = rng.nextFloat() * (2f * PI.toFloat()),
+            )
+        }
+    }
+    val rimPath = remember { Path() }
+
+    Canvas(
+        modifier = modifier
+            .fillMaxSize()
+            .damageBoundary(),
+    ) {
+        val w = size.width
+        val h = size.height
+        if (w <= 0f || h <= 0f) return@Canvas
+        val t = timeSec.floatValue
+        val dpPx = density
+        val boost = intensity.canopyAlpha
+
+        // 1. Subtle frosted seasonal crest along the top inner edge of the glass dock pill
+        val rimColor = when (activeHoliday) {
+            Holiday.CHRISTMAS -> Color(0xFFEFF8FF)
+            Holiday.TET -> Color(0xFFFFD54F)
+            Holiday.NEW_YEAR -> Color(0xFFFFF59D)
+            Holiday.VALENTINE -> Color(0xFFFDA4AF)
+            Holiday.MID_AUTUMN -> Color(0xFFFFCA28)
+            Holiday.HALLOWEEN -> Color(0xFFC084FC)
+            Holiday.NONE -> Color.Transparent
+        }
+        val rimDepth = (if (activeHoliday == Holiday.CHRISTMAS) 8.5f else 6.0f) * dpPx
+        rimPath.reset()
+        rimPath.moveTo(0f, 0f)
+        rimPath.lineTo(w, 0f)
+        rimPath.lineTo(w, rimDepth * 0.45f)
+        // Gentle organic snowdrift / shimmer wave across top edge of dock
+        val segments = 6
+        val segW = w / segments
+        for (i in segments - 1 downTo 0) {
+            val xRight = (i + 1) * segW
+            val xLeft = i * segW
+            val xMid = (xLeft + xRight) * 0.5f
+            val mound = rimDepth * (0.42f + 0.55f * ((i * 37 + activeHoliday.ordinal * 13) % 5) / 4f)
+            rimPath.quadraticTo(xMid, mound, xLeft, rimDepth * 0.40f)
+        }
+        rimPath.close()
+        drawPath(
+            path = rimPath,
+            brush = Brush.verticalGradient(
+                0.0f to rimColor.copy(alpha = (0.34f * boost).coerceIn(0.10f, 0.36f)),
+                0.65f to rimColor.copy(alpha = (0.12f * boost).coerceIn(0.04f, 0.14f)),
+                1.0f to Color.Transparent,
+                startY = 0f,
+                endY = rimDepth * 1.1f,
+            ),
+        )
+        // Soft top-edge highlight hairline
+        drawLine(
+            color = rimColor.copy(alpha = (0.42f * boost).coerceIn(0.14f, 0.45f)),
+            start = Offset(w * 0.08f, 0.8f * dpPx),
+            end = Offset(w * 0.92f, 0.8f * dpPx),
+            strokeWidth = 1.15f * dpPx,
+            cap = StrokeCap.Round,
+        )
+
+        // 2. Live mini falling/drifting snowflakes & seasonal particles inside the dock glass
+        val count = (flakes.size * intensity.particleScale).roundToInt().coerceIn(5, flakes.size)
+        val goesUp = activeHoliday == Holiday.VALENTINE || activeHoliday == Holiday.MID_AUTUMN
+        for (i in 0 until count) {
+            val f = flakes[i]
+            val prog = (f.yFrac + t * f.speed) % 1f
+            val y = if (goesUp) h * (1.08f - prog * 1.16f) else h * (-0.08f + prog * 1.16f)
+            val sway = sin(t * 1.9f + f.phase) * 7f * dpPx
+            val x = (w * f.xFrac + sway).coerceIn(4f, w - 4f)
+            // Soft entry/exit fade near top & bottom of the dock pill
+            val edgeAlpha = (sin(prog * PI.toFloat()).coerceIn(0f, 1f) * 0.88f * boost).coerceIn(0f, 0.92f)
+            if (edgeAlpha <= 0.02f) continue
+
+            val dia = f.sizeDp * dpPx
+            if (sprites != null) {
+                val bmp = when (i % 3) {
+                    0 -> sprites.hero
+                    1 -> sprites.secondary
+                    else -> sprites.spark
+                }
+                val spin = if (activeHoliday == Holiday.CHRISTMAS || activeHoliday == Holiday.TET) (t * 28f + i * 47f) % 360f else 0f
+                drawCenteredSprite(bmp, x, y, dia, edgeAlpha, angleDeg = spin)
+            } else {
+                drawCircle(color = rimColor.copy(alpha = edgeAlpha), radius = dia * 0.28f, center = Offset(x, y))
+            }
+        }
+    }
+}
+
+/**
+ * Ultra-light behind-UI seasonal backdrop rendered with cached shaders & subtle corner motifs
+ * (0 FPS idle overhead, pure Mochy OLED black aesthetic safe inside `glassRoot`).
  */
 @Composable
 fun HolidayBackgroundLayer(
@@ -1843,38 +1984,11 @@ fun HolidayBackgroundLayer(
 ) {
     val activeHoliday by HolidayEngine.effectiveHoliday.collectAsState()
     val backdropEnabled by HolidayEngine.backdropEnabled.collectAsState()
-    val intensity by HolidayEngine.intensity.collectAsState()
     if (activeHoliday == Holiday.NONE || !backdropEnabled) return
 
     val palette = remember(activeHoliday, isDark) { activeHoliday.backdropPalette(isDark) }
-    val canopyRes = activeHoliday.canopyResId()
 
     Box(modifier = modifier.fillMaxSize()) {
-        if (canopyRes != null) {
-            Image(
-                painter = painterResource(canopyRes),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                alignment = Alignment.TopCenter,
-                alpha = (if (isDark) 0.44f else 0.22f) * intensity.canopyAlpha,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(180.dp)
-                    .align(Alignment.TopCenter)
-                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                    .drawWithContent {
-                        drawContent()
-                        drawRect(
-                            brush = Brush.verticalGradient(
-                                0.0f to Color.Black,
-                                0.50f to Color(0x99000000),
-                                1.0f to Color.Transparent,
-                            ),
-                            blendMode = BlendMode.DstIn,
-                        )
-                    },
-            )
-        }
         Spacer(
             modifier = Modifier
                 .fillMaxSize()

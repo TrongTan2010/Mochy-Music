@@ -904,6 +904,10 @@ private fun ColorOs17LiveCapsule(
                     fallbackBlur = true,
                     obscured = obscured,
                 )
+                com.mochyy.mochymusic.ui.holiday.HolidayDockOverlay(
+                    obscured = obscured,
+                    modifier = Modifier.fillMaxSize(),
+                )
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
