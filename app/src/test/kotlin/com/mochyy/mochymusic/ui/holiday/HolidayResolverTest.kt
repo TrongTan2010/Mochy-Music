@@ -76,5 +76,9 @@ class HolidayResolverTest {
         }
         assertNull(Holiday.NONE.backdropResId())
         assertNull(Holiday.NONE.canopyResId())
+        assertEquals(HolidayIntensity.BALANCED, HolidayIntensity.fromOrdinal(null))
+        assertEquals(HolidayIntensity.BALANCED, HolidayIntensity.fromOrdinal(99))
+        assertEquals(HolidayIntensity.SUBTLE, HolidayIntensity.fromOrdinal(0))
+        assertEquals(HolidayIntensity.FESTIVE, HolidayIntensity.fromOrdinal(2))
     }
 }

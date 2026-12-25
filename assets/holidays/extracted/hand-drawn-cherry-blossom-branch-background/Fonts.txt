@@ -1,0 +1,9 @@
+Fonts used in this design:
+
+Font: Tinet
+Author: TungusFont
+Url: http://www.fontsquirrel.com/fonts/tinet
+
+Font: WC Mano Negra
+Author: WC Fonts
+Url: http://www.fontsquirrel.com/fonts/wc-mano-negra-bta

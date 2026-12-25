@@ -134,22 +134,17 @@ jobs:
           set -euo pipefail
           mkdir -p release-assets
           ARM64_APK=$(ls app/build/outputs/apk/arm64Foss/release/*.apk | head -n 1)
-          cp "$ARM64_APK" release-assets/MochyMusic-v1.7.7_arm64-v8a.apk
+          cp "$ARM64_APK" release-assets/MochyMusic-v1.7.8_arm64-v8a.apk
           cp apk-generated/packs/mochy-spotify.mochypck release-assets/mochy-spotify.mochypck
           cp apk-generated/packs/mochy-soundcloud.mochypck release-assets/mochy-soundcloud.mochypck
-          TAG="v1.7.7"
-          TITLE="Mochy Music v1.7.7 (Living Holiday Canopy & Glowing Sprites)"
-          NOTES="Mochy Music v1.7.7 (${GITHUB_SHA::8}) — Nâng cấp hiệu ứng 6 mùa lễ sống động như video mẫu (vòm lá/hoa/pháo hoa ở đỉnh màn hình + đèn nhấp nháy + hạt phát sáng 3 chiều sâu):
+          TAG="v1.7.8"
+          TITLE="Mochy Music v1.7.8 (Refined Mochy Holiday Edition)"
+          NOTES="Mochy Music v1.7.8 (${GITHUB_SHA::8}) — Tinh chỉnh toàn bộ hiệu ứng 6 mùa lễ chuẩn phong cách tối giản kính mờ OLED của Mochy Music:
 
-          • Vòm trang trí sống động ở đỉnh màn hình (HolidayTopCanopy, 6 ảnh WebP tách nền trong suốt + 22 bóng đèn nhấp nháy & gió thổi nhẹ):
-            - Giáng sinh: Vòm thông phủ châu đỏ/vàng kim + 22 đèn dây vàng nhấp nháy ngay sau logo & thanh lọc nguồn nhạc.
-            - Tết Nguyên Đán: Vòm hoa mai vàng bên trái, hoa đào hồng bên phải & lồng đèn đỏ treo cao.
-            - Năm mới: Pháo hoa vàng kim nở rộ dọc vòm trên + ánh sao lấp lánh.
-            - Valentine: Vòm hoa hồng nhung + dây đèn vàng hồng & tim mờ dịu mắt.
-            - Halloween: Vòm cây cổ thụ ma mị, trăng tròn xuyên mây tím & đèn lồng đung đưa.
-            - Trung Thu: Trăng rằm, mái chùa cổ hai bên cùng lồng đèn & đèn trời bay lên.
-          • Hạt rơi phát sáng 3 lớp chiều sâu dùng sprite bake 1 lần (BlurMaskFilter offscreen -> GPU drawImage 60fps zero-GC): bông tuyết 6 cánh 2 tầng ngạnh có hào quang, hoa mai 5 cánh nổi khối, tim 3D phát sáng, đèn trời rực lửa, sao 4 cánh & bụi bokeh.
-          • Giữ nguyên bìa Hero ở giữa sắc nét + toàn bộ charm logo có hoạt ảnh & ký release keystore cố định (cài đè trực tiếp lên v1.3.2+)."
+          • Loại bỏ lớp vòm chồng lặp trên Hero Carousel để ảnh bìa & tiêu đề giữa Hero sắc nét 100%, đồng thời phủ nhẹ lớp bảo vệ tương phản thanh trạng thái phía sau logo Mochy & thanh lọc nguồn nhạc.
+          • Vòm trang trí sống động ở đỉnh Trang chủ (gió thổi nhẹ + 14 bóng đèn dây micro-LED nhấp nháy tinh tế, tự mờ dần khi cuộn để thanh kính mờ không rối mắt) + nền nhẹ thanh lịch trên Tìm kiếm, Thư viện & Cá nhân.
+          • Bổ sung thanh chọn 3 mức độ hiệu ứng (Nhẹ / Vừa / Rực rỡ — lưu DataStore) ngay trong bảng Secret Ngày Lễ, điều chỉnh đồng bộ độ nổi vòm nền và mật độ hạt phát sáng 3 lớp chiều sâu.
+          • Giữ nguyên 10 icon charm vector có hoạt ảnh trên logo + ký release keystore cố định (cài đè trực tiếp lên v1.3.2+)."
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \
             --title "$TITLE" \
             --notes "$NOTES"

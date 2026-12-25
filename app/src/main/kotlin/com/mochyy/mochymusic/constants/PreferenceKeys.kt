@@ -1692,6 +1692,7 @@ val DonatePromptSlotsKey = stringPreferencesKey("donatePromptSlots")
 val DonateOpenPromptAtKey = longPreferencesKey("donateOpenPromptAt")
 val HolidayDisabledKey = booleanPreferencesKey("holidaySecretsOff")
 val HolidayBackdropDisabledKey = booleanPreferencesKey("holidayBackdropOff")
+val HolidayIntensityKey = intPreferencesKey("holidayIntensity")
 
 // one-off lyrics cache clears (App.kt). raise LyricsCacheWipeGeneration to clear it again in a later release
 val LyricsCacheWipeKey = intPreferencesKey("lyricsCacheWipe")

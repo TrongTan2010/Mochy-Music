@@ -89,6 +89,7 @@ import com.mochyy.mochymusic.LocalAppContentObscured
 import com.mochyy.mochymusic.R
 import com.mochyy.mochymusic.constants.HolidayBackdropDisabledKey
 import com.mochyy.mochymusic.constants.HolidayDisabledKey
+import com.mochyy.mochymusic.constants.HolidayIntensityKey
 import com.mochyy.mochymusic.ui.component.HapticCue
 import com.mochyy.mochymusic.ui.component.MochyHaptics
 import com.mochyy.mochymusic.ui.component.PopupSheetState
@@ -220,6 +221,24 @@ enum class Holiday(
 
     companion object {
         val selectable: List<Holiday> = listOf(CHRISTMAS, NEW_YEAR, TET, VALENTINE, MID_AUTUMN, HALLOWEEN)
+    }
+}
+
+enum class HolidayIntensity(
+    val viLabel: String,
+    val enLabel: String,
+    val canopyAlpha: Float,
+    val heroTintAlpha: Float,
+    val particleScale: Float,
+) {
+    SUBTLE("Nhẹ", "Subtle", canopyAlpha = 0.50f, heroTintAlpha = 0.16f, particleScale = 0.48f),
+    BALANCED("Vừa", "Balanced", canopyAlpha = 0.78f, heroTintAlpha = 0.24f, particleScale = 0.72f),
+    FESTIVE("Rực rỡ", "Festive", canopyAlpha = 0.94f, heroTintAlpha = 0.34f, particleScale = 1.0f);
+
+    fun label(vi: Boolean): String = if (vi) viLabel else enLabel
+
+    companion object {
+        fun fromOrdinal(raw: Int?): HolidayIntensity = entries.getOrElse(raw ?: BALANCED.ordinal) { BALANCED }
     }
 }
 
@@ -386,6 +405,9 @@ object HolidayEngine {
     private val _backdropEnabled = MutableStateFlow(true)
     val backdropEnabled: StateFlow<Boolean> = _backdropEnabled.asStateFlow()
 
+    private val _intensity = MutableStateFlow(HolidayIntensity.BALANCED)
+    val intensity: StateFlow<HolidayIntensity> = _intensity.asStateFlow()
+
     private val _logoPulseAtMs = MutableStateFlow(0L)
     val logoPulseAtMs: StateFlow<Long> = _logoPulseAtMs.asStateFlow()
 
@@ -414,10 +436,24 @@ object HolidayEngine {
             val prefs = runCatching { appContext.dataStore.data.first() }.getOrNull()
             val disabled = prefs?.get(HolidayDisabledKey) == true
             val backdropDisabled = prefs?.get(HolidayBackdropDisabledKey) == true
+            val intensityRaw = prefs?.get(HolidayIntensityKey)
             if (disabled && _mode.value == HolidayMode.Auto) {
                 _mode.value = HolidayMode.Off
             }
             _backdropEnabled.value = !backdropDisabled
+            _intensity.value = HolidayIntensity.fromOrdinal(intensityRaw)
+        }
+    }
+
+    fun setIntensity(context: Context, level: HolidayIntensity) {
+        _intensity.value = level
+        val appContext = context.applicationContext
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                appContext.dataStore.edit { prefs ->
+                    prefs[HolidayIntensityKey] = level.ordinal
+                }
+            }
         }
     }
 
@@ -695,7 +731,7 @@ private fun bakeChristmasSnowflake(sizePx: Int = 96): ImageBitmap {
     val crispPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
         color = 0xFFFFFFFF.toInt()
         style = AndroidPaint.Style.STROKE
-        strokeWidth = sizePx * 0.026f
+        strokeWidth = sizePx * 0.022f
         strokeCap = AndroidPaint.Cap.ROUND
     }
     drawCrystal(crispPaint)
@@ -895,6 +931,7 @@ private fun isReducedMotionEnabled(context: Context): Boolean = runCatching {
 fun HolidayOverlay(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val activeHoliday by HolidayEngine.effectiveHoliday.collectAsState()
+    val intensity by HolidayEngine.intensity.collectAsState()
     val lifecycleOwner = LocalLifecycleOwner.current
     val windowInfo = LocalWindowInfo.current
     val density = LocalDensity.current
@@ -912,8 +949,8 @@ fun HolidayOverlay(modifier: Modifier = Modifier) {
         p.variant = Random.nextInt(4)
         val depthRoll = Random.nextFloat()
         p.depth = when {
-            depthRoll < 0.24f -> 0 // Foreground hero large glowing crystal/blossom/heart/lantern
-            depthRoll < 0.66f -> 1 // Midground crisp
+            depthRoll < 0.22f -> 0 // Foreground hero large glowing crystal/blossom/heart/lantern
+            depthRoll < 0.64f -> 1 // Midground crisp
             else -> 2 // Fine bokeh/dust depth plane
         }
         p.color = holiday.palette[Random.nextInt(holiday.palette.size)]
@@ -923,14 +960,14 @@ fun HolidayOverlay(modifier: Modifier = Modifier) {
         p.maxLife = 999f
 
         val depthScale = when (p.depth) {
-            0 -> 1.65f
-            1 -> 1.05f
-            else -> 0.58f
+            0 -> 1.42f
+            1 -> 0.96f
+            else -> 0.54f
         }
         val speedScale = when (p.depth) {
-            0 -> 1.18f
-            1 -> 0.92f
-            else -> 0.62f
+            0 -> 1.12f
+            1 -> 0.90f
+            else -> 0.60f
         }
 
         when (holiday) {
@@ -1048,7 +1085,7 @@ fun HolidayOverlay(modifier: Modifier = Modifier) {
         }
     }
 
-    LaunchedEffect(activeHoliday, lifecycleOwner, windowInfo) {
+    LaunchedEffect(activeHoliday, intensity, lifecycleOwner, windowInfo) {
         if (activeHoliday == Holiday.NONE) {
             for (p in pool) if (!p.isBurst) p.active = false
         }
@@ -1061,7 +1098,7 @@ fun HolidayOverlay(modifier: Modifier = Modifier) {
         }.collectLatest { shouldRun ->
             if (!shouldRun) return@collectLatest
             var lastNs = -1L
-            var ambientInitializedFor = -1
+            var ambientInitializedKey = -1
             var lastNewYearBurstMs = 0L
 
             while (isActive) {
@@ -1076,9 +1113,11 @@ fun HolidayOverlay(modifier: Modifier = Modifier) {
                     val dt = if (lastNs < 0L) 0.016f else ((nowNs - lastNs) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
                     lastNs = nowNs
 
-                    if (activeHoliday != Holiday.NONE && ambientInitializedFor != activeHoliday.ordinal) {
-                        ambientInitializedFor = activeHoliday.ordinal
-                        val cap = activeHoliday.maxParticles.coerceAtMost(MAX_POOL_SIZE - 14)
+                    val initKey = activeHoliday.ordinal * 10 + intensity.ordinal
+                    if (activeHoliday != Holiday.NONE && ambientInitializedKey != initKey) {
+                        ambientInitializedKey = initKey
+                        val scaled = (activeHoliday.maxParticles * intensity.particleScale).roundToInt()
+                        val cap = scaled.coerceIn(12, MAX_POOL_SIZE - 16)
                         for (i in 0 until MAX_POOL_SIZE) {
                             if (i < cap && !pool[i].isBurst) {
                                 spawnAmbient(pool[i], activeHoliday, w, h, initialSpread = true)
@@ -1637,26 +1676,24 @@ private data class CanopyLight(
 
 private fun buildCanopyLights(holiday: Holiday): List<CanopyLight> {
     val rng = Random(holiday.ordinal * 4999 + 131)
-    return List(22) { idx ->
-        val x = (idx + 0.35f + rng.nextFloat() * 0.3f) / 22f
-        val edgeDepth = abs(x - 0.5f) * 2f // 0 at center, 1 at corners
-        // Arch shape: deeper down the left & right corners, higher across the center
-        val maxY = 0.34f + edgeDepth * edgeDepth * 0.44f
-        val y = 0.05f + rng.nextFloat() * maxY
+    return List(14) { idx ->
+        val x = (idx + 0.35f + rng.nextFloat() * 0.3f) / 14f
+        val edgeDepth = abs(x - 0.5f) * 2f
+        val maxY = 0.28f + edgeDepth * edgeDepth * 0.44f
+        val y = 0.06f + rng.nextFloat() * maxY
         CanopyLight(
-            xFrac = x.coerceIn(0.03f, 0.97f),
-            yFrac = y.coerceIn(0.05f, 0.80f),
-            sizeDp = 11f + rng.nextFloat() * 14f,
-            speed = 1.6f + rng.nextFloat() * 2.6f,
+            xFrac = x.coerceIn(0.04f, 0.96f),
+            yFrac = y.coerceIn(0.06f, 0.76f),
+            sizeDp = 6.5f + rng.nextFloat() * 6.5f,
+            speed = 1.5f + rng.nextFloat() * 2.2f,
             phase = rng.nextFloat() * (2f * PI.toFloat()),
         )
     }
 }
 
 /**
- * Lush living top-border seasonal canopy (Christmas pine garland & baubles, Tet hoa mai/dao &
- * lanterns, New Year fireworks, Valentine rose fairy-lights, Halloween gothic arch & moon,
- * Mid-Autumn harvest moon & pagoda eaves) with gentle breeze sway and 22 live twinkling fairy lights.
+ * Refined Mochy-style living top-border seasonal canopy pinned cleanly behind the Home header
+ * & glass source pills, fading gracefully on scroll so sticky glass chrome stays spotless.
  */
 @Composable
 fun HolidayTopCanopy(
@@ -1666,6 +1703,7 @@ fun HolidayTopCanopy(
 ) {
     val activeHoliday by HolidayEngine.effectiveHoliday.collectAsState()
     val backdropEnabled by HolidayEngine.backdropEnabled.collectAsState()
+    val intensity by HolidayEngine.intensity.collectAsState()
     if (activeHoliday == Holiday.NONE || !backdropEnabled) return
     val canopyRes = activeHoliday.canopyResId() ?: return
     val sprites = rememberHolidaySprites(activeHoliday)
@@ -1675,17 +1713,17 @@ fun HolidayTopCanopy(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(255.dp)
+            .height(225.dp)
             .graphicsLayer {
                 val sc = scrollProgress().coerceIn(0f, 1f)
                 val t = phase?.value ?: 0f
-                val swayScale = if (animate) 1.045f + sin(t * 0.72f) * 0.015f else 1.03f
+                val swayScale = if (animate) 1.035f + sin(t * 0.68f) * 0.012f else 1.02f
                 scaleX = swayScale
                 scaleY = swayScale
                 transformOrigin = TransformOrigin(0.5f, 0f)
-                translationX = if (animate) sin(t * 0.55f) * 3.5.dp.toPx() else 0f
-                translationY = -sc * 34.dp.toPx()
-                alpha = (1f - sc * 0.65f).coerceIn(0.28f, 1f)
+                translationX = if (animate) sin(t * 0.52f) * 3.dp.toPx() else 0f
+                translationY = -sc * 38.dp.toPx()
+                alpha = (1f - sc * 0.88f).coerceIn(0f, 1f)
             },
     ) {
         Image(
@@ -1693,7 +1731,7 @@ fun HolidayTopCanopy(
             contentDescription = null,
             contentScale = ContentScale.Crop,
             alignment = Alignment.TopCenter,
-            alpha = 0.96f,
+            alpha = intensity.canopyAlpha,
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
@@ -1702,12 +1740,27 @@ fun HolidayTopCanopy(
                     drawRect(
                         brush = Brush.verticalGradient(
                             0.0f to Color.Black,
-                            0.62f to Color.Black,
-                            0.88f to Color(0x88000000),
+                            0.50f to Color.Black,
+                            0.82f to Color(0x66000000),
                             1.0f to Color.Transparent,
                         ),
                         blendMode = BlendMode.DstIn,
                     )
+                },
+        )
+        // Subtle status-bar readability scrim so white clock/logo/chips remain crisp on OLED
+        Spacer(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(68.dp)
+                .align(Alignment.TopCenter)
+                .drawWithCache {
+                    val scrim = Brush.verticalGradient(
+                        0.0f to Color.Black.copy(alpha = 0.42f),
+                        0.65f to Color.Black.copy(alpha = 0.14f),
+                        1.0f to Color.Transparent,
+                    )
+                    onDrawBehind { drawRect(scrim) }
                 },
         )
         if (animate && sprites != null && phase != null) {
@@ -1716,15 +1769,16 @@ fun HolidayTopCanopy(
                 val w = size.width
                 val h = size.height
                 val dpPx = density
+                val baseBoost = intensity.canopyAlpha
                 for (light in lights) {
                     val pulse = 0.22f + 0.78f * (0.5f + 0.5f * sin(t * light.speed + light.phase))
-                    val dia = light.sizeDp * dpPx * (0.78f + 0.34f * pulse)
+                    val dia = light.sizeDp * dpPx * (0.80f + 0.30f * pulse)
                     drawCenteredSprite(
                         bitmap = sprites.spark,
                         cx = w * light.xFrac,
                         cy = h * light.yFrac,
                         diameter = dia,
-                        alpha = (0.35f + 0.62f * pulse).coerceIn(0f, 1f),
+                        alpha = ((0.24f + 0.56f * pulse) * baseBoost).coerceIn(0f, 0.85f),
                     )
                 }
             }
@@ -1733,31 +1787,31 @@ fun HolidayTopCanopy(
 }
 
 /**
- * Edge-framed seasonal atmosphere over HeroMedia (under HeroScrims) keeping the Hero album art
- * crystal clear in the center while letting top canopy branches & edge lighting frame the card.
+ * Clean, understated seasonal color harmony inside HeroCarousel (under HeroScrims) that keeps
+ * Mochy's full-bleed album artwork razor-sharp in the center with zero duplicate canopy stacking.
  */
 @Composable
 fun HeroHolidayAtmosphere(modifier: Modifier = Modifier) {
     val activeHoliday by HolidayEngine.effectiveHoliday.collectAsState()
     val backdropEnabled by HolidayEngine.backdropEnabled.collectAsState()
+    val intensity by HolidayEngine.intensity.collectAsState()
     if (activeHoliday == Holiday.NONE || !backdropEnabled) return
     val bgRes = activeHoliday.backdropResId() ?: return
-    val canopyRes = activeHoliday.canopyResId()
     val grade = remember(activeHoliday) { activeHoliday.heroColorGrade() }
 
     Box(modifier = modifier.fillMaxSize()) {
-        // Light color-grade harmonizer over arbitrary album covers
+        // Whisper-light seasonal color-grade wash over Hero artwork
         Spacer(
             modifier = Modifier
                 .fillMaxSize()
-                .background(grade.copy(alpha = 0.14f)),
+                .background(grade.copy(alpha = (intensity.heroTintAlpha * 0.48f).coerceIn(0.06f, 0.16f))),
         )
-        // Soft edge scenic tint that keeps the center portrait/cover completely clear
+        // Edge-only scenic nuance keeping center cover portrait & title completely unobstructed
         Image(
             painter = painterResource(bgRes),
             contentDescription = null,
             contentScale = ContentScale.Crop,
-            alpha = 0.34f,
+            alpha = intensity.heroTintAlpha,
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
@@ -1765,42 +1819,16 @@ fun HeroHolidayAtmosphere(modifier: Modifier = Modifier) {
                     drawContent()
                     drawRect(
                         brush = Brush.verticalGradient(
-                            0.0f to Color(0xBB000000),
-                            0.28f to Color(0x66000000),
-                            0.55f to Color(0x1E000000),
-                            0.85f to Color(0x28000000),
+                            0.0f to Color(0xCC000000),
+                            0.24f to Color(0x55000000),
+                            0.52f to Color(0x14000000),
+                            0.84f to Color(0x22000000),
                             1.0f to Color.Transparent,
                         ),
                         blendMode = BlendMode.DstIn,
                     )
                 },
         )
-        // Subtle top canopy arch kissing the upper edge of the Hero card
-        if (canopyRes != null) {
-            Image(
-                painter = painterResource(canopyRes),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                alignment = Alignment.TopCenter,
-                alpha = 0.62f,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(175.dp)
-                    .align(Alignment.TopCenter)
-                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                    .drawWithContent {
-                        drawContent()
-                        drawRect(
-                            brush = Brush.verticalGradient(
-                                0.0f to Color.Black,
-                                0.55f to Color(0xBB000000),
-                                1.0f to Color.Transparent,
-                            ),
-                            blendMode = BlendMode.DstIn,
-                        )
-                    },
-            )
-        }
     }
 }
 
@@ -1815,6 +1843,7 @@ fun HolidayBackgroundLayer(
 ) {
     val activeHoliday by HolidayEngine.effectiveHoliday.collectAsState()
     val backdropEnabled by HolidayEngine.backdropEnabled.collectAsState()
+    val intensity by HolidayEngine.intensity.collectAsState()
     if (activeHoliday == Holiday.NONE || !backdropEnabled) return
 
     val palette = remember(activeHoliday, isDark) { activeHoliday.backdropPalette(isDark) }
@@ -1827,10 +1856,10 @@ fun HolidayBackgroundLayer(
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 alignment = Alignment.TopCenter,
-                alpha = if (isDark) 0.62f else 0.30f,
+                alpha = (if (isDark) 0.44f else 0.22f) * intensity.canopyAlpha,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(220.dp)
+                    .height(180.dp)
                     .align(Alignment.TopCenter)
                     .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                     .drawWithContent {
@@ -1838,7 +1867,7 @@ fun HolidayBackgroundLayer(
                         drawRect(
                             brush = Brush.verticalGradient(
                                 0.0f to Color.Black,
-                                0.58f to Color(0xBB000000),
+                                0.50f to Color(0x99000000),
                                 1.0f to Color.Transparent,
                             ),
                             blendMode = BlendMode.DstIn,
@@ -2058,14 +2087,14 @@ fun BoxScope.HolidayLogoFrontCharm() {
                 contentDescription = null,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .size(34.dp, 27.dp)
-                    .offset(x = 7.dp, y = (-13).dp)
+                    .size(31.dp, 25.dp)
+                    .offset(x = 6.dp, y = (-12).dp)
                     .graphicsLayer {
                         val t = phase.value
                         val pop = charmTapBounce(tapAt)
                         transformOrigin = TransformOrigin(0.30f, 0.85f)
-                        rotationZ = 10f + sin(t * 2.1f) * 3.5f
-                        translationY = -abs(sin(t * 2.1f)) * 1.4.dp.toPx()
+                        rotationZ = 10f + sin(t * 2.1f) * 3.2f
+                        translationY = -abs(sin(t * 2.1f)) * 1.2.dp.toPx()
                         scaleX = pop
                         scaleY = pop
                     },
@@ -2075,11 +2104,11 @@ fun BoxScope.HolidayLogoFrontCharm() {
                 contentDescription = null,
                 modifier = Modifier
                     .align(Alignment.BottomStart)
-                    .size(20.dp)
-                    .offset(x = (-8).dp, y = 5.dp)
+                    .size(18.dp)
+                    .offset(x = (-7).dp, y = 4.dp)
                     .graphicsLayer {
                         val t = phase.value
-                        rotationZ = cos(t * 1.8f) * 3.5f
+                        rotationZ = cos(t * 1.8f) * 3.0f
                     },
             )
         }
@@ -2246,6 +2275,7 @@ fun showHolidaySecretSheet(popup: PopupSheetState) {
         val mode by HolidayEngine.mode.collectAsState()
         val effective by HolidayEngine.effectiveHoliday.collectAsState()
         val backdropOn by HolidayEngine.backdropEnabled.collectAsState()
+        val intensity by HolidayEngine.intensity.collectAsState()
         val autoToday = remember { HolidayResolver.detectByDate() }
         val vi = remember { Locale.getDefault().language.equals("vi", ignoreCase = true) }
 
@@ -2378,6 +2408,38 @@ fun showHolidaySecretSheet(popup: PopupSheetState) {
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                     )
+                }
+            }
+
+            // Intensity selector: Subtle | Balanced | Festive (Mochy-style segmented pill row)
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                HolidayIntensity.entries.forEach { level ->
+                    val selected = intensity == level
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(34.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (selected) Color.White.copy(alpha = 0.18f) else MenuRowSurface)
+                            .border(
+                                width = if (selected) 1.dp else 0.5.dp,
+                                color = if (selected) Color.White.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.10f),
+                                shape = RoundedCornerShape(10.dp),
+                            )
+                            .clickable { HolidayEngine.setIntensity(context, level) },
+                    ) {
+                        Text(
+                            text = level.label(vi),
+                            color = if (selected) Color.White else Color.White.copy(alpha = 0.68f),
+                            fontFamily = InterFontFamily,
+                            fontSize = 12.5.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        )
+                    }
                 }
             }
 
