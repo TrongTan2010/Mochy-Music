@@ -923,12 +923,18 @@ private fun rememberHolidaySprites(holiday: Holiday): HolidaySprites? = remember
     }
 }
 
-private fun isReducedMotionEnabled(context: Context): Boolean = runCatching {
+internal fun isReducedMotionEnabled(context: Context): Boolean = runCatching {
     Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
 }.getOrDefault(false)
 
 @Composable
 fun HolidayOverlay(modifier: Modifier = Modifier) {
+    HolidayVectorOverlayContent(modifier = modifier)
+}
+
+@Suppress("unused")
+@Composable
+private fun LegacyHolidayOverlay(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val activeHoliday by HolidayEngine.effectiveHoliday.collectAsState()
     val intensity by HolidayEngine.intensity.collectAsState()
@@ -2441,6 +2447,13 @@ fun showHolidaySecretSheet(popup: PopupSheetState) {
                     )
                 }
             }
+
+            // Live 60fps VectorDrawable + PathMeasure particle preview stage
+            HolidaySecretPreviewStage(
+                holiday = effective,
+                vi = vi,
+                modifier = Modifier.fillMaxWidth(),
+            )
 
             // Mode selector: Auto | Off | Force
             Row(

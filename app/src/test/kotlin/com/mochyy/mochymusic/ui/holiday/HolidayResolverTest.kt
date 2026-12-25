@@ -81,4 +81,19 @@ class HolidayResolverTest {
         assertEquals(HolidayIntensity.SUBTLE, HolidayIntensity.fromOrdinal(0))
         assertEquals(HolidayIntensity.FESTIVE, HolidayIntensity.fromOrdinal(2))
     }
+
+    @Test fun `maps tintable vector drawables and PathMeasure firework rays for every holiday`() {
+        for (holiday in Holiday.selectable) {
+            val resIds = holiday.vectorDrawableResIds()
+            assertTrue("${holiday.name} should expose at least 2 vector drawables", resIds.size >= 2)
+        }
+        assertEquals(0, Holiday.NONE.vectorDrawableResIds().size)
+        assertEquals(4, HolidayFireworkPaths.patterns.size)
+        for ((idx, rays) in HolidayFireworkPaths.patterns.withIndex()) {
+            assertTrue("Firework pattern $idx should have rays", rays.size >= 16)
+            for (r in rays) {
+                assertTrue(r.sx.isFinite() && r.sy.isFinite() && r.qx.isFinite() && r.qy.isFinite() && r.ex.isFinite() && r.ey.isFinite())
+            }
+        }
+    }
 }
