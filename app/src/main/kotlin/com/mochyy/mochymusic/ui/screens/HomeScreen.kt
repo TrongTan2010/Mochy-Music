@@ -166,10 +166,7 @@ import com.mochyy.mochymusic.ui.component.HomeHopInCard
 import com.mochyy.mochymusic.ui.component.HomeTopGlow
 import com.mochyy.mochymusic.ui.component.homeRowHeight
 import com.mochyy.mochymusic.ui.component.HomeSectionBones
-import com.mochyy.mochymusic.ui.component.HeroCarousel
 import com.mochyy.mochymusic.ui.component.HeroCarouselBones
-import com.mochyy.mochymusic.ui.holiday.HolidayLogoBackCharm
-import com.mochyy.mochymusic.ui.holiday.HolidayLogoFrontCharm
 import com.mochyy.mochymusic.ui.launch.launchMarkTarget
 import com.mochyy.mochymusic.ui.launch.launchRise
 import com.mochyy.mochymusic.ui.launch.rememberLaunchHold
@@ -1468,6 +1465,12 @@ fun HomeScreen(
                     .fillMaxSize()
             ) {
                 val backgroundColor = Color.Black
+                if (com.mochyy.mochymusic.modules.skin.ActiveSkin.appBackground == null) {
+                    com.mochyy.mochymusic.ui.holiday.HolidayTopCanopy(
+                        modifier = Modifier.align(Alignment.TopCenter),
+                        scrollProgress = heroScrollProgressProvider,
+                    )
+                }
                 CompositionLocalProvider(
                     com.mochyy.mochymusic.ui.component.LocalGridItemPadding provides 0.dp
                 ) {
