@@ -61,6 +61,7 @@ object AppMemory {
     // the engines and caches only the visible ui needs, freed once nothing is on screen
     private fun releaseHiddenUi(scope: CoroutineScope) {
         BlurEffectCache.clear()
+        com.mochyy.mochymusic.ui.holiday.HolidayVectorAtlasCache.clear()
         com.mochyy.mochymusic.ui.component.GlassState.discardAll()
         com.mochyy.mochymusic.ui.component.ModuleGlassShaderCache.clear()
         com.mochyy.mochymusic.ui.player.styles.SurfaceSession.trimMemory()

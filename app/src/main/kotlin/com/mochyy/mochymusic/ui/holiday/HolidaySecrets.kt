@@ -1,87 +1,53 @@
-// HolidaySecrets.kt — Lightweight, battery-friendly pure-Canvas holiday Easter eggs for Mochy Music.
+// HolidaySecrets.kt — Lightweight, battery-friendly holiday Easter eggs & cached snow caps for Mochy Music.
 
 package com.mochyy.mochymusic.ui.holiday
 
 import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.BlurMaskFilter
-import android.graphics.Canvas as AndroidCanvas
-import android.graphics.Paint as AndroidPaint
-import android.graphics.Path as AndroidPath
-import android.graphics.RadialGradient as AndroidRadialGradient
-import android.graphics.Shader
 import android.os.SystemClock
 import android.provider.Settings
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.datastore.preferences.core.edit
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -92,13 +58,8 @@ import com.mochyy.mochymusic.constants.HolidayDisabledKey
 import com.mochyy.mochymusic.constants.HolidayIntensityKey
 import com.mochyy.mochymusic.ui.component.HapticCue
 import com.mochyy.mochymusic.ui.component.MochyHaptics
-import com.mochyy.mochymusic.ui.component.PopupSheetState
 import com.mochyy.mochymusic.ui.component.TopToaster
 import com.mochyy.mochymusic.ui.component.damageBoundary
-import com.mochyy.mochymusic.ui.player.menu.MenuRowSurface
-import com.mochyy.mochymusic.ui.theme.CircleShape
-import com.mochyy.mochymusic.ui.theme.InterFontFamily
-import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
 import com.mochyy.mochymusic.utils.dataStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -582,340 +543,8 @@ object HolidayEngine {
 }
 
 // --------------------------------------------------------------------------------------------
-// Pre-allocated Particle Pool & Zero-GC Canvas Overlay
+// Full-Screen Vector Particle Overlay Entry
 // --------------------------------------------------------------------------------------------
-
-private const val MAX_POOL_SIZE = 64
-
-private class HolidayParticle {
-    var active = false
-    var isBurst = false
-    var kind = 0 // holiday ordinal
-    var variant = 0 // 0=spark/bokeh, 1=secondary, 2..3=hero glowing sprite
-    var depth = 1 // 0=foreground large hero, 1=midground, 2=fine background bokeh/dust
-    var x = 0f
-    var y = 0f
-    var vx = 0f
-    var vy = 0f
-    var size = 12f
-    var alpha = 1f
-    var angle = 0f
-    var spin = 0f
-    var phase = 0f
-    var life = 0f
-    var maxLife = 1f
-    var color = Color.White
-}
-
-private class HolidaySprites(
-    val hero: ImageBitmap,
-    val secondary: ImageBitmap,
-    val spark: ImageBitmap,
-)
-
-private fun bakeGlowOrb(sizePx: Int, coreArgb: Int, midArgb: Int, edgeArgb: Int): ImageBitmap {
-    val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
-    val c = AndroidCanvas(bmp)
-    val half = sizePx * 0.5f
-    val paint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
-        shader = AndroidRadialGradient(
-            half, half, half,
-            intArrayOf(coreArgb, midArgb, edgeArgb),
-            floatArrayOf(0f, 0.36f, 1f),
-            Shader.TileMode.CLAMP,
-        )
-    }
-    c.drawCircle(half, half, half, paint)
-    return bmp.asImageBitmap()
-}
-
-private fun bakeStarSpark(sizePx: Int, glowArgb: Int, coreArgb: Int): ImageBitmap {
-    val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
-    val c = AndroidCanvas(bmp)
-    val half = sizePx * 0.5f
-    val glowPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
-        shader = AndroidRadialGradient(
-            half, half, half,
-            intArrayOf(glowArgb, (glowArgb and 0x00FFFFFF) or 0x55000000, 0x00000000),
-            floatArrayOf(0f, 0.32f, 1f),
-            Shader.TileMode.CLAMP,
-        )
-    }
-    c.drawCircle(half, half, half, glowPaint)
-
-    val r = half * 0.78f
-    val inner = r * 0.20f
-    val starPath = AndroidPath().apply {
-        moveTo(half, half - r)
-        lineTo(half + inner, half - inner)
-        lineTo(half + r, half)
-        lineTo(half + inner, half + inner)
-        lineTo(half, half + r)
-        lineTo(half - inner, half + inner)
-        lineTo(half - r, half)
-        lineTo(half - inner, half - inner)
-        close()
-    }
-    val starPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
-        color = coreArgb
-        style = AndroidPaint.Style.FILL
-    }
-    c.drawPath(starPath, starPaint)
-    return bmp.asImageBitmap()
-}
-
-private fun bakeChristmasSnowflake(sizePx: Int = 96): ImageBitmap {
-    val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
-    val c = AndroidCanvas(bmp)
-    val cx = sizePx * 0.5f
-    val cy = sizePx * 0.5f
-    val r = sizePx * 0.38f
-
-    // Soft icy-white radial glow halo
-    val glow = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
-        shader = AndroidRadialGradient(
-            cx, cy, sizePx * 0.5f,
-            intArrayOf(0x66FFFFFF, 0x26B3E5FC, 0x00000000),
-            floatArrayOf(0f, 0.45f, 1f),
-            Shader.TileMode.CLAMP,
-        )
-    }
-    c.drawCircle(cx, cy, sizePx * 0.5f, glow)
-
-    fun drawCrystal(paint: AndroidPaint) {
-        val hexPath = AndroidPath()
-        val hexR = r * 0.28f
-        for (arm in 0 until 6) {
-            val rad = arm * PI / 3.0
-            val cosA = cos(rad).toFloat()
-            val sinA = sin(rad).toFloat()
-            val ex = cx + cosA * r
-            val ey = cy + sinA * r
-            c.drawLine(cx, cy, ex, ey, paint)
-
-            val hx = cx + cosA * hexR
-            val hy = cy + sinA * hexR
-            if (arm == 0) hexPath.moveTo(hx, hy) else hexPath.lineTo(hx, hy)
-
-            // Two pairs of outward dendritic chevron barbs per arm
-            for ((frac, lenFrac) in arrayOf(0.46f to 0.28f, 0.72f to 0.22f)) {
-                val bx = cx + cosA * (r * frac)
-                val by = cy + sinA * (r * frac)
-                val bLen = r * lenFrac
-                for (delta in doubleArrayOf(-0.68, 0.68)) {
-                    val a = rad + delta
-                    c.drawLine(bx, by, bx + cos(a).toFloat() * bLen, by + sin(a).toFloat() * bLen, paint)
-                }
-            }
-        }
-        hexPath.close()
-        c.drawPath(hexPath, paint)
-    }
-
-    // Blurred bloom pass + crisp crystal pass
-    val bloomPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
-        color = 0xAAFFFFFF.toInt()
-        style = AndroidPaint.Style.STROKE
-        strokeWidth = sizePx * 0.045f
-        strokeCap = AndroidPaint.Cap.ROUND
-        maskFilter = BlurMaskFilter(sizePx * 0.06f, BlurMaskFilter.Blur.NORMAL)
-    }
-    drawCrystal(bloomPaint)
-
-    val crispPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFFFFFFFF.toInt()
-        style = AndroidPaint.Style.STROKE
-        strokeWidth = sizePx * 0.022f
-        strokeCap = AndroidPaint.Cap.ROUND
-    }
-    drawCrystal(crispPaint)
-
-    val corePaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFFFFFFFF.toInt()
-        style = AndroidPaint.Style.FILL
-    }
-    c.drawCircle(cx, cy, sizePx * 0.042f, corePaint)
-    return bmp.asImageBitmap()
-}
-
-private fun bakeTetMaiBlossom(sizePx: Int = 96): ImageBitmap {
-    val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
-    val c = AndroidCanvas(bmp)
-    val cx = sizePx * 0.5f
-    val cy = sizePx * 0.5f
-    val glow = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
-        shader = AndroidRadialGradient(
-            cx, cy, sizePx * 0.5f,
-            intArrayOf(0x66FDE047, 0x22EA580C, 0x00000000),
-            floatArrayOf(0f, 0.55f, 1f),
-            Shader.TileMode.CLAMP,
-        )
-    }
-    c.drawCircle(cx, cy, sizePx * 0.5f, glow)
-    val pr = sizePx * 0.165f
-    val dist = sizePx * 0.19f
-    val petalPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
-        style = AndroidPaint.Style.FILL
-        color = 0xFFFDE047.toInt()
-    }
-    for (i in 0 until 5) {
-        val a = (i * 72.0 - 90.0) * PI / 180.0
-        val px = cx + (cos(a) * dist).toFloat()
-        val py = cy + (sin(a) * dist).toFloat()
-        petalPaint.shader = AndroidRadialGradient(
-            px, py, pr * 1.15f,
-            intArrayOf(0xFFFEF9C3.toInt(), 0xFFFACC15.toInt(), 0xFFEAB308.toInt()),
-            floatArrayOf(0f, 0.65f, 1f),
-            Shader.TileMode.CLAMP,
-        )
-        c.drawCircle(px, py, pr, petalPaint)
-    }
-    val stamen = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply { color = 0xFFEA580C.toInt() }
-    c.drawCircle(cx, cy, sizePx * 0.08f, stamen)
-    val dot = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFBEB.toInt() }
-    c.drawCircle(cx - sizePx * 0.02f, cy - sizePx * 0.02f, sizePx * 0.025f, dot)
-    return bmp.asImageBitmap()
-}
-
-private fun bakeValentineHeart(sizePx: Int = 96): ImageBitmap {
-    val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
-    val c = AndroidCanvas(bmp)
-    val cx = sizePx * 0.5f
-    val cy = sizePx * 0.52f
-    val r = sizePx * 0.30f
-
-    val glow = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
-        shader = AndroidRadialGradient(
-            cx, cy, sizePx * 0.5f,
-            intArrayOf(0x77FB7185, 0x33E11D48, 0x00000000),
-            floatArrayOf(0f, 0.48f, 1f),
-            Shader.TileMode.CLAMP,
-        )
-    }
-    c.drawCircle(cx, cy, sizePx * 0.5f, glow)
-
-    val p = AndroidPath().apply {
-        moveTo(cx, cy + r * 0.88f)
-        cubicTo(cx - r * 1.35f, cy - r * 0.05f, cx - r * 0.72f, cy - r * 1.15f, cx, cy - r * 0.34f)
-        cubicTo(cx + r * 0.72f, cy - r * 1.15f, cx + r * 1.35f, cy - r * 0.05f, cx, cy + r * 0.88f)
-        close()
-    }
-    val fill = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
-        shader = AndroidRadialGradient(
-            cx - r * 0.25f, cy - r * 0.35f, r * 1.4f,
-            intArrayOf(0xFFFDA4AF.toInt(), 0xFFF43F5E.toInt(), 0xFFBE123C.toInt()),
-            floatArrayOf(0f, 0.52f, 1f),
-            Shader.TileMode.CLAMP,
-        )
-    }
-    c.drawPath(p, fill)
-    val hi = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply { color = 0xAAFFFFFF.toInt() }
-    c.drawCircle(cx - r * 0.35f, cy - r * 0.32f, r * 0.16f, hi)
-    return bmp.asImageBitmap()
-}
-
-private fun bakeMidAutumnLantern(sizePx: Int = 96): ImageBitmap {
-    val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
-    val c = AndroidCanvas(bmp)
-    val cx = sizePx * 0.5f
-    val cy = sizePx * 0.5f
-    val glow = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
-        shader = AndroidRadialGradient(
-            cx, cy + sizePx * 0.05f, sizePx * 0.5f,
-            intArrayOf(0x88FFAB00.toInt(), 0x33FF6D00, 0x00000000),
-            floatArrayOf(0f, 0.5f, 1f),
-            Shader.TileMode.CLAMP,
-        )
-    }
-    c.drawCircle(cx, cy + sizePx * 0.05f, sizePx * 0.5f, glow)
-    val w = sizePx * 0.44f
-    val h = sizePx * 0.56f
-    val dome = AndroidPath().apply {
-        moveTo(cx - w * 0.36f, cy - h * 0.50f)
-        quadTo(cx, cy - h * 0.64f, cx + w * 0.36f, cy - h * 0.50f)
-        lineTo(cx + w * 0.52f, cy + h * 0.12f)
-        lineTo(cx + w * 0.30f, cy + h * 0.50f)
-        lineTo(cx - w * 0.30f, cy + h * 0.50f)
-        lineTo(cx - w * 0.52f, cy + h * 0.12f)
-        close()
-    }
-    val domePaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
-        shader = AndroidRadialGradient(
-            cx, cy + h * 0.22f, h * 0.72f,
-            intArrayOf(0xFFFFF9C4.toInt(), 0xFFFFAB00.toInt(), 0xFFE65100.toInt()),
-            floatArrayOf(0f, 0.45f, 1f),
-            Shader.TileMode.CLAMP,
-        )
-    }
-    c.drawPath(dome, domePaint)
-    return bmp.asImageBitmap()
-}
-
-private fun bakeNewYearBurst(sizePx: Int = 96): ImageBitmap {
-    val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
-    val c = AndroidCanvas(bmp)
-    val cx = sizePx * 0.5f
-    val cy = sizePx * 0.5f
-    val glow = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
-        shader = AndroidRadialGradient(
-            cx, cy, sizePx * 0.5f,
-            intArrayOf(0xAAFFF8DC.toInt(), 0x44FFD54F, 0x00000000),
-            floatArrayOf(0f, 0.42f, 1f),
-            Shader.TileMode.CLAMP,
-        )
-    }
-    c.drawCircle(cx, cy, sizePx * 0.5f, glow)
-    val rayPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFFFFF59D.toInt()
-        strokeWidth = sizePx * 0.028f
-        strokeCap = AndroidPaint.Cap.ROUND
-    }
-    for (i in 0 until 8) {
-        val a = i * PI / 4.0
-        val len = if (i % 2 == 0) sizePx * 0.40f else sizePx * 0.26f
-        c.drawLine(cx, cy, cx + cos(a).toFloat() * len, cy + sin(a).toFloat() * len, rayPaint)
-    }
-    val core = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt() }
-    c.drawCircle(cx, cy, sizePx * 0.06f, core)
-    return bmp.asImageBitmap()
-}
-
-@Composable
-private fun rememberHolidaySprites(holiday: Holiday): HolidaySprites? = remember(holiday) {
-    when (holiday) {
-        Holiday.CHRISTMAS -> HolidaySprites(
-            hero = bakeChristmasSnowflake(96),
-            secondary = bakeGlowOrb(64, 0xE6FFFFFF.toInt(), 0x66CBEBFF, 0x00CBEBFF),
-            spark = bakeGlowOrb(48, 0xFFFFFFFF.toInt(), 0xAAFFD54F.toInt(), 0x00FFAB00),
-        )
-        Holiday.TET -> HolidaySprites(
-            hero = bakeTetMaiBlossom(96),
-            secondary = bakeGlowOrb(64, 0xEEFECDD3.toInt(), 0x77F472B6, 0x00F472B6),
-            spark = bakeGlowOrb(48, 0xFFFFF8E1.toInt(), 0xAAFFB300.toInt(), 0x00FF6F00),
-        )
-        Holiday.NEW_YEAR -> HolidaySprites(
-            hero = bakeNewYearBurst(96),
-            secondary = bakeGlowOrb(64, 0xFFFFF8DC.toInt(), 0x88FFD54F.toInt(), 0x00FFD54F),
-            spark = bakeStarSpark(48, 0xCCFFD54F.toInt(), 0xFFFFFFFF.toInt()),
-        )
-        Holiday.VALENTINE -> HolidaySprites(
-            hero = bakeValentineHeart(96),
-            secondary = bakeGlowOrb(64, 0xEEFBCFE8.toInt(), 0x77F43F5E, 0x00F43F5E),
-            spark = bakeGlowOrb(48, 0xFFFFE4E6.toInt(), 0x99FB7185.toInt(), 0x00F43F5E),
-        )
-        Holiday.MID_AUTUMN -> HolidaySprites(
-            hero = bakeMidAutumnLantern(96),
-            secondary = bakeStarSpark(64, 0xBBFFCA28.toInt(), 0xFFFFFDE7.toInt()),
-            spark = bakeGlowOrb(48, 0xFFFFF9C4.toInt(), 0xAAFFAB00.toInt(), 0x00FF6D00),
-        )
-        Holiday.HALLOWEEN -> HolidaySprites(
-            hero = bakeGlowOrb(64, 0xFFFFE0B2.toInt(), 0x99FF6F00.toInt(), 0x00FF6F00),
-            secondary = bakeGlowOrb(64, 0xFFEDE7F6.toInt(), 0x887C4DFF.toInt(), 0x007C4DFF),
-            spark = bakeGlowOrb(48, 0xFFFFF3E0.toInt(), 0xAAFF9100.toInt(), 0x00FF6F00),
-        )
-        Holiday.NONE -> null
-    }
-}
 
 internal fun isReducedMotionEnabled(context: Context): Boolean = runCatching {
     Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
@@ -931,461 +560,6 @@ fun HolidayOverlay(
         playerProgress = playerProgress,
     )
 }
-
-@Suppress("unused")
-@Composable
-private fun LegacyHolidayOverlay(modifier: Modifier = Modifier) {
-    val context = LocalContext.current
-    val activeHoliday by HolidayEngine.effectiveHoliday.collectAsState()
-    val intensity by HolidayEngine.intensity.collectAsState()
-    val lifecycleOwner = LocalLifecycleOwner.current
-    val windowInfo = LocalWindowInfo.current
-    val density = LocalDensity.current
-    val dpPx = with(density) { 1.dp.toPx() }
-
-    val pool = remember { Array(MAX_POOL_SIZE) { HolidayParticle() } }
-    val reusablePath = remember { Path() }
-    val frameTick = remember { mutableLongStateOf(0L) }
-    val hasBurstParticles = remember { androidx.compose.runtime.mutableStateOf(false) }
-
-    fun spawnAmbient(p: HolidayParticle, holiday: Holiday, width: Float, height: Float, initialSpread: Boolean) {
-        p.active = true
-        p.isBurst = false
-        p.kind = holiday.ordinal
-        p.variant = Random.nextInt(4)
-        val depthRoll = Random.nextFloat()
-        p.depth = when {
-            depthRoll < 0.22f -> 0 // Foreground hero large glowing crystal/blossom/heart/lantern
-            depthRoll < 0.64f -> 1 // Midground crisp
-            else -> 2 // Fine bokeh/dust depth plane
-        }
-        p.color = holiday.palette[Random.nextInt(holiday.palette.size)]
-        p.phase = Random.nextFloat() * (2f * PI.toFloat())
-        p.angle = Random.nextFloat() * 360f
-        p.life = 0f
-        p.maxLife = 999f
-
-        val depthScale = when (p.depth) {
-            0 -> 1.42f
-            1 -> 0.96f
-            else -> 0.54f
-        }
-        val speedScale = when (p.depth) {
-            0 -> 1.12f
-            1 -> 0.90f
-            else -> 0.60f
-        }
-
-        when (holiday) {
-            Holiday.CHRISTMAS -> {
-                p.size = (6.5f + Random.nextFloat() * 5.5f) * depthScale * dpPx
-                p.x = Random.nextFloat() * width
-                p.y = if (initialSpread) Random.nextFloat() * height else -p.size * 2f
-                p.vx = (-14f + Random.nextFloat() * 28f) * speedScale * dpPx
-                p.vy = (24f + Random.nextFloat() * 38f) * speedScale * dpPx
-                p.spin = (-28f + Random.nextFloat() * 56f)
-                p.alpha = when (p.depth) {
-                    0 -> 0.72f + Random.nextFloat() * 0.24f
-                    1 -> 0.54f + Random.nextFloat() * 0.30f
-                    else -> 0.38f + Random.nextFloat() * 0.32f
-                }
-            }
-            Holiday.NEW_YEAR -> {
-                p.size = (6.0f + Random.nextFloat() * 5.0f) * depthScale * dpPx
-                p.x = Random.nextFloat() * width
-                p.y = if (initialSpread) Random.nextFloat() * height else -p.size * 2f
-                p.vx = (-18f + Random.nextFloat() * 36f) * speedScale * dpPx
-                p.vy = (36f + Random.nextFloat() * 52f) * speedScale * dpPx
-                p.spin = -120f + Random.nextFloat() * 240f
-                p.alpha = 0.62f + Random.nextFloat() * 0.34f
-            }
-            Holiday.TET -> {
-                p.size = (6.8f + Random.nextFloat() * 5.2f) * depthScale * dpPx
-                p.x = if (initialSpread) Random.nextFloat() * width else width * (0.12f + Random.nextFloat() * 1.05f)
-                p.y = if (initialSpread) Random.nextFloat() * height else -p.size * 2f
-                p.vx = (-36f - Random.nextFloat() * 38f) * speedScale * dpPx
-                p.vy = (32f + Random.nextFloat() * 44f) * speedScale * dpPx
-                p.spin = -90f + Random.nextFloat() * 180f
-                p.alpha = 0.65f + Random.nextFloat() * 0.30f
-            }
-            Holiday.VALENTINE -> {
-                p.size = (8.0f + Random.nextFloat() * 5.5f) * depthScale * dpPx
-                p.x = Random.nextFloat() * width
-                p.y = if (initialSpread) Random.nextFloat() * height else height + p.size * 2f
-                p.vx = (-12f + Random.nextFloat() * 24f) * speedScale * dpPx
-                p.vy = -(28f + Random.nextFloat() * 38f) * speedScale * dpPx
-                p.spin = (-14f + Random.nextFloat() * 28f)
-                p.alpha = 0.58f + Random.nextFloat() * 0.35f
-            }
-            Holiday.MID_AUTUMN -> {
-                p.size = (8.5f + Random.nextFloat() * 6.0f) * depthScale * dpPx
-                p.x = Random.nextFloat() * width
-                p.y = if (initialSpread) Random.nextFloat() * height else height + p.size * 3f
-                p.vx = (-8f + Random.nextFloat() * 16f) * speedScale * dpPx
-                p.vy = -(18f + Random.nextFloat() * 26f) * speedScale * dpPx
-                p.spin = 0f
-                p.alpha = 0.60f + Random.nextFloat() * 0.34f
-            }
-            Holiday.HALLOWEEN -> {
-                val fromLeft = Random.nextBoolean()
-                p.size = (8.5f + Random.nextFloat() * 5.5f) * depthScale * dpPx
-                p.x = if (initialSpread) Random.nextFloat() * width else if (fromLeft) -p.size * 2f else width + p.size * 2f
-                p.y = height * (0.06f + Random.nextFloat() * 0.72f)
-                val speed = (58f + Random.nextFloat() * 58f) * speedScale * dpPx
-                p.vx = if (fromLeft) speed else -speed
-                p.vy = (-18f + Random.nextFloat() * 36f) * dpPx
-                p.spin = 0f
-                p.alpha = 0.62f + Random.nextFloat() * 0.32f
-            }
-            Holiday.NONE -> p.active = false
-        }
-    }
-
-    fun spawnBurst(event: HolidayBurstEvent, width: Float, height: Float) {
-        if (width <= 0f || height <= 0f || event.holiday == Holiday.NONE) return
-        val origin = event.origin ?: when (event.holiday) {
-            Holiday.NEW_YEAR -> Offset(
-                width * (0.25f + Random.nextFloat() * 0.50f),
-                height * (0.18f + Random.nextFloat() * 0.20f),
-            )
-            else -> Offset(width * 0.5f, height * 0.28f)
-        }
-        var spawned = 0
-        for (p in pool) {
-            if (spawned >= event.count) break
-            if (!p.active || !p.isBurst) {
-                p.active = true
-                p.isBurst = true
-                p.kind = event.holiday.ordinal
-                p.variant = Random.nextInt(4)
-                p.color = event.holiday.palette[Random.nextInt(event.holiday.palette.size)]
-                p.x = origin.x
-                p.y = origin.y
-                val theta = Random.nextFloat() * (2f * PI.toFloat())
-                val speed = (95f + Random.nextFloat() * 220f) * dpPx
-                p.vx = cos(theta) * speed
-                p.vy = sin(theta) * speed - 65f * dpPx
-                p.size = (5.5f + Random.nextFloat() * 7f) * dpPx
-                p.angle = Random.nextFloat() * 360f
-                p.spin = -240f + Random.nextFloat() * 480f
-                p.phase = Random.nextFloat() * 6.28f
-                p.life = 0f
-                p.maxLife = 1.6f + Random.nextFloat() * 1.1f
-                p.alpha = 0.95f
-                spawned++
-            }
-        }
-        hasBurstParticles.value = true
-    }
-
-    val canvasSize = remember { arrayOf(Size.Zero) }
-
-    LaunchedEffect(Unit) {
-        HolidayEngine.bursts.collect { event ->
-            if (!isReducedMotionEnabled(context)) {
-                val sz = canvasSize[0]
-                if (sz.width > 0f && sz.height > 0f) {
-                    spawnBurst(event, sz.width, sz.height)
-                }
-            }
-        }
-    }
-
-    LaunchedEffect(activeHoliday, intensity, lifecycleOwner, windowInfo) {
-        if (activeHoliday == Holiday.NONE) {
-            for (p in pool) if (!p.isBurst) p.active = false
-        }
-        if (isReducedMotionEnabled(context)) return@LaunchedEffect
-
-        snapshotFlow {
-            windowInfo.isWindowFocused &&
-                lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) &&
-                (activeHoliday != Holiday.NONE || hasBurstParticles.value)
-        }.collectLatest { shouldRun ->
-            if (!shouldRun) return@collectLatest
-            var lastNs = -1L
-            var ambientInitializedKey = -1
-            var lastNewYearBurstMs = 0L
-
-            while (isActive) {
-                withFrameNanos { nowNs ->
-                    val sz = canvasSize[0]
-                    val w = sz.width
-                    val h = sz.height
-                    if (w <= 0f || h <= 0f) {
-                        lastNs = nowNs
-                        return@withFrameNanos
-                    }
-                    val dt = if (lastNs < 0L) 0.016f else ((nowNs - lastNs) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
-                    lastNs = nowNs
-
-                    val initKey = activeHoliday.ordinal * 10 + intensity.ordinal
-                    if (activeHoliday != Holiday.NONE && ambientInitializedKey != initKey) {
-                        ambientInitializedKey = initKey
-                        val scaled = (activeHoliday.maxParticles * intensity.particleScale).roundToInt()
-                        val cap = scaled.coerceIn(12, MAX_POOL_SIZE - 16)
-                        for (i in 0 until MAX_POOL_SIZE) {
-                            if (i < cap && !pool[i].isBurst) {
-                                spawnAmbient(pool[i], activeHoliday, w, h, initialSpread = true)
-                            } else if (!pool[i].isBurst) {
-                                pool[i].active = false
-                            }
-                        }
-                    }
-
-                    // Periodic subtle New Year fireworks burst
-                    if (activeHoliday == Holiday.NEW_YEAR) {
-                        val nowMs = nowNs / 1_000_000L
-                        if (nowMs - lastNewYearBurstMs > 2800L) {
-                            lastNewYearBurstMs = nowMs
-                            spawnBurst(
-                                HolidayBurstEvent(
-                                    Holiday.NEW_YEAR,
-                                    count = 16,
-                                    origin = Offset(w * (0.2f + Random.nextFloat() * 0.6f), h * (0.14f + Random.nextFloat() * 0.22f)),
-                                ),
-                                w,
-                                h,
-                            )
-                        }
-                    }
-
-                    var anyBurstLeft = false
-                    val timeSec = nowNs / 1_000_000_000f
-                    for (p in pool) {
-                        if (!p.active) continue
-                        p.life += dt
-                        if (p.isBurst) {
-                            if (p.life >= p.maxLife) {
-                                p.active = false
-                                continue
-                            }
-                            anyBurstLeft = true
-                            p.vy += 260f * dpPx * dt
-                            p.vx *= (1f - 0.8f * dt).coerceAtLeast(0.85f)
-                            p.x += p.vx * dt
-                            p.y += p.vy * dt
-                            p.angle += p.spin * dt
-                        } else {
-                            p.x += (p.vx + sin(timeSec * 1.4f + p.phase) * 14f * dpPx) * dt
-                            p.y += p.vy * dt
-                            p.angle += p.spin * dt
-                            val offscreen = p.x < -p.size * 4f || p.x > w + p.size * 4f ||
-                                p.y < -p.size * 4f || p.y > h + p.size * 4f
-                            if (offscreen) {
-                                if (activeHoliday != Holiday.NONE && p.kind == activeHoliday.ordinal) {
-                                    spawnAmbient(p, activeHoliday, w, h, initialSpread = false)
-                                } else {
-                                    p.active = false
-                                }
-                            }
-                        }
-                    }
-                    hasBurstParticles.value = anyBurstLeft
-                    frameTick.longValue = nowNs
-                }
-            }
-        }
-    }
-
-    if (activeHoliday == Holiday.NONE && !hasBurstParticles.value) return
-
-    val sprites = rememberHolidaySprites(activeHoliday)
-
-    Canvas(
-        modifier = modifier
-            .fillMaxSize()
-            .damageBoundary(),
-    ) {
-        canvasSize[0] = size
-        val tick = frameTick.longValue
-        val timeSec = tick / 1_000_000_000f
-        for (p in pool) {
-            if (!p.active) continue
-            val fade = if (p.isBurst) (1f - (p.life / p.maxLife)).coerceIn(0f, 1f) else 1f
-            val effectiveAlpha = (p.alpha * fade).coerceIn(0f, 1f)
-            if (effectiveAlpha <= 0.01f) continue
-            drawHolidayParticle(p, effectiveAlpha, timeSec, reusablePath, if (p.kind == activeHoliday.ordinal) sprites else null)
-        }
-    }
-}
-
-private fun DrawScope.drawCenteredSprite(
-    bitmap: ImageBitmap,
-    cx: Float,
-    cy: Float,
-    diameter: Float,
-    alpha: Float,
-    angleDeg: Float = 0f,
-    scaleX: Float = 1f,
-    scaleY: Float = 1f,
-) {
-    val d = diameter.roundToInt().coerceAtLeast(4)
-    val half = d / 2
-    if (angleDeg == 0f && scaleX == 1f && scaleY == 1f) {
-        drawImage(
-            image = bitmap,
-            dstOffset = IntOffset(cx.roundToInt() - half, cy.roundToInt() - half),
-            dstSize = IntSize(d, d),
-            alpha = alpha,
-        )
-    } else {
-        withTransform({
-            translate(left = cx, top = cy)
-            if (angleDeg != 0f) rotate(degrees = angleDeg, pivot = Offset.Zero)
-            if (scaleX != 1f || scaleY != 1f) scale(scaleX = scaleX, scaleY = scaleY, pivot = Offset.Zero)
-        }) {
-            drawImage(
-                image = bitmap,
-                dstOffset = IntOffset(-half, -half),
-                dstSize = IntSize(d, d),
-                alpha = alpha,
-            )
-        }
-    }
-}
-
-private fun DrawScope.drawHolidayParticle(
-    p: HolidayParticle,
-    alpha: Float,
-    timeSec: Float,
-    path: Path,
-    sprites: HolidaySprites? = null,
-) {
-    val c = p.color.copy(alpha = alpha)
-    when (p.kind) {
-        Holiday.CHRISTMAS.ordinal -> {
-            if (sprites != null) {
-                when {
-                    p.depth == 2 && p.variant == 0 -> {
-                        val tw = 0.55f + 0.45f * abs(sin(timeSec * 2.4f + p.phase))
-                        drawCenteredSprite(sprites.spark, p.x, p.y, p.size * 2.1f, (alpha * tw).coerceIn(0f, 1f))
-                    }
-                    p.variant == 0 -> {
-                        drawCenteredSprite(sprites.secondary, p.x, p.y, p.size * 2.2f, alpha * 0.85f)
-                    }
-                    else -> {
-                        drawCenteredSprite(sprites.hero, p.x, p.y, p.size * 2.45f, alpha, angleDeg = p.angle)
-                    }
-                }
-            } else {
-                drawCircle(color = c, radius = p.size * 0.55f, center = Offset(p.x, p.y))
-            }
-        }
-        Holiday.NEW_YEAR.ordinal -> {
-            if (p.isBurst && p.variant <= 1) {
-                val tailX = p.x - p.vx * 0.055f
-                val tailY = p.y - p.vy * 0.055f
-                if (sprites != null) {
-                    drawCenteredSprite(sprites.spark, p.x, p.y, p.size * 2.4f, alpha)
-                }
-                drawLine(
-                    color = c,
-                    start = Offset(tailX, tailY),
-                    end = Offset(p.x, p.y),
-                    strokeWidth = (p.size * 0.28f).coerceAtLeast(1.8f),
-                    cap = StrokeCap.Round,
-                )
-            } else if (sprites != null && p.variant <= 1) {
-                val tw = 0.45f + 0.55f * abs(sin(timeSec * 2.8f + p.phase))
-                val bmp = if (p.depth == 0) sprites.hero else sprites.spark
-                drawCenteredSprite(bmp, p.x, p.y, p.size * (2.1f + 0.45f * tw), (alpha * tw).coerceIn(0f, 1f), angleDeg = p.angle * 0.25f)
-            } else {
-                val flip = 0.28f + 0.72f * abs(cos(timeSec * 3.8f + p.phase))
-                withTransform({
-                    rotate(degrees = p.angle, pivot = Offset(p.x, p.y))
-                    scale(scaleX = flip, scaleY = 1f, pivot = Offset(p.x, p.y))
-                }) {
-                    drawRect(
-                        color = c,
-                        topLeft = Offset(p.x - p.size * 0.55f, p.y - p.size * 0.26f),
-                        size = Size(p.size * 1.1f, p.size * 0.52f),
-                    )
-                }
-            }
-        }
-        Holiday.TET.ordinal -> {
-            val flutter = 0.48f + 0.52f * abs(cos(timeSec * 2.4f + p.phase))
-            if (sprites != null && p.variant == 0) {
-                drawCenteredSprite(sprites.hero, p.x, p.y, p.size * 2.3f, alpha, angleDeg = p.angle, scaleY = flutter)
-            } else if (sprites != null && p.variant == 3) {
-                val tw = 0.6f + 0.4f * abs(sin(timeSec * 2.2f + p.phase))
-                drawCenteredSprite(sprites.spark, p.x, p.y, p.size * 1.9f, (alpha * tw).coerceIn(0f, 1f))
-            } else {
-                withTransform({
-                    rotate(degrees = p.angle, pivot = Offset(p.x, p.y))
-                    scale(scaleX = 1f, scaleY = flutter, pivot = Offset(p.x, p.y))
-                }) {
-                    drawOval(
-                        color = c,
-                        topLeft = Offset(p.x - p.size * 0.62f, p.y - p.size * 0.36f),
-                        size = Size(p.size * 1.24f, p.size * 0.72f),
-                    )
-                }
-            }
-        }
-        Holiday.VALENTINE.ordinal -> {
-            if (sprites != null) {
-                val pulse = 1f + sin(timeSec * 2.8f + p.phase) * 0.10f
-                val bmp = when {
-                    p.variant == 0 -> sprites.spark
-                    p.depth == 2 -> sprites.secondary
-                    else -> sprites.hero
-                }
-                drawCenteredSprite(bmp, p.x, p.y, p.size * 2.25f * pulse, alpha, angleDeg = p.angle * 0.15f)
-            } else {
-                drawCircle(color = c, radius = p.size * 0.55f, center = Offset(p.x, p.y))
-            }
-        }
-        Holiday.MID_AUTUMN.ordinal -> {
-            val twinkle = (0.72f + 0.28f * sin(timeSec * 2.5f + p.phase)).coerceIn(0.35f, 1f)
-            val a = (alpha * twinkle).coerceIn(0f, 1f)
-            if (sprites != null) {
-                val bmp = when {
-                    p.variant == 0 -> sprites.secondary
-                    p.depth == 2 -> sprites.spark
-                    else -> sprites.hero
-                }
-                drawCenteredSprite(bmp, p.x, p.y, p.size * 2.4f, a)
-            } else {
-                drawCircle(color = c.copy(alpha = a), radius = p.size * 0.5f, center = Offset(p.x, p.y))
-            }
-        }
-        Holiday.HALLOWEEN.ordinal -> {
-            if (p.variant <= 1 && sprites != null) {
-                val glow = (0.52f + 0.48f * sin(timeSec * 4.2f + p.phase)).coerceIn(0.25f, 1f)
-                val bmp = if (p.variant == 0) sprites.spark else sprites.secondary
-                drawCenteredSprite(bmp, p.x, p.y, p.size * 2.0f, (alpha * glow).coerceIn(0f, 1f))
-            } else {
-                val flap = 0.45f + 0.55f * abs(sin(timeSec * 9f + p.phase))
-                val r = p.size
-                if (sprites != null) {
-                    drawCenteredSprite(sprites.secondary, p.x, p.y, r * 1.9f, alpha * 0.35f)
-                }
-                withTransform({
-                    scale(scaleX = 1f, scaleY = flap, pivot = Offset(p.x, p.y))
-                }) {
-                    path.reset()
-                    path.moveTo(p.x - r, p.y + r * 0.15f)
-                    path.quadraticTo(p.x - r * 0.55f, p.y - r * 0.65f, p.x - r * 0.18f, p.y - r * 0.15f)
-                    path.lineTo(p.x, p.y - r * 0.40f)
-                    path.lineTo(p.x + r * 0.18f, p.y - r * 0.15f)
-                    path.quadraticTo(p.x + r * 0.55f, p.y - r * 0.65f, p.x + r, p.y + r * 0.15f)
-                    path.lineTo(p.x + r * 0.35f, p.y + r * 0.25f)
-                    path.lineTo(p.x, p.y + r * 0.55f)
-                    path.lineTo(p.x - r * 0.35f, p.y + r * 0.25f)
-                    path.close()
-                    drawPath(path = path, color = Color(0xFF1A1622).copy(alpha = alpha * 0.94f))
-                    drawPath(path = path, color = c.copy(alpha = alpha * 0.45f))
-                }
-            }
-        }
-    }
-}
-
-// --------------------------------------------------------------------------------------------
-// Subtle Micro-Decorations (Home Logo Santa Hat / Moon / Li Xi Dot / Bat / Sparkle)
-// --------------------------------------------------------------------------------------------
 
 // --------------------------------------------------------------------------------------------
 // Behind-UI Seasonal Background Layer (static cached shaders + vector silhouettes = 0 FPS overhead)
@@ -1638,37 +812,8 @@ private fun buildHolidayMotifPath(holiday: Holiday, w: Float, h: Float): Path = 
     }
 }
 
-internal fun Holiday.backdropResId(): Int? = when (this) {
-    Holiday.CHRISTMAS -> R.drawable.holiday_bg_christmas
-    Holiday.TET -> R.drawable.holiday_bg_tet
-    Holiday.NEW_YEAR -> R.drawable.holiday_bg_newyear
-    Holiday.VALENTINE -> R.drawable.holiday_bg_valentine
-    Holiday.HALLOWEEN -> R.drawable.holiday_bg_halloween
-    Holiday.MID_AUTUMN -> R.drawable.holiday_bg_midautumn
-    Holiday.NONE -> null
-}
 
-internal fun Holiday.canopyResId(): Int? = when (this) {
-    Holiday.CHRISTMAS -> R.drawable.holiday_canopy_christmas
-    Holiday.TET -> R.drawable.holiday_canopy_tet
-    Holiday.NEW_YEAR -> R.drawable.holiday_canopy_newyear
-    Holiday.VALENTINE -> R.drawable.holiday_canopy_valentine
-    Holiday.HALLOWEEN -> R.drawable.holiday_canopy_halloween
-    Holiday.MID_AUTUMN -> R.drawable.holiday_canopy_midautumn
-    Holiday.NONE -> null
-}
-
-private fun Holiday.heroColorGrade(): Color = when (this) {
-    Holiday.CHRISTMAS -> Color(0xFF161009)
-    Holiday.TET -> Color(0xFF2B0B06)
-    Holiday.NEW_YEAR -> Color(0xFF161106)
-    Holiday.VALENTINE -> Color(0xFF2B0A18)
-    Holiday.HALLOWEEN -> Color(0xFF150A22)
-    Holiday.MID_AUTUMN -> Color(0xFF0A1126)
-    Holiday.NONE -> Color.Transparent
-}
-
-private data class CanopyLight(
+private data class DockFlake(
     val xFrac: Float,
     val yFrac: Float,
     val sizeDp: Float,
@@ -1676,341 +821,215 @@ private data class CanopyLight(
     val phase: Float,
 )
 
-private fun buildCanopyLights(holiday: Holiday): List<CanopyLight> {
-    val rng = Random(holiday.ordinal * 4999 + 131)
-    return List(14) { idx ->
-        val x = (idx + 0.35f + rng.nextFloat() * 0.3f) / 14f
-        val edgeDepth = abs(x - 0.5f) * 2f
-        val maxY = 0.28f + edgeDepth * edgeDepth * 0.44f
-        val y = 0.06f + rng.nextFloat() * maxY
-        CanopyLight(
-            xFrac = x.coerceIn(0.04f, 0.96f),
-            yFrac = y.coerceIn(0.06f, 0.76f),
-            sizeDp = 6.5f + rng.nextFloat() * 6.5f,
-            speed = 1.5f + rng.nextFloat() * 2.2f,
-            phase = rng.nextFloat() * (2f * PI.toFloat()),
-        )
-    }
-}
-
-/**
- * Refined Mochy-style living top-border seasonal canopy pinned cleanly behind the Home header
- * & glass source pills, fading gracefully on scroll so sticky glass chrome stays spotless.
- */
-@Composable
-fun HolidayTopCanopy(
-    modifier: Modifier = Modifier,
-    scrollProgress: () -> Float = { 0f },
-    animate: Boolean = true,
+private fun buildSnowDriftPath(
+    path: Path,
+    startX: Float,
+    endX: Float,
+    lobeW: Float,
+    lobes: Int,
+    maxDepth: Float,
+    yOffset: Float,
+    depthScale: Float,
+    seed: Int,
 ) {
-    val activeHoliday by HolidayEngine.effectiveHoliday.collectAsState()
-    val backdropEnabled by HolidayEngine.backdropEnabled.collectAsState()
-    val intensity by HolidayEngine.intensity.collectAsState()
-    if (activeHoliday == Holiday.NONE || !backdropEnabled) return
-    val canopyRes = activeHoliday.canopyResId() ?: return
-    val sprites = rememberHolidaySprites(activeHoliday)
-    val lights = remember(activeHoliday) { buildCanopyLights(activeHoliday) }
-    val phase = if (animate) rememberHolidayCharmPhase(activeHoliday) else null
-
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(225.dp)
-            .graphicsLayer {
-                val sc = scrollProgress().coerceIn(0f, 1f)
-                val t = phase?.value ?: 0f
-                val swayScale = if (animate) 1.035f + sin(t * 0.68f) * 0.012f else 1.02f
-                scaleX = swayScale
-                scaleY = swayScale
-                transformOrigin = TransformOrigin(0.5f, 0f)
-                translationX = if (animate) sin(t * 0.52f) * 3.dp.toPx() else 0f
-                translationY = -sc * 38.dp.toPx()
-                alpha = (1f - sc * 0.88f).coerceIn(0f, 1f)
-            },
-    ) {
-        Image(
-            painter = painterResource(canopyRes),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            alignment = Alignment.TopCenter,
-            alpha = intensity.canopyAlpha,
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                .drawWithContent {
-                    drawContent()
-                    drawRect(
-                        brush = Brush.verticalGradient(
-                            0.0f to Color.Black,
-                            0.50f to Color.Black,
-                            0.82f to Color(0x66000000),
-                            1.0f to Color.Transparent,
-                        ),
-                        blendMode = BlendMode.DstIn,
-                    )
-                },
-        )
-        // Subtle status-bar readability scrim so white clock/logo/chips remain crisp on OLED
-        Spacer(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(68.dp)
-                .align(Alignment.TopCenter)
-                .drawWithCache {
-                    val scrim = Brush.verticalGradient(
-                        0.0f to Color.Black.copy(alpha = 0.42f),
-                        0.65f to Color.Black.copy(alpha = 0.14f),
-                        1.0f to Color.Transparent,
-                    )
-                    onDrawBehind { drawRect(scrim) }
-                },
-        )
-        if (animate && sprites != null && phase != null) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val t = phase.value
-                val w = size.width
-                val h = size.height
-                val dpPx = density
-                val baseBoost = intensity.canopyAlpha
-                for (light in lights) {
-                    val pulse = 0.22f + 0.78f * (0.5f + 0.5f * sin(t * light.speed + light.phase))
-                    val dia = light.sizeDp * dpPx * (0.80f + 0.30f * pulse)
-                    drawCenteredSprite(
-                        bitmap = sprites.spark,
-                        cx = w * light.xFrac,
-                        cy = h * light.yFrac,
-                        diameter = dia,
-                        alpha = ((0.24f + 0.56f * pulse) * baseBoost).coerceIn(0f, 0.85f),
-                    )
-                }
-            }
+    path.reset()
+    path.moveTo(startX, yOffset)
+    path.lineTo(endX, yOffset)
+    path.quadraticTo(
+        endX - lobeW * 0.15f,
+        yOffset + maxDepth * 0.48f * depthScale,
+        endX - lobeW * 0.38f,
+        yOffset + maxDepth * 0.42f * depthScale,
+    )
+    for (i in lobes - 1 downTo 0) {
+        val xRight = startX + (i + 1) * lobeW
+        val xLeft = startX + i * lobeW
+        val xMid = (xLeft + xRight) * 0.5f
+        val hSeed = ((i * 29 + seed * 17 + 7) % 7) / 6f
+        val dip = maxDepth * (0.58f + 0.52f * hSeed) * depthScale
+        val valley = maxDepth * (0.34f + 0.22f * (((i + seed) * 13) % 4) / 3f) * depthScale
+        if (i == 0) {
+            path.quadraticTo(xMid, yOffset + dip, startX, yOffset + maxDepth * 0.30f * depthScale)
+        } else {
+            path.quadraticTo(xMid, yOffset + dip, xLeft, yOffset + valley)
         }
     }
+    path.close()
 }
 
 /**
- * Clean, understated seasonal color harmony inside HeroCarousel (under HeroScrims) that keeps
- * Mochy's full-bleed album artwork razor-sharp in the center with zero duplicate canopy stacking.
+ * Zero-allocation cached 3D snow-cap / seasonal frost clinging along the top edge of glass chrome.
+ * Paths & gradient Brushes are built once inside drawWithCache and reused across all frames.
  */
-@Composable
-fun HeroHolidayAtmosphere(modifier: Modifier = Modifier) {
-    val activeHoliday by HolidayEngine.effectiveHoliday.collectAsState()
-    val backdropEnabled by HolidayEngine.backdropEnabled.collectAsState()
-    val intensity by HolidayEngine.intensity.collectAsState()
-    if (activeHoliday == Holiday.NONE || !backdropEnabled) return
-    val bgRes = activeHoliday.backdropResId() ?: return
-    val grade = remember(activeHoliday) { activeHoliday.heroColorGrade() }
-
-    Box(modifier = modifier.fillMaxSize()) {
-        // Whisper-light seasonal color-grade wash over Hero artwork
-        Spacer(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(grade.copy(alpha = (intensity.heroTintAlpha * 0.48f).coerceIn(0.06f, 0.16f))),
-        )
-        // Edge-only scenic nuance keeping center cover portrait & title completely unobstructed
-        Image(
-            painter = painterResource(bgRes),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            alpha = intensity.heroTintAlpha,
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                .drawWithContent {
-                    drawContent()
-                    drawRect(
-                        brush = Brush.verticalGradient(
-                            0.0f to Color(0xCC000000),
-                            0.24f to Color(0x55000000),
-                            0.52f to Color(0x14000000),
-                            0.84f to Color(0x22000000),
-                            1.0f to Color.Transparent,
-                        ),
-                        blendMode = BlendMode.DstIn,
-                    )
-                },
-        )
-    }
-}
-
-/**
- * Sculpted 3D snow-cap / seasonal frost clinging cleanly along the top edge of a glass pill,
- * chip, avatar, mini-player, or dock (matching crisp pure-white puffy snow mounds on OLED glass).
- */
-internal fun DrawScope.drawHolidaySnowCap(
+private fun Modifier.holidaySnowCap(
     holiday: Holiday,
     compact: Boolean,
-    alphaMul: Float,
-    path: Path,
-    seed: Int = 0,
-) {
+    seed: Int,
+    alphaProvider: () -> Float,
+): Modifier = drawWithCache {
     val w = size.width
     val h = size.height
-    if (w <= 2f || h <= 2f || alphaMul <= 0.01f) return
-    val dpPx = density
-    val a = alphaMul.coerceIn(0f, 1f)
+    if (w <= 2f || h <= 2f || holiday == Holiday.NONE) {
+        onDrawBehind {}
+    } else {
+        val dpPx = density
+        when (holiday) {
+            Holiday.CHRISTMAS -> {
+                val baseDepth = (if (compact) 4.4f else 7.4f) * dpPx
+                val maxDepth = baseDepth.coerceAtMost(h * (if (compact) 0.34f else 0.24f))
+                val startX = w * (if (compact) 0.04f else 0.015f)
+                val endX = w * (if (compact) 0.96f else 0.985f)
+                val span = (endX - startX).coerceAtLeast(1f)
+                val lobes = if (compact) 4 else 8
+                val lobeW = span / lobes
 
-    when (holiday) {
-        Holiday.CHRISTMAS -> {
-            val baseDepth = (if (compact) 4.4f else 7.4f) * dpPx
-            val maxDepth = baseDepth.coerceAtMost(h * (if (compact) 0.34f else 0.24f))
-            val startX = w * (if (compact) 0.04f else 0.015f)
-            val endX = w * (if (compact) 0.96f else 0.985f)
-            val span = (endX - startX).coerceAtLeast(1f)
-            val lobes = if (compact) 4 else 8
-            val lobeW = span / lobes
+                val shadowPath = Path()
+                val fillPath = Path()
+                buildSnowDriftPath(shadowPath, startX, endX, lobeW, lobes, maxDepth, 1.6f * dpPx, 1.06f, seed)
+                buildSnowDriftPath(fillPath, startX, endX, lobeW, lobes, maxDepth, 0f, 1.0f, seed)
 
-            fun buildDriftPath(yOffset: Float, depthScale: Float) {
-                path.reset()
-                path.moveTo(startX, yOffset)
-                path.lineTo(endX, yOffset)
-                // Taper softly down right shoulder
-                path.quadraticTo(
-                    endX - lobeW * 0.15f,
-                    yOffset + maxDepth * 0.48f * depthScale,
-                    endX - lobeW * 0.38f,
-                    yOffset + maxDepth * 0.42f * depthScale,
-                )
-                // Sculpted puffy undulating snowdrift lobes from right to left
-                for (i in lobes - 1 downTo 0) {
-                    val xRight = startX + (i + 1) * lobeW
-                    val xLeft = startX + i * lobeW
-                    val xMid = (xLeft + xRight) * 0.5f
-                    val hSeed = ((i * 29 + seed * 17 + 7) % 7) / 6f
-                    val dip = maxDepth * (0.58f + 0.52f * hSeed) * depthScale
-                    val valley = maxDepth * (0.34f + 0.22f * (((i + seed) * 13) % 4) / 3f) * depthScale
-                    if (i == 0) {
-                        path.quadraticTo(xMid, yOffset + dip, startX, yOffset + maxDepth * 0.30f * depthScale)
-                    } else {
-                        path.quadraticTo(xMid, yOffset + dip, xLeft, yOffset + valley)
-                    }
-                }
-                path.close()
-            }
-
-            // 1. Soft drop shadow right beneath the snow cap so it reads 3D on frosted glass
-            buildDriftPath(yOffset = 1.6f * dpPx, depthScale = 1.06f)
-            drawPath(path = path, color = Color.Black.copy(alpha = 0.44f * a))
-
-            // 2. Crisp solid bright-white puffy snow cap with subtle icy-blue underside shading
-            buildDriftPath(yOffset = 0f, depthScale = 1.0f)
-            drawPath(
-                path = path,
-                brush = Brush.verticalGradient(
-                    0.0f to Color.White.copy(alpha = 0.98f * a),
-                    0.58f to Color(0xFFF2F8FF).copy(alpha = 0.96f * a),
-                    1.0f to Color(0xFFCDE4FA).copy(alpha = 0.92f * a),
+                val snowBrush = Brush.verticalGradient(
+                    0.0f to Color(0xFAFFFFFF),
+                    0.58f to Color(0xF5F2F8FF),
+                    1.0f to Color(0xEBCDE4FA),
                     startY = 0f,
                     endY = maxDepth * 1.15f,
-                ),
-            )
+                )
+                val crestStart = Offset(startX + span * 0.08f, 0.9f * dpPx)
+                val crestEnd = Offset(endX - span * 0.08f, 0.9f * dpPx)
+                val crestStroke = 1.1f * dpPx
+                val sparks = if (!compact) {
+                    Array(4) { s ->
+                        Offset(
+                            startX + span * (0.14f + s * 0.24f),
+                            maxDepth * (0.28f + (s % 2) * 0.16f),
+                        )
+                    }
+                } else emptyArray()
+                val sparkR = 1.15f * dpPx
 
-            // 3. Crisp top highlight crest + tiny frost sparkle dots perched on snow
-            drawLine(
-                color = Color.White.copy(alpha = 0.95f * a),
-                start = Offset(startX + span * 0.08f, 0.9f * dpPx),
-                end = Offset(endX - span * 0.08f, 0.9f * dpPx),
-                strokeWidth = 1.1f * dpPx,
-                cap = StrokeCap.Round,
-            )
-            if (!compact) {
-                val sparkCount = 4
-                for (s in 0 until sparkCount) {
-                    val sx = startX + span * (0.14f + s * 0.24f)
-                    val sy = maxDepth * (0.28f + (s % 2) * 0.16f)
-                    drawCircle(color = Color.White.copy(alpha = 0.95f * a), radius = 1.15f * dpPx, center = Offset(sx, sy))
+                onDrawBehind {
+                    val a = alphaProvider().coerceIn(0f, 1f)
+                    if (a <= 0.01f) return@onDrawBehind
+                    drawPath(path = shadowPath, color = Color.Black, alpha = 0.44f * a)
+                    drawPath(path = fillPath, brush = snowBrush, alpha = a)
+                    drawLine(
+                        color = Color.White,
+                        start = crestStart,
+                        end = crestEnd,
+                        strokeWidth = crestStroke,
+                        cap = StrokeCap.Round,
+                        alpha = 0.95f * a,
+                    )
+                    for (pt in sparks) {
+                        drawCircle(color = Color.White, radius = sparkR, center = pt, alpha = 0.95f * a)
+                    }
                 }
             }
-        }
-        Holiday.TET -> {
-            val depth = (if (compact) 3.4f else 5.2f) * dpPx
-            drawRect(
-                brush = Brush.verticalGradient(
-                    0.0f to Color(0xFFFFD54F).copy(alpha = 0.45f * a),
-                    0.55f to Color(0xFFFF80AB).copy(alpha = 0.18f * a),
+            Holiday.TET -> {
+                val depth = (if (compact) 3.4f else 5.2f) * dpPx
+                val wash = Brush.verticalGradient(
+                    0.0f to Color(0x73FFD54F),
+                    0.55f to Color(0x2EFF80AB),
                     1.0f to Color.Transparent,
                     startY = 0f,
                     endY = depth,
-                ),
-                size = Size(w, depth),
-            )
-            val petals = if (compact) 3 else 7
-            for (i in 0 until petals) {
-                val px = w * (0.12f + i * (0.76f / (petals - 1).coerceAtLeast(1)))
-                val py = (1.5f + (i % 2) * 1.6f) * dpPx
-                val pc = if (i % 2 == 0) Color(0xFFFDE047) else Color(0xFFF9A8D4)
-                drawOval(
-                    color = pc.copy(alpha = 0.88f * a),
-                    topLeft = Offset(px - 2.6f * dpPx, py - 1.3f * dpPx),
-                    size = Size(5.2f * dpPx, 2.6f * dpPx),
                 )
+                val petals = if (compact) 3 else 7
+                val petalPositions = Array(petals) { i ->
+                    Offset(
+                        w * (0.12f + i * (0.76f / (petals - 1).coerceAtLeast(1))) - 2.6f * dpPx,
+                        (1.5f + (i % 2) * 1.6f) * dpPx - 1.3f * dpPx,
+                    )
+                }
+                val petalSize = Size(5.2f * dpPx, 2.6f * dpPx)
+                onDrawBehind {
+                    val a = alphaProvider().coerceIn(0f, 1f)
+                    if (a <= 0.01f) return@onDrawBehind
+                    drawRect(brush = wash, size = Size(w, depth), alpha = a)
+                    for (i in petalPositions.indices) {
+                        val pc = if (i % 2 == 0) Color(0xFFFDE047) else Color(0xFFF9A8D4)
+                        drawOval(color = pc, topLeft = petalPositions[i], size = petalSize, alpha = 0.88f * a)
+                    }
+                }
             }
-        }
-        Holiday.NEW_YEAR -> {
-            val depth = (if (compact) 3.2f else 4.8f) * dpPx
-            drawRect(
-                brush = Brush.verticalGradient(
-                    0.0f to Color(0xFFFFF59D).copy(alpha = 0.48f * a),
+            Holiday.NEW_YEAR -> {
+                val depth = (if (compact) 3.2f else 4.8f) * dpPx
+                val wash = Brush.verticalGradient(
+                    0.0f to Color(0x7AFFF59D),
                     1.0f to Color.Transparent,
                     startY = 0f,
                     endY = depth,
-                ),
-                size = Size(w, depth),
-            )
-            drawLine(
-                color = Color(0xFFFFD54F).copy(alpha = 0.78f * a),
-                start = Offset(w * 0.08f, 0.8f * dpPx),
-                end = Offset(w * 0.92f, 0.8f * dpPx),
-                strokeWidth = 1.2f * dpPx,
-                cap = StrokeCap.Round,
-            )
-        }
-        Holiday.VALENTINE -> {
-            val depth = (if (compact) 3.6f else 5.4f) * dpPx
-            drawRect(
-                brush = Brush.verticalGradient(
-                    0.0f to Color(0xFFFBCFE8).copy(alpha = 0.46f * a),
-                    0.6f to Color(0xFFF43F5E).copy(alpha = 0.18f * a),
+                )
+                val lineStart = Offset(w * 0.08f, 0.8f * dpPx)
+                val lineEnd = Offset(w * 0.92f, 0.8f * dpPx)
+                val lineStroke = 1.2f * dpPx
+                onDrawBehind {
+                    val a = alphaProvider().coerceIn(0f, 1f)
+                    if (a <= 0.01f) return@onDrawBehind
+                    drawRect(brush = wash, size = Size(w, depth), alpha = a)
+                    drawLine(
+                        color = Color(0xFFFFD54F),
+                        start = lineStart,
+                        end = lineEnd,
+                        strokeWidth = lineStroke,
+                        cap = StrokeCap.Round,
+                        alpha = 0.78f * a,
+                    )
+                }
+            }
+            Holiday.VALENTINE -> {
+                val depth = (if (compact) 3.6f else 5.4f) * dpPx
+                val wash = Brush.verticalGradient(
+                    0.0f to Color(0x75FBCFE8),
+                    0.6f to Color(0x2EF43F5E),
                     1.0f to Color.Transparent,
                     startY = 0f,
                     endY = depth,
-                ),
-                size = Size(w, depth),
-            )
-        }
-        Holiday.MID_AUTUMN -> {
-            val depth = (if (compact) 3.4f else 5.2f) * dpPx
-            drawRect(
-                brush = Brush.verticalGradient(
-                    0.0f to Color(0xFFFEF3C7).copy(alpha = 0.46f * a),
-                    0.6f to Color(0xFFF59E0B).copy(alpha = 0.16f * a),
+                )
+                onDrawBehind {
+                    val a = alphaProvider().coerceIn(0f, 1f)
+                    if (a <= 0.01f) return@onDrawBehind
+                    drawRect(brush = wash, size = Size(w, depth), alpha = a)
+                }
+            }
+            Holiday.MID_AUTUMN -> {
+                val depth = (if (compact) 3.4f else 5.2f) * dpPx
+                val wash = Brush.verticalGradient(
+                    0.0f to Color(0x75FEF3C7),
+                    0.6f to Color(0x29F59E0B),
                     1.0f to Color.Transparent,
                     startY = 0f,
                     endY = depth,
-                ),
-                size = Size(w, depth),
-            )
-        }
-        Holiday.HALLOWEEN -> {
-            val depth = (if (compact) 3.4f else 5.2f) * dpPx
-            drawRect(
-                brush = Brush.verticalGradient(
-                    0.0f to Color(0xFFD8B4FE).copy(alpha = 0.36f * a),
-                    0.6f to Color(0xFF7C3AED).copy(alpha = 0.16f * a),
+                )
+                onDrawBehind {
+                    val a = alphaProvider().coerceIn(0f, 1f)
+                    if (a <= 0.01f) return@onDrawBehind
+                    drawRect(brush = wash, size = Size(w, depth), alpha = a)
+                }
+            }
+            Holiday.HALLOWEEN -> {
+                val depth = (if (compact) 3.4f else 5.2f) * dpPx
+                val wash = Brush.verticalGradient(
+                    0.0f to Color(0x5CD8B4FE),
+                    0.6f to Color(0x297C3AED),
                     1.0f to Color.Transparent,
                     startY = 0f,
                     endY = depth,
-                ),
-                size = Size(w, depth),
-            )
+                )
+                onDrawBehind {
+                    val a = alphaProvider().coerceIn(0f, 1f)
+                    if (a <= 0.01f) return@onDrawBehind
+                    drawRect(brush = wash, size = Size(w, depth), alpha = a)
+                }
+            }
+            Holiday.NONE -> onDrawBehind {}
         }
-        Holiday.NONE -> Unit
     }
 }
 
 /**
- * Static zero-FPS sculpted snow-cap / seasonal rim mounted on glass pills, chips, avatars, or MiniPlayer.
+ * Static zero-FPS cached sculpted snow-cap / seasonal rim mounted on glass pills, chips, avatars, or MiniPlayer.
  */
 @Composable
 fun HolidayPillSnowCap(
@@ -2021,21 +1040,56 @@ fun HolidayPillSnowCap(
 ) {
     val activeHoliday by HolidayEngine.effectiveHoliday.collectAsState()
     if (activeHoliday == Holiday.NONE) return
-    val path = remember { Path() }
-    Canvas(modifier = modifier.fillMaxSize()) {
-        drawHolidaySnowCap(
-            holiday = activeHoliday,
-            compact = compact,
-            alphaMul = alphaProvider(),
-            path = path,
-            seed = seed,
+    val currentAlpha by rememberUpdatedState(alphaProvider)
+    Spacer(
+        modifier = modifier
+            .fillMaxSize()
+            .holidaySnowCap(
+                holiday = activeHoliday,
+                compact = compact,
+                seed = seed,
+                alphaProvider = { currentAlpha() },
+            ),
+    )
+}
+
+private fun DrawScope.drawDockTintedSprite(
+    bitmap: ImageBitmap,
+    cx: Float,
+    cy: Float,
+    diameter: Float,
+    alpha: Float,
+    angleDeg: Float,
+    colorFilter: ColorFilter,
+) {
+    val px = diameter.roundToInt().coerceAtLeast(2)
+    val half = px / 2
+    val topLeft = IntOffset(cx.roundToInt() - half, cy.roundToInt() - half)
+    val dstSize = IntSize(px, px)
+    if (abs(angleDeg) > 0.5f) {
+        withTransform({ rotate(degrees = angleDeg, pivot = Offset(cx, cy)) }) {
+            drawImage(
+                image = bitmap,
+                dstOffset = topLeft,
+                dstSize = dstSize,
+                alpha = alpha,
+                colorFilter = colorFilter,
+            )
+        }
+    } else {
+        drawImage(
+            image = bitmap,
+            dstOffset = topLeft,
+            dstSize = dstSize,
+            alpha = alpha,
+            colorFilter = colorFilter,
         )
     }
 }
 
 /**
- * Sculpted snowy cap clinging along the glass dock's top border + live mini falling snowflakes
- * inside the frosted dock pill and collapsed capsule (zero touch impact, pauses when obscured).
+ * Sculpted snowy cap (cached static layer) + live ~30fps mini snowflakes reusing the shared
+ * async HolidayVectorAtlasCache inside the frosted dock pill and collapsed capsule.
  */
 @Composable
 fun HolidayDockOverlay(
@@ -2049,14 +1103,15 @@ fun HolidayDockOverlay(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val windowInfo = LocalWindowInfo.current
-    val sprites = rememberHolidaySprites(activeHoliday)
+    val currentObscured by rememberUpdatedState(obscured)
+    val atlas = rememberHolidayVectorAtlas(activeHoliday)
     val timeSec = remember(activeHoliday) { mutableFloatStateOf(0f) }
 
     LaunchedEffect(activeHoliday, lifecycleOwner, windowInfo) {
         if (isReducedMotionEnabled(context)) return@LaunchedEffect
         snapshotFlow {
             windowInfo.isWindowFocused &&
-                !obscured() &&
+                !currentObscured() &&
                 lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
         }.collectLatest { running ->
             if (!running) return@collectLatest
@@ -2077,66 +1132,70 @@ fun HolidayDockOverlay(
         }
     }
 
-    // Deterministic dock flake tracks (0 allocations per frame)
     val flakes = remember(activeHoliday) {
         val rng = Random(activeHoliday.ordinal * 3571 + 19)
         List(12) { idx ->
-            CanopyLight(
+            DockFlake(
                 xFrac = ((idx + 0.25f + rng.nextFloat() * 0.5f) / 12f).coerceIn(0.05f, 0.95f),
                 yFrac = rng.nextFloat(),
-                sizeDp = 6.0f + rng.nextFloat() * 8.0f,
+                sizeDp = 6.0f + rng.nextFloat() * 7.5f,
                 speed = 0.22f + rng.nextFloat() * 0.26f,
                 phase = rng.nextFloat() * (2f * PI.toFloat()),
             )
         }
     }
-    val rimPath = remember { Path() }
+    val tintFilters = remember(activeHoliday) {
+        activeHoliday.palette.ifEmpty { listOf(Color.White) }.map { ColorFilter.tint(it) }
+    }
+    val capAlpha = (intensity.canopyAlpha * 1.15f).coerceIn(0.75f, 1f)
 
-    Canvas(
-        modifier = modifier
-            .fillMaxSize()
-            .damageBoundary(),
-    ) {
-        val w = size.width
-        val h = size.height
-        if (w <= 0f || h <= 0f) return@Canvas
-        val t = timeSec.floatValue
-        val dpPx = density
-        val boost = intensity.canopyAlpha
+    Box(modifier = modifier.fillMaxSize()) {
+        // 1. Live ~30fps mini falling snowflakes (reuses shared async vector atlas; zero cap rebuilds)
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .damageBoundary(),
+        ) {
+            val w = size.width
+            val h = size.height
+            if (w <= 0f || h <= 0f) return@Canvas
+            val t = timeSec.floatValue
+            val dpPx = density
+            val count = (flakes.size * intensity.particleScale).roundToInt().coerceIn(6, flakes.size)
+            val goesUp = activeHoliday == Holiday.VALENTINE || activeHoliday == Holiday.MID_AUTUMN
+            val icons = atlas?.icons
 
-        // 1. Live mini falling/drifting snowflakes & seasonal particles inside the dock glass
-        val count = (flakes.size * intensity.particleScale).roundToInt().coerceIn(6, flakes.size)
-        val goesUp = activeHoliday == Holiday.VALENTINE || activeHoliday == Holiday.MID_AUTUMN
-        for (i in 0 until count) {
-            val f = flakes[i]
-            val prog = (f.yFrac + t * f.speed) % 1f
-            val y = if (goesUp) h * (1.08f - prog * 1.16f) else h * (-0.08f + prog * 1.16f)
-            val sway = sin(t * 1.9f + f.phase) * 7f * dpPx
-            val x = (w * f.xFrac + sway).coerceIn(4f, w - 4f)
-            val edgeAlpha = (sin(prog * PI.toFloat()).coerceIn(0f, 1f) * 0.92f).coerceIn(0f, 0.95f)
-            if (edgeAlpha <= 0.02f) continue
+            for (i in 0 until count) {
+                val f = flakes[i]
+                val prog = (f.yFrac + t * f.speed) % 1f
+                val y = if (goesUp) h * (1.08f - prog * 1.16f) else h * (-0.08f + prog * 1.16f)
+                val sway = sin(t * 1.9f + f.phase) * 7f * dpPx
+                val x = (w * f.xFrac + sway).coerceIn(4f, w - 4f)
+                val edgeAlpha = (sin(prog * PI.toFloat()).coerceIn(0f, 1f) * 0.92f).coerceIn(0f, 0.95f)
+                if (edgeAlpha <= 0.02f) continue
 
-            val dia = f.sizeDp * dpPx
-            if (sprites != null) {
-                val bmp = when (i % 3) {
-                    0 -> sprites.hero
-                    1 -> sprites.secondary
-                    else -> sprites.spark
+                val dia = f.sizeDp * dpPx
+                if (icons != null && icons.isNotEmpty()) {
+                    val bmp = icons[i % icons.size]
+                    val filter = tintFilters[i % tintFilters.size]
+                    val spin = if (activeHoliday == Holiday.CHRISTMAS || activeHoliday == Holiday.TET) (t * 28f + i * 47f) % 360f else 0f
+                    drawDockTintedSprite(bmp, x, y, dia, edgeAlpha, spin, filter)
+                } else {
+                    drawCircle(color = Color.White.copy(alpha = edgeAlpha), radius = dia * 0.24f, center = Offset(x, y))
                 }
-                val spin = if (activeHoliday == Holiday.CHRISTMAS || activeHoliday == Holiday.TET) (t * 28f + i * 47f) % 360f else 0f
-                drawCenteredSprite(bmp, x, y, dia, edgeAlpha, angleDeg = spin)
-            } else {
-                drawCircle(color = Color.White.copy(alpha = edgeAlpha), radius = dia * 0.28f, center = Offset(x, y))
             }
         }
 
-        // 2. Sculpted bright-white snow cap clinging cleanly to the top rim of the glass dock
-        drawHolidaySnowCap(
-            holiday = activeHoliday,
-            compact = false,
-            alphaMul = (boost * 1.15f).coerceIn(0.75f, 1f),
-            path = rimPath,
-            seed = 3,
+        // 2. Cached static 3D snow cap along the dock top rim (0 path/brush allocations during snowfall)
+        Spacer(
+            modifier = Modifier
+                .fillMaxSize()
+                .holidaySnowCap(
+                    holiday = activeHoliday,
+                    compact = false,
+                    seed = 3,
+                    alphaProvider = { capAlpha },
+                ),
         )
     }
 }
@@ -2258,12 +1317,17 @@ fun HolidayBackgroundLayer(
     }
 }
 
+
 @Composable
-private fun rememberHolidayCharmPhase(holiday: Holiday): State<Float> {
+private fun rememberHolidayCharmPhase(
+    holiday: Holiday,
+    visible: () -> Boolean,
+): State<Float> {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val windowInfo = LocalWindowInfo.current
     val obscured = LocalAppContentObscured.current
+    val currentVisible by rememberUpdatedState(visible)
     val timeSec = remember(holiday) { mutableFloatStateOf(0f) }
 
     LaunchedEffect(holiday, lifecycleOwner, windowInfo) {
@@ -2271,6 +1335,7 @@ private fun rememberHolidayCharmPhase(holiday: Holiday): State<Float> {
         snapshotFlow {
             windowInfo.isWindowFocused &&
                 !obscured.value &&
+                currentVisible() &&
                 lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
         }.collectLatest { active ->
             if (!active) return@collectLatest
@@ -2303,12 +1368,15 @@ private fun charmTapBounce(tapAtMs: Long): Float {
 
 /**
  * Rich behind-logo seasonal charm layer placed inside the Mochy logo Box before `ic_mochy_mark`.
+ * Skips animation clock entirely for holidays without a back charm.
  */
 @Composable
-fun BoxScope.HolidayLogoBackCharm() {
+fun BoxScope.HolidayLogoBackCharm(
+    visible: () -> Boolean = { true },
+) {
     val holiday by HolidayEngine.effectiveHoliday.collectAsState()
-    if (holiday == Holiday.NONE) return
-    val phase = rememberHolidayCharmPhase(holiday)
+    if (holiday != Holiday.MID_AUTUMN && holiday != Holiday.VALENTINE) return
+    val phase = rememberHolidayCharmPhase(holiday, visible)
     val tapAt by HolidayEngine.logoPulseAtMs.collectAsState()
 
     when (holiday) {
@@ -2356,10 +1424,12 @@ fun BoxScope.HolidayLogoBackCharm() {
  * hoa mai + red lantern, New Year party hat, Valentine bow + heart, witch hat, or star lantern).
  */
 @Composable
-fun BoxScope.HolidayLogoFrontCharm() {
+fun BoxScope.HolidayLogoFrontCharm(
+    visible: () -> Boolean = { true },
+) {
     val holiday by HolidayEngine.effectiveHoliday.collectAsState()
     if (holiday == Holiday.NONE) return
-    val phase = rememberHolidayCharmPhase(holiday)
+    val phase = rememberHolidayCharmPhase(holiday, visible)
     val tapAt by HolidayEngine.logoPulseAtMs.collectAsState()
 
     when (holiday) {
@@ -2537,12 +1607,3 @@ fun BoxScope.HolidayLogoFrontCharm() {
         Holiday.NONE -> Unit
     }
 }
-
-@Composable
-fun HolidayLogoCharm(modifier: Modifier = Modifier) {
-    // Legacy helper kept for API compatibility; delegates to HolidayLogoFrontCharm when needed.
-    Box(modifier = modifier) {
-        HolidayLogoFrontCharm()
-    }
-}
-

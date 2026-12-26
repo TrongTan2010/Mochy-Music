@@ -71,11 +71,7 @@ class HolidayResolverTest {
                 assertTrue("${holiday.name} dark=$dark accentAlpha", p.accentAlpha in 0.02f..0.16f)
                 assertTrue("${holiday.name} dark=$dark motifAlpha", p.motifAlpha in 0.04f..0.20f)
             }
-            assertTrue("${holiday.name} should map a backdrop drawable", holiday.backdropResId() != null)
-            assertTrue("${holiday.name} should map a canopy drawable", holiday.canopyResId() != null)
         }
-        assertNull(Holiday.NONE.backdropResId())
-        assertNull(Holiday.NONE.canopyResId())
         assertEquals(HolidayIntensity.BALANCED, HolidayIntensity.fromOrdinal(null))
         assertEquals(HolidayIntensity.BALANCED, HolidayIntensity.fromOrdinal(99))
         assertEquals(HolidayIntensity.SUBTLE, HolidayIntensity.fromOrdinal(0))

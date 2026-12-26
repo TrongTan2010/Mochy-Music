@@ -2551,7 +2551,7 @@ fun HomeScreen(
                                     onClick = { com.mochyy.mochymusic.ui.holiday.HolidayEngine.onLogoTapped(homeHaptics) },
                                 ),
                         ) {
-                            HolidayLogoBackCharm()
+                            HolidayLogoBackCharm(visible = { topBarProgressState.value < 0.98f })
                             Icon(
                                 painter = painterResource(R.drawable.ic_mochy_mark),
                                 contentDescription = stringResource(R.string.app_name),
@@ -2560,7 +2560,7 @@ fun HomeScreen(
                                     .launchMarkTarget()
                                     .size(HomeMarkWidth, HomeMarkHeight),
                             )
-                            HolidayLogoFrontCharm()
+                            HolidayLogoFrontCharm(visible = { topBarProgressState.value < 0.98f })
                         }
 
                         Text(

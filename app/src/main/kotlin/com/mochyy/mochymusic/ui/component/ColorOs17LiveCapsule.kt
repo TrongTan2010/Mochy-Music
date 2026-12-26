@@ -56,6 +56,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -1171,33 +1172,33 @@ private fun ColorOs17LiveCapsule(
                         .size(capsuleSize.playBtnDp.dp)
                         .pressBounce(playInteraction, pressedScale = 0.88f)
                         .clip(CircleShape)
-                        .drawBehind {
-                            if (miniStyle == MiniPlayerStyle.MINIMAL_OLED || miniStyle == MiniPlayerStyle.DYNAMIC_ISLAND) {
-                                drawRect(Color.White.copy(alpha = if (isPlaying) 0.14f else 0.08f))
-                            } else {
-                                drawRect(
-                                    brush = Brush.verticalGradient(
-                                        colors = listOf(
-                                            Color.White.copy(alpha = if (isPlaying) 0.28f else 0.20f),
-                                            Color.White.copy(alpha = 0.13f),
-                                        ),
-                                    ),
-                                )
-                                if (isPlaying) {
-                                    val glow = when (miniStyle) {
-                                        MiniPlayerStyle.VINYL_SPIN -> Color(0xFFE6C27A)
-                                        else -> lookAccent ?: Color(0xFF1DB954)
+                        .drawWithCache {
+                            val fillBrush = Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = if (isPlaying) 0.28f else 0.20f),
+                                    Color.White.copy(alpha = 0.13f),
+                                ),
+                            )
+                            val glowColor = when (miniStyle) {
+                                MiniPlayerStyle.VINYL_SPIN -> Color(0xFFE6C27A)
+                                else -> lookAccent ?: Color(0xFF1DB954)
+                            }
+                            val glowBrush = Brush.radialGradient(
+                                colors = listOf(
+                                    glowColor.copy(alpha = 0.28f),
+                                    Color.Transparent,
+                                ),
+                                center = Offset(size.width / 2f, size.height / 2f),
+                                radius = size.minDimension * 0.72f,
+                            )
+                            onDrawBehind {
+                                if (miniStyle == MiniPlayerStyle.MINIMAL_OLED || miniStyle == MiniPlayerStyle.DYNAMIC_ISLAND) {
+                                    drawRect(Color.White.copy(alpha = if (isPlaying) 0.14f else 0.08f))
+                                } else {
+                                    drawRect(brush = fillBrush)
+                                    if (isPlaying) {
+                                        drawCircle(brush = glowBrush)
                                     }
-                                    drawCircle(
-                                        brush = Brush.radialGradient(
-                                            colors = listOf(
-                                                glow.copy(alpha = 0.28f),
-                                                Color.Transparent,
-                                            ),
-                                            center = Offset(size.width / 2f, size.height / 2f),
-                                            radius = size.minDimension * 0.72f,
-                                        ),
-                                    )
                                 }
                             }
                         }
@@ -1268,63 +1269,65 @@ private fun LiveCapsuleProgressBar(
     Spacer(
         modifier = modifier
             .damageBoundary()
-            .drawBehind {
-            val frac = fractionState.floatValue.coerceIn(0f, 1f)
-            if (miniStyle == MiniPlayerStyle.PROGRESS_FILL) {
-                if (frac > 0.002f) {
-                    val accent = accentColor ?: Color(0xFF8AB4F8)
-                    val fillW = (size.width * frac).coerceAtLeast(1f)
-                    drawRect(
-                        brush = Brush.horizontalGradient(
-                            0f to accent.copy(alpha = 0.16f),
-                            0.85f to accent.copy(alpha = 0.30f),
-                            1f to Color.White.copy(alpha = 0.30f),
-                            startX = 0f,
-                            endX = fillW,
-                        ),
-                        topLeft = Offset.Zero,
-                        size = Size(fillW, size.height),
-                    )
+            .drawWithCache {
+                val accent = accentColor ?: Color(0xFF8AB4F8)
+                val progressFillBrush = Brush.horizontalGradient(
+                    0f to accent.copy(alpha = 0.16f),
+                    0.85f to accent.copy(alpha = 0.30f),
+                    1f to Color.White.copy(alpha = 0.30f),
+                    startX = 0f,
+                    endX = size.width.coerceAtLeast(1f),
+                )
+                val strokePx = when (miniStyle) {
+                    MiniPlayerStyle.YOUTUBE_MUSIC_BAR -> 2.dp.toPx()
+                    MiniPlayerStyle.MINIMAL_OLED, MiniPlayerStyle.DYNAMIC_ISLAND -> 1.5.dp.toPx()
+                    else -> 1.8.dp.toPx()
                 }
-                return@drawBehind
-            }
-            val strokePx = when (miniStyle) {
-                MiniPlayerStyle.YOUTUBE_MUSIC_BAR -> 2.dp.toPx()
-                MiniPlayerStyle.MINIMAL_OLED, MiniPlayerStyle.DYNAMIC_ISLAND -> 1.5.dp.toPx()
-                else -> 1.8.dp.toPx()
-            }
-            val insetPx = when (miniStyle) {
-                MiniPlayerStyle.YOUTUBE_MUSIC_BAR -> 0f
-                MiniPlayerStyle.SPOTIFY_BAR -> 6.dp.toPx()
-                else -> 28.dp.toPx()
-            }
-            val y = size.height - strokePx / 2f
-            val trackW = (size.width - insetPx * 2f).coerceAtLeast(0f)
-            if (trackW <= 0f) return@drawBehind
-            val start = Offset(insetPx, y)
-            drawLine(
-                color = Color.White.copy(alpha = 0.16f),
-                start = start,
-                end = Offset(insetPx + trackW, y),
-                strokeWidth = strokePx,
-                cap = if (miniStyle == MiniPlayerStyle.YOUTUBE_MUSIC_BAR) StrokeCap.Butt else StrokeCap.Round,
-            )
-            if (frac > 0.002f) {
+                val insetPx = when (miniStyle) {
+                    MiniPlayerStyle.YOUTUBE_MUSIC_BAR -> 0f
+                    MiniPlayerStyle.SPOTIFY_BAR -> 6.dp.toPx()
+                    else -> 28.dp.toPx()
+                }
                 val fillTint = when (miniStyle) {
                     MiniPlayerStyle.YOUTUBE_MUSIC_BAR -> Color(0xFFFF0033)
                     MiniPlayerStyle.SPOTIFY_BAR -> Color.White
                     MiniPlayerStyle.VINYL_SPIN -> Color(0xFFE6C27A)
                     else -> accentColor ?: Color.White
                 }
-                drawLine(
-                    color = fillTint.copy(alpha = 0.92f),
-                    start = start,
-                    end = Offset(insetPx + trackW * frac, y),
-                    strokeWidth = strokePx,
-                    cap = if (miniStyle == MiniPlayerStyle.YOUTUBE_MUSIC_BAR) StrokeCap.Butt else StrokeCap.Round,
-                )
-            }
-        },
+                val cap = if (miniStyle == MiniPlayerStyle.YOUTUBE_MUSIC_BAR) StrokeCap.Butt else StrokeCap.Round
+                onDrawBehind {
+                    val frac = fractionState.floatValue.coerceIn(0f, 1f)
+                    if (miniStyle == MiniPlayerStyle.PROGRESS_FILL) {
+                        if (frac > 0.002f) {
+                            val fillW = (size.width * frac).coerceAtLeast(1f)
+                            clipRect(left = 0f, top = 0f, right = fillW, bottom = size.height) {
+                                drawRect(brush = progressFillBrush)
+                            }
+                        }
+                        return@onDrawBehind
+                    }
+                    val y = size.height - strokePx / 2f
+                    val trackW = (size.width - insetPx * 2f).coerceAtLeast(0f)
+                    if (trackW <= 0f) return@onDrawBehind
+                    val start = Offset(insetPx, y)
+                    drawLine(
+                        color = Color.White.copy(alpha = 0.16f),
+                        start = start,
+                        end = Offset(insetPx + trackW, y),
+                        strokeWidth = strokePx,
+                        cap = cap,
+                    )
+                    if (frac > 0.002f) {
+                        drawLine(
+                            color = fillTint.copy(alpha = 0.92f),
+                            start = start,
+                            end = Offset(insetPx + trackW * frac, y),
+                            strokeWidth = strokePx,
+                            cap = cap,
+                        )
+                    }
+                }
+            },
     )
 }
 

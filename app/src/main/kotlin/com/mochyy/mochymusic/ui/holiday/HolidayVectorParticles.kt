@@ -14,31 +14,21 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
@@ -53,22 +43,20 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.mochyy.mochymusic.R
 import com.mochyy.mochymusic.ui.component.damageBoundary
-import com.mochyy.mochymusic.ui.theme.InterFontFamily
-import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -157,27 +145,59 @@ internal class HolidayVectorSpriteAtlas(
     val softGlow: ImageBitmap,
 )
 
+/**
+ * Shared process-wide cache for rasterized holiday vector atlases.
+ * Rasterizes off the main thread on Dispatchers.Default and releases cleanly on AppMemory trim.
+ */
+object HolidayVectorAtlasCache {
+    private val cache = ConcurrentHashMap<Holiday, HolidayVectorSpriteAtlas>()
+    @Volatile
+    private var sharedGlow: ImageBitmap? = null
+
+    internal fun peek(holiday: Holiday): HolidayVectorSpriteAtlas? = cache[holiday]
+
+    internal fun getOrBuild(context: Context, holiday: Holiday): HolidayVectorSpriteAtlas? {
+        cache[holiday]?.let { return it }
+        val ids = holiday.vectorDrawableResIds()
+        if (ids.isEmpty()) return null
+        val rasterSize = when (holiday) {
+            Holiday.MID_AUTUMN -> 144
+            Holiday.CHRISTMAS, Holiday.TET -> 128
+            else -> 112
+        }
+        val appContext = context.applicationContext ?: context
+        val bitmaps = buildList(ids.size) {
+            for (id in ids) {
+                rasterizeVectorMask(appContext, id, rasterSize)?.let(::add)
+            }
+        }
+        if (bitmaps.isEmpty()) return null
+        val glow = sharedGlow ?: bakeSoftWhiteGlow(64).also { sharedGlow = it }
+        val atlas = HolidayVectorSpriteAtlas(bitmaps, glow)
+        return cache.putIfAbsent(holiday, atlas) ?: atlas
+    }
+
+    fun clear() {
+        cache.clear()
+        sharedGlow = null
+    }
+}
+
 @Composable
 internal fun rememberHolidayVectorAtlas(holiday: Holiday): HolidayVectorSpriteAtlas? {
     val context = LocalContext.current
-    return remember(holiday, context) {
-        val ids = holiday.vectorDrawableResIds()
-        if (ids.isEmpty()) {
-            null
-        } else {
-            val rasterSize = when (holiday) {
-                Holiday.MID_AUTUMN -> 144
-                Holiday.CHRISTMAS, Holiday.TET -> 128
-                else -> 112
+    if (holiday == Holiday.NONE) return null
+    val atlas by produceState<HolidayVectorSpriteAtlas?>(
+        initialValue = HolidayVectorAtlasCache.peek(holiday),
+        key1 = holiday,
+    ) {
+        if (value == null) {
+            value = withContext(Dispatchers.Default) {
+                HolidayVectorAtlasCache.getOrBuild(context, holiday)
             }
-            val bitmaps = buildList(ids.size) {
-                for (id in ids) {
-                    rasterizeVectorMask(context, id, rasterSize)?.let(::add)
-                }
-            }
-            if (bitmaps.isEmpty()) null else HolidayVectorSpriteAtlas(bitmaps, bakeSoftWhiteGlow(64))
         }
     }
+    return atlas
 }
 
 // --------------------------------------------------------------------------------------------
@@ -710,6 +730,8 @@ internal fun HolidayVectorOverlayContent(
             var lastNs = -1L
             var ambientInitializedFor = -1
             var nextFireworkMs = 0L
+            // Pace to ~60fps max so 90Hz/120Hz displays do half the physics & draw work
+            val minStepNs = 15_500_000L
 
             while (isActive) {
                 withFrameNanos { nowNs ->
@@ -718,6 +740,9 @@ internal fun HolidayVectorOverlayContent(
                     val h = sz.height
                     if (w <= 0f || h <= 0f) {
                         lastNs = nowNs
+                        return@withFrameNanos
+                    }
+                    if (lastNs >= 0L && nowNs - lastNs < minStepNs) {
                         return@withFrameNanos
                     }
                     val dt = if (lastNs < 0L) 0.016f else ((nowNs - lastNs) / 1_000_000_000f).coerceIn(0.001f, 0.033f)
@@ -873,291 +898,6 @@ internal fun HolidayVectorOverlayContent(
             val alpha = (p.baseAlpha * lifeAlpha * bottomFade).coerceIn(0f, 1f)
             if (alpha <= 0.01f) continue
             drawTintedVectorParticle(p, activeAtlas, alpha, timeSec, dpPx)
-        }
-    }
-}
-
-// --------------------------------------------------------------------------------------------
-// Interactive 60fps Live Stage embedded directly inside the "Secret Ngày Lễ" sheet!
-// --------------------------------------------------------------------------------------------
-
-@Composable
-internal fun HolidaySecretPreviewStage(
-    holiday: Holiday,
-    vi: Boolean,
-    modifier: Modifier = Modifier,
-) {
-    val context = LocalContext.current
-    val density = LocalDensity.current
-    val dpPx = with(density) { 1.dp.toPx() }
-    val displayHoliday = if (holiday == Holiday.NONE) Holiday.CHRISTMAS else holiday
-    val atlas = rememberHolidayVectorAtlas(displayHoliday)
-
-    val stagePool = remember { Array(26) { VectorParticle() } }
-    val stageFireworks = remember { Array(6) { FireworkTrimBurst() } }
-    val rayPath = remember { Path() }
-    val segmentPath = remember { Path() }
-    val pathMeasure = remember { PathMeasure() }
-    val shockwave = remember { Animatable(0f) }
-
-    val frameTick = remember { mutableLongStateOf(0L) }
-    val stageSize = remember { arrayOf(Size.Zero) }
-
-    fun fireStageBurst(target: Holiday) {
-        val sz = stageSize[0]
-        if (sz.width <= 0f || sz.height <= 0f || target == Holiday.NONE) return
-        if (target == Holiday.NEW_YEAR) {
-            for (b in 0 until 3) {
-                spawnFireworkTrimBurst(
-                    pool = stageFireworks,
-                    cx = sz.width * (0.22f + b * 0.28f + (Random.nextFloat() - 0.5f) * 0.08f),
-                    cy = sz.height * (0.34f + Random.nextFloat() * 0.34f),
-                    radius = sz.height * (0.34f + Random.nextFloat() * 0.16f),
-                    dpPx = dpPx,
-                    patternIndex = (b + Random.nextInt(HolidayFireworkPaths.patterns.size)) % HolidayFireworkPaths.patterns.size,
-                    duration = 1.05f + Random.nextFloat() * 0.35f,
-                )
-            }
-        }
-        val iconCount = target.vectorDrawableResIds().size.coerceAtLeast(1)
-        var spawned = 0
-        for (p in stagePool) {
-            if (spawned >= 12) break
-            if (!p.active || !p.isBurst) {
-                p.active = true
-                p.isBurst = true
-                p.holidayOrdinal = target.ordinal
-                p.iconIndex = Random.nextInt(iconCount)
-                p.depth = 0
-                p.color = target.palette[Random.nextInt(target.palette.size)]
-                p.x = sz.width * 0.5f
-                p.y = sz.height * 0.52f
-                val theta = Random.nextFloat() * (2f * PI.toFloat())
-                val speed = (65f + Random.nextFloat() * 140f) * dpPx
-                p.vx = cos(theta) * speed
-                p.vy = sin(theta) * speed - 35f * dpPx
-                p.swayAmp = 0f
-                p.swayFreq = 1f
-                p.size = (13f + Random.nextFloat() * 10f) * dpPx
-                p.angle = Random.nextFloat() * 360f
-                p.spin = -180f + Random.nextFloat() * 360f
-                p.phase = Random.nextFloat() * 6.28f
-                p.life = 0f
-                p.maxLife = 1.15f + Random.nextFloat() * 0.65f
-                p.baseAlpha = 0.96f
-                spawned++
-            }
-        }
-    }
-
-    // Listen to "Bắn Burst" button events and trigger immediate stage explosion + Animatable ring!
-    LaunchedEffect(displayHoliday) {
-        HolidayEngine.bursts.collect { event ->
-            val target = if (event.holiday != Holiday.NONE) event.holiday else displayHoliday
-            fireStageBurst(target)
-            launch {
-                shockwave.snapTo(1f)
-                shockwave.animateTo(0f, tween(durationMillis = 520, easing = FastOutSlowInEasing))
-            }
-        }
-    }
-
-    // 60fps stage animation loop
-    LaunchedEffect(displayHoliday) {
-        if (isReducedMotionEnabled(context)) return@LaunchedEffect
-        for (fw in stageFireworks) fw.active = false
-        var lastNs = -1L
-        var initialized = false
-        var nextFwMs = 0L
-
-        while (isActive) {
-            withFrameNanos { nowNs ->
-                val sz = stageSize[0]
-                val w = sz.width
-                val h = sz.height
-                if (w <= 0f || h <= 0f) {
-                    lastNs = nowNs
-                    return@withFrameNanos
-                }
-                val dt = if (lastNs < 0L) 0.016f else ((nowNs - lastNs) / 1_000_000_000f).coerceIn(0.001f, 0.033f)
-                lastNs = nowNs
-
-                val iconCount = displayHoliday.vectorDrawableResIds().size
-                if (!initialized) {
-                    initialized = true
-                    val cap = if (displayHoliday == Holiday.NEW_YEAR) 8 else 16
-                    for (i in stagePool.indices) {
-                        if (i < cap) {
-                            spawnVectorAmbient(stagePool[i], displayHoliday, iconCount, w, h, dpPx, initialSpread = true, compactStage = true)
-                        } else {
-                            stagePool[i].active = false
-                        }
-                    }
-                    if (displayHoliday == Holiday.NEW_YEAR) {
-                        spawnFireworkTrimBurst(stageFireworks, w * 0.34f, h * 0.48f, h * 0.42f, dpPx, patternIndex = 0)
-                        spawnFireworkTrimBurst(stageFireworks, w * 0.68f, h * 0.44f, h * 0.38f, dpPx, patternIndex = 1)
-                        nextFwMs = nowNs / 1_000_000L + 1150L
-                    }
-                }
-
-                val nowMs = nowNs / 1_000_000L
-                if (displayHoliday == Holiday.NEW_YEAR && nowMs >= nextFwMs) {
-                    nextFwMs = nowMs + 1050L + Random.nextLong(600L)
-                    spawnFireworkTrimBurst(
-                        pool = stageFireworks,
-                        cx = w * (0.18f + Random.nextFloat() * 0.64f),
-                        cy = h * (0.28f + Random.nextFloat() * 0.44f),
-                        radius = h * (0.34f + Random.nextFloat() * 0.18f),
-                        dpPx = dpPx,
-                    )
-                }
-
-                for (fw in stageFireworks) {
-                    if (!fw.active) continue
-                    fw.age += dt
-                    if (fw.age >= fw.duration) fw.active = false
-                }
-
-                val timeSec = nowNs / 1_000_000_000f
-                for (p in stagePool) {
-                    if (!p.active) continue
-                    p.life += dt
-                    if (p.isBurst) {
-                        if (p.life >= p.maxLife) {
-                            p.active = false
-                            continue
-                        }
-                        p.vy += 170f * dpPx * dt
-                        p.vx *= (1f - 0.9f * dt).coerceAtLeast(0.84f)
-                        p.x += p.vx * dt
-                        p.y += p.vy * dt
-                        p.angle += p.spin * dt
-                    } else {
-                        if (p.holidayOrdinal == Holiday.HALLOWEEN.ordinal) {
-                            p.x += p.vx * dt
-                            p.y += (p.vy + cos(timeSec * p.swayFreq + p.phase) * p.swayAmp) * dt
-                        } else {
-                            p.x += (p.vx + sin(timeSec * p.swayFreq + p.phase) * p.swayAmp) * dt
-                            p.y += p.vy * dt
-                        }
-                        p.angle += p.spin * dt
-                        val expired = (p.holidayOrdinal == Holiday.TET.ordinal || p.holidayOrdinal == Holiday.VALENTINE.ordinal || p.holidayOrdinal == Holiday.NEW_YEAR.ordinal) &&
-                            p.life >= p.maxLife
-                        val off = p.x < -p.size * 1.8f || p.x > w + p.size * 1.8f ||
-                            p.y < -p.size * 1.8f || p.y > h + p.size * 1.8f
-                        if (expired || off) {
-                            spawnVectorAmbient(p, displayHoliday, iconCount, w, h, dpPx, initialSpread = false, compactStage = true)
-                        }
-                    }
-                }
-                frameTick.longValue = nowNs
-            }
-        }
-    }
-
-    val palette = remember(displayHoliday) { displayHoliday.backdropPalette(isDark = true) }
-    val subtitle = remember(displayHoliday, vi) {
-        when (displayHoliday) {
-            Holiday.CHRISTMAS -> if (vi) "Bông tuyết xoay chậm · lắc ngang 60fps" else "Slow spinning crystal snow · 60fps"
-            Holiday.NEW_YEAR -> if (vi) "Pháo hoa PathMeasure bung nét từ tâm" else "PathMeasure trim-path fireworks · 60fps"
-            Holiday.TET -> if (vi) "Hoa đào & hoa mai rơi nhẹ · fade mượt" else "Falling blossoms · smooth fade"
-            Holiday.VALENTINE -> if (vi) "Tim rơi nhẹ · nhịp đập & fade in/out" else "Floating hearts · gentle fade"
-            Holiday.MID_AUTUMN -> if (vi) "Đèn lồng cổ điển trôi lên phát sáng" else "Rising glowing vintage lanterns"
-            Holiday.HALLOWEEN -> if (vi) "Dơi vỗ cánh & icon bay lượn mượt" else "Flapping bats & drifting icons"
-            Holiday.NONE -> ""
-        }
-    }
-
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(148.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .background(
-                Brush.linearGradient(
-                    colors = listOf(
-                        Color(0xFF0E1018),
-                        palette.primaryGlow.copy(alpha = 0.28f),
-                        Color(0xFF12141E),
-                    ),
-                ),
-            )
-            .border(
-                width = 0.8.dp,
-                color = displayHoliday.accentColor.copy(alpha = 0.34f),
-                shape = RoundedCornerShape(18.dp),
-            ),
-    ) {
-        // Valentine signature lettering watermark centered softly on the stage
-        if (displayHoliday == Holiday.VALENTINE) {
-            Image(
-                painter = painterResource(R.drawable.ic_holiday_valentine_lettering),
-                contentDescription = null,
-                colorFilter = ColorFilter.tint(Color(0xFFFFB3C6)),
-                alpha = 0.28f,
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .height(112.dp),
-            )
-        }
-
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            stageSize[0] = size
-            val timeSec = frameTick.longValue / 1_000_000_000f
-
-            // Shockwave ring on "Bắn Burst"
-            val sw = shockwave.value
-            if (sw > 0.01f) {
-                val p = 1f - sw
-                drawCircle(
-                    color = displayHoliday.accentColor.copy(alpha = sw * 0.42f),
-                    radius = size.height * (0.14f + p * 0.75f),
-                    center = Offset(size.width * 0.5f, size.height * 0.5f),
-                    style = Stroke(width = (2.4f * sw + 0.8f) * dpPx),
-                )
-            }
-
-            // PathMeasure trim-path fireworks
-            for (fw in stageFireworks) {
-                if (fw.active) {
-                    drawFireworkTrimBurst(fw, rayPath, segmentPath, pathMeasure, dpPx)
-                }
-            }
-
-            // Tinted VectorDrawable particles
-            val activeAtlas = atlas ?: return@Canvas
-            for (p in stagePool) {
-                if (!p.active) continue
-                val lifeAlpha = when {
-                    p.isBurst -> (1f - (p.life / p.maxLife)).coerceIn(0f, 1f)
-                    p.holidayOrdinal == Holiday.TET.ordinal ||
-                        p.holidayOrdinal == Holiday.VALENTINE.ordinal ||
-                        p.holidayOrdinal == Holiday.NEW_YEAR.ordinal -> smoothFadeInOut(p.life / p.maxLife)
-                    else -> 1f
-                }
-                val alpha = (p.baseAlpha * lifeAlpha).coerceIn(0f, 1f)
-                if (alpha > 0.01f) {
-                    drawTintedVectorParticle(p, activeAtlas, alpha, timeSec, dpPx)
-                }
-            }
-        }
-
-        // Compact status badge at bottom-left of the live stage
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(10.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(Color.Black.copy(alpha = 0.44f))
-                .padding(horizontal = 9.dp, vertical = 4.dp),
-        ) {
-            Text(
-                text = subtitle,
-                color = Color.White.copy(alpha = 0.86f),
-                fontFamily = InterFontFamily,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Medium,
-            )
         }
     }
 }

@@ -75,12 +75,12 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -102,7 +102,6 @@ import com.mochyy.mochymusic.ui.component.LocalMochyHaptics
 import com.mochyy.mochymusic.ui.player.CarouselPictures
 import com.mochyy.mochymusic.ui.player.flagship.AmbientBackdrop
 import com.mochyy.mochymusic.ui.player.flagship.FollowPicture
-import com.mochyy.mochymusic.ui.player.flagship.rememberAmbientClock
 import com.mochyy.mochymusic.ui.player.flagship.rememberAmbientColors
 import com.mochyy.mochymusic.ui.player.models.TrackInfo
 import com.mochyy.mochymusic.ui.player.models.TransportState
@@ -120,11 +119,14 @@ import kotlin.math.sin
 // Shared Motion & State Primitives for All Branded Player Styles
 // --------------------------------------------------------------------------------------------
 
+private val EmptyTrackInfoFlow = kotlinx.coroutines.flow.MutableStateFlow(TrackInfo())
+private val EmptyTransportStateFlow = kotlinx.coroutines.flow.MutableStateFlow(TransportState())
+
 @Composable
 private fun rememberBrandedState(): Pair<TrackInfo, TransportState> {
     val connection = LocalPlayerConnection.current
-    val track by (connection?.uiState?.trackInfo ?: remember { kotlinx.coroutines.flow.MutableStateFlow(TrackInfo()) }).collectAsState()
-    val transport by (connection?.uiState?.transportState ?: remember { kotlinx.coroutines.flow.MutableStateFlow(TransportState()) }).collectAsState()
+    val track by (connection?.uiState?.trackInfo ?: EmptyTrackInfoFlow).collectAsState()
+    val transport by (connection?.uiState?.transportState ?: EmptyTransportStateFlow).collectAsState()
     return track to transport
 }
 
@@ -151,19 +153,20 @@ private fun isReducedMotion(context: Context): Boolean = runCatching {
 
 /**
  * Battery-safe animation clock in seconds (throttled ~30fps, read strictly in draw/graphicsLayer
- * so it triggers 0 recompositions; auto-pauses when paused, in preview, backgrounded, or reduced motion).
+ * so it triggers 0 recompositions; auto-pauses when paused, collapsed into MiniPlayer, covered by
+ * Lyrics/Queue, in preview, backgrounded, or reduced motion).
  */
 @Composable
 private fun rememberLiveMotionPhase(active: Boolean): State<Float> {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val windowInfo = LocalWindowInfo.current
+    val showing = rememberStyleShowing()
     val timeSec = remember { mutableFloatStateOf(0f) }
 
-    LaunchedEffect(active, lifecycleOwner, windowInfo) {
+    LaunchedEffect(active, lifecycleOwner, showing) {
         if (!active || isReducedMotion(context)) return@LaunchedEffect
         snapshotFlow {
-            windowInfo.isWindowFocused &&
+            showing() &&
                 lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
         }.collectLatest { running ->
             if (!running) return@collectLatest
@@ -174,7 +177,7 @@ private fun rememberLiveMotionPhase(active: Boolean): State<Float> {
                 withFrameNanos { now ->
                     if (lastNs >= 0L && now - lastEmitNs >= stepNs) {
                         val dt = ((now - lastNs) / 1_000_000_000f).coerceIn(0f, 0.05f)
-                        timeSec.floatValue = (timeSec.floatValue + dt) % 628.3185f
+                        timeSec.floatValue = (timeSec.floatValue + dt) % 100f
                         lastEmitNs = now
                     }
                     if (lastNs < 0L) lastEmitNs = now
@@ -642,8 +645,9 @@ internal fun AppleMusicPlayerStyle(actions: StyleActions, modifier: Modifier, pr
     val carousel = rememberStyleCarousel(preview)
     val streamTag = rememberStreamTag(track.mediaId)
     val ambient = rememberAmbientColors()
-    FollowPicture(ambient, track.thumbnailUrl, animateWhenVisible = { !preview })
-    val ambientClock = rememberAmbientClock(running = !preview && transport.isPlaying)
+    val showing = rememberStyleShowing()
+    FollowPicture(ambient, track.thumbnailUrl, animateWhenVisible = { !preview && showing() })
+    val motionPhase = rememberLiveMotionPhase(active = !preview && transport.isPlaying)
 
     val coverScale by animateFloatAsState(
         targetValue = if (transport.isPlaying || preview) 1f else 0.85f,
@@ -661,8 +665,8 @@ internal fun AppleMusicPlayerStyle(actions: StyleActions, modifier: Modifier, pr
         modifier = modifier,
         tones = tones,
         background = {
-            // Iconic live swirling Apple Music fluid color mesh backdrop
-            AmbientBackdrop(colors = ambient, time = ambientClock, modifier = Modifier.fillMaxSize())
+            // Iconic live swirling Apple Music fluid color mesh backdrop (pauses automatically when collapsed/covered)
+            AmbientBackdrop(colors = ambient, time = { motionPhase.value }, modifier = Modifier.fillMaxSize())
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -1024,29 +1028,36 @@ internal fun SpotifyPlayerStyle(actions: StyleActions, modifier: Modifier, previ
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .drawBehind {
-                        val t = motionPhase.value
-                        val breath = 0.5f + 0.5f * sin(t * 0.85f)
-                        val topTone = lerp(animatedSeed, Color(0xFF1E2220), 0.32f - 0.06f * breath)
-                        val midTone = lerp(animatedSeed, Color(0xFF121212), 0.72f)
-                        drawRect(
-                            Brush.verticalGradient(
-                                0f to topTone,
-                                0.55f to midTone,
-                                1f to Color(0xFF121212),
-                            ),
+                    .drawWithCache {
+                        val baseGradient = Brush.verticalGradient(
+                            0f to lerp(animatedSeed, Color(0xFF1E2220), 0.30f),
+                            0.55f to lerp(animatedSeed, Color(0xFF121212), 0.72f),
+                            1f to Color(0xFF121212),
                         )
-                        // Subtle breathing top radial spotlight while playing
-                        drawCircle(
-                            brush = Brush.radialGradient(
-                                0f to animatedSeed.copy(alpha = 0.16f + 0.08f * breath),
-                                1f to Color.Transparent,
-                                center = Offset(size.width * (0.5f + 0.10f * cos(t * 0.45f)), size.height * 0.24f),
-                                radius = size.maxDimension * 0.62f,
-                            ),
-                            radius = size.maxDimension * 0.62f,
-                            center = Offset(size.width * (0.5f + 0.10f * cos(t * 0.45f)), size.height * 0.24f),
+                        val spotRadius = size.maxDimension * 0.62f
+                        val spotBrush = Brush.radialGradient(
+                            0f to animatedSeed,
+                            1f to Color.Transparent,
+                            center = Offset.Zero,
+                            radius = spotRadius,
                         )
+                        onDrawBehind {
+                            val t = motionPhase.value
+                            val breath = 0.5f + 0.5f * sin(t * 0.85f)
+                            drawRect(baseGradient)
+                            // Subtle breathing top radial spotlight (0 allocations per frame)
+                            translate(
+                                left = size.width * (0.5f + 0.10f * cos(t * 0.45f)),
+                                top = size.height * 0.24f,
+                            ) {
+                                drawCircle(
+                                    brush = spotBrush,
+                                    radius = spotRadius,
+                                    center = Offset.Zero,
+                                    alpha = 0.16f + 0.08f * breath,
+                                )
+                            }
+                        }
                     },
             )
         },
@@ -1360,16 +1371,21 @@ internal fun YouTubeMusicPlayerStyle(actions: StyleActions, modifier: Modifier, 
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .drawBehind {
-                        val t = motionPhase.value
-                        val glow = 0.5f + 0.5f * sin(t * 0.75f)
-                        drawRect(
-                            Brush.verticalGradient(
-                                0f to lerp(animatedSeed, Color(0xFF1A1A1A), 0.58f - 0.06f * glow),
-                                0.65f to Color(0xFF0A0A0A),
-                                1f to Color(0xFF030303),
-                            ),
+                    .drawWithCache {
+                        val baseGradient = Brush.verticalGradient(
+                            0f to lerp(animatedSeed, Color(0xFF1A1A1A), 0.58f),
+                            0.65f to Color(0xFF0A0A0A),
+                            1f to Color(0xFF030303),
                         )
+                        val topGlow = Brush.verticalGradient(
+                            0f to animatedSeed,
+                            0.55f to Color.Transparent,
+                        )
+                        onDrawBehind {
+                            val glow = 0.5f + 0.5f * sin(motionPhase.value * 0.75f)
+                            drawRect(baseGradient)
+                            drawRect(topGlow, alpha = 0.07f * glow)
+                        }
                     },
             )
         },
@@ -2170,19 +2186,30 @@ internal fun TidalHiFiPlayerStyle(actions: StyleActions, modifier: Modifier, pre
                 modifier = Modifier
                     .fillMaxSize()
                     .background(Color.Black)
-                    .drawBehind {
-                        val t = motionPhase.value
-                        val breath = 0.5f + 0.5f * sin(t * 0.9f)
-                        val cx = size.width * (0.5f + 0.08f * cos(t * 0.4f))
-                        val cy = size.height * (0.26f + 0.03f * sin(t * 0.6f))
-                        val aura = Brush.radialGradient(
-                            0f to lerp(animatedSeed, tidalCyan, 0.25f).copy(alpha = 0.22f + 0.12f * breath),
-                            0.68f to Color.Black.copy(alpha = 0.92f),
-                            1f to Color.Black,
-                            center = Offset(cx, cy),
-                            radius = size.maxDimension * (0.68f + 0.06f * breath),
+                    .drawWithCache {
+                        val auraRadius = size.maxDimension * 0.72f
+                        val auraTint = lerp(animatedSeed, tidalCyan, 0.25f)
+                        val auraBrush = Brush.radialGradient(
+                            0f to auraTint,
+                            0.68f to auraTint.copy(alpha = 0.06f),
+                            1f to Color.Transparent,
+                            center = Offset.Zero,
+                            radius = auraRadius,
                         )
-                        drawRect(aura)
+                        onDrawBehind {
+                            val t = motionPhase.value
+                            val breath = 0.5f + 0.5f * sin(t * 0.9f)
+                            val cx = size.width * (0.5f + 0.08f * cos(t * 0.4f))
+                            val cy = size.height * (0.26f + 0.03f * sin(t * 0.6f))
+                            translate(left = cx, top = cy) {
+                                drawCircle(
+                                    brush = auraBrush,
+                                    radius = auraRadius,
+                                    center = Offset.Zero,
+                                    alpha = 0.22f + 0.12f * breath,
+                                )
+                            }
+                        }
                     },
             )
         },
@@ -2282,22 +2309,28 @@ internal fun TidalHiFiPlayerStyle(actions: StyleActions, modifier: Modifier, pre
                 modifier = Modifier
                     .clip(RoundedCornerShape(4.dp))
                     .background(badgeAccent.copy(alpha = 0.14f))
-                    .drawWithContent {
-                        drawContent()
-                        if (transport.isPlaying && !preview) {
-                            val sweep = ((motionPhase.value * 0.45f) % 1.8f) - 0.4f
-                            if (sweep in -0.3f..1.3f) {
-                                val x = size.width * sweep
-                                val band = size.width * 0.35f
-                                drawRect(
-                                    brush = Brush.horizontalGradient(
-                                        0f to Color.Transparent,
-                                        0.5f to badgeAccent.copy(alpha = 0.32f),
-                                        1f to Color.Transparent,
-                                        startX = x - band,
-                                        endX = x + band,
-                                    ),
-                                )
+                    .drawWithCache {
+                        val band = (size.width * 0.35f).coerceAtLeast(1f)
+                        val shimmerBrush = Brush.horizontalGradient(
+                            0f to Color.Transparent,
+                            0.5f to badgeAccent.copy(alpha = 0.32f),
+                            1f to Color.Transparent,
+                            startX = -band,
+                            endX = band,
+                        )
+                        onDrawWithContent {
+                            drawContent()
+                            if (transport.isPlaying && !preview) {
+                                val sweep = ((motionPhase.value * 0.45f) % 1.8f) - 0.4f
+                                if (sweep in -0.3f..1.3f) {
+                                    translate(left = size.width * sweep, top = 0f) {
+                                        drawRect(
+                                            brush = shimmerBrush,
+                                            topLeft = Offset(-band, 0f),
+                                            size = Size(band * 2f, size.height),
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
