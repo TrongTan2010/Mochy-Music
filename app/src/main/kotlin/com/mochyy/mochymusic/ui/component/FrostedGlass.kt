@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -139,30 +140,30 @@ fun FrostedChromeGlass(
     val grain = LocalBlurQuality.current == com.mochyy.mochymusic.constants.BlurQuality.HIGH
     val tintAlpha = if (surface == ChromeSurface.MiniPlayer) 0.36f else 0.40f
     Box(
-        modifier = modifier.drawWithContent {
-            drawContent()
-            drawRect(
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = 0.20f),
-                        Color.White.copy(alpha = 0.04f),
-                        Color.Transparent,
-                    ),
-                    startY = 0f,
-                    endY = size.height * 0.50f,
+        modifier = modifier.drawWithCache {
+            val topSheen = Brush.verticalGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.20f),
+                    Color.White.copy(alpha = 0.04f),
+                    Color.Transparent,
                 ),
+                startY = 0f,
+                endY = size.height * 0.50f,
             )
-            drawRect(
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        Color.Transparent,
-                        Color.White.copy(alpha = 0.08f),
-                    ),
-                    startY = size.height * 0.78f,
-                    endY = size.height,
+            val bottomSheen = Brush.verticalGradient(
+                colors = listOf(
+                    Color.Transparent,
+                    Color.White.copy(alpha = 0.08f),
                 ),
+                startY = size.height * 0.78f,
+                endY = size.height,
             )
-            if (grain) drawRect(brush = FrostGrainBrush, alpha = FrostGrainAlpha)
+            onDrawWithContent {
+                drawContent()
+                drawRect(brush = topSheen)
+                drawRect(brush = bottomSheen)
+                if (grain) drawRect(brush = FrostGrainBrush, alpha = FrostGrainAlpha)
+            }
         }
     ) {
         GlassPillBackground(

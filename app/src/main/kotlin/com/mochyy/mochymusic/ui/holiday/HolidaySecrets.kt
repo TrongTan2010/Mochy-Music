@@ -5,6 +5,9 @@ package com.mochyy.mochymusic.ui.holiday
 import android.content.Context
 import android.os.SystemClock
 import android.provider.Settings
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
@@ -32,15 +35,10 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -51,7 +49,6 @@ import androidx.compose.ui.unit.dp
 import androidx.datastore.preferences.core.edit
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.mochyy.mochymusic.LocalAppContentObscured
 import com.mochyy.mochymusic.R
 import com.mochyy.mochymusic.constants.HolidayBackdropDisabledKey
 import com.mochyy.mochymusic.constants.HolidayDisabledKey
@@ -59,7 +56,6 @@ import com.mochyy.mochymusic.constants.HolidayIntensityKey
 import com.mochyy.mochymusic.ui.component.HapticCue
 import com.mochyy.mochymusic.ui.component.MochyHaptics
 import com.mochyy.mochymusic.ui.component.TopToaster
-import com.mochyy.mochymusic.ui.component.damageBoundary
 import com.mochyy.mochymusic.utils.dataStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -117,7 +113,7 @@ enum class Holiday(
         badgeText = "Noel",
         viGreeting = "Mochy chúc bạn Giáng sinh ấm áp",
         enGreeting = "Mochy wishes you a cozy Christmas",
-        maxParticles = 40,
+        maxParticles = 18,
         accentColor = Color(0xFFB3E5FC),
         palette = listOf(Color(0xFFFFFFFF), Color(0xFFE0F7FA), Color(0xFFB3E5FC)),
     ),
@@ -128,7 +124,7 @@ enum class Holiday(
         badgeText = "Happy New Year",
         viGreeting = "Chúc mừng năm mới cùng Mochy!",
         enGreeting = "Happy New Year from Mochy!",
-        maxParticles = 45,
+        maxParticles = 14,
         accentColor = Color(0xFFFFD700),
         palette = listOf(Color(0xFFFFD700), Color(0xFFFF4081), Color(0xFF00E5FF), Color(0xFFFFFFFF)),
     ),
@@ -139,7 +135,7 @@ enum class Holiday(
         badgeText = "Lì xì",
         viGreeting = "Chúc mừng năm mới — Nghe nhạc phát tài!",
         enGreeting = "Happy Lunar New Year — Good fortune ahead!",
-        maxParticles = 35,
+        maxParticles = 16,
         accentColor = Color(0xFFFFD54F),
         palette = listOf(Color(0xFFFFD54F), Color(0xFFFFB300), Color(0xFFFF80AB), Color(0xFFFFCDD2), Color(0xFFD32F2F)),
     ),
@@ -150,7 +146,7 @@ enum class Holiday(
         badgeText = "Love",
         viGreeting = "Chúc bạn một ngày Valentine ngọt ngào",
         enGreeting = "Happy Valentine's Day from Mochy",
-        maxParticles = 30,
+        maxParticles = 14,
         accentColor = Color(0xFFFF4081),
         palette = listOf(Color(0xFFFF1744), Color(0xFFFF80AB), Color(0xFFF8BBD0)),
     ),
@@ -161,7 +157,7 @@ enum class Holiday(
         badgeText = "Trung Thu",
         viGreeting = "Phá cỗ nghe nhạc cùng Mochy nhé!",
         enGreeting = "Happy Mid-Autumn Festival with Mochy!",
-        maxParticles = 25,
+        maxParticles = 10,
         accentColor = Color(0xFFFFAB00),
         palette = listOf(Color(0xFFFFAB00), Color(0xFFFF6D00), Color(0xFFFFF59D)),
     ),
@@ -172,7 +168,7 @@ enum class Holiday(
         badgeText = "Trick or Beat",
         viGreeting = "Trick or Beat? Nghe nhạc xuyên màn đêm!",
         enGreeting = "Trick or Beat? Spooky vibes on Mochy!",
-        maxParticles = 28,
+        maxParticles = 10,
         accentColor = Color(0xFFFF6F00),
         palette = listOf(Color(0xFFFF6F00), Color(0xFF7C4DFF), Color(0xFFB388FF), Color(0xFFFF9E40)),
     );
@@ -1053,43 +1049,9 @@ fun HolidayPillSnowCap(
     )
 }
 
-private fun DrawScope.drawDockTintedSprite(
-    bitmap: ImageBitmap,
-    cx: Float,
-    cy: Float,
-    diameter: Float,
-    alpha: Float,
-    angleDeg: Float,
-    colorFilter: ColorFilter,
-) {
-    val px = diameter.roundToInt().coerceAtLeast(2)
-    val half = px / 2
-    val topLeft = IntOffset(cx.roundToInt() - half, cy.roundToInt() - half)
-    val dstSize = IntSize(px, px)
-    if (abs(angleDeg) > 0.5f) {
-        withTransform({ rotate(degrees = angleDeg, pivot = Offset(cx, cy)) }) {
-            drawImage(
-                image = bitmap,
-                dstOffset = topLeft,
-                dstSize = dstSize,
-                alpha = alpha,
-                colorFilter = colorFilter,
-            )
-        }
-    } else {
-        drawImage(
-            image = bitmap,
-            dstOffset = topLeft,
-            dstSize = dstSize,
-            alpha = alpha,
-            colorFilter = colorFilter,
-        )
-    }
-}
-
 /**
- * Sculpted snowy cap (cached static layer) + live ~30fps mini snowflakes reusing the shared
- * async HolidayVectorAtlasCache inside the frosted dock pill and collapsed capsule.
+ * Sculpted snowy cap (cached static layer) + ultra-light ~20fps mini snowflakes reusing pre-tinted
+ * sprites from HolidayVectorAtlasCache (0 ColorFilter allocs, 0 RenderNode copy, isolated graphicsLayer).
  */
 @Composable
 fun HolidayDockOverlay(
@@ -1117,11 +1079,11 @@ fun HolidayDockOverlay(
             if (!running) return@collectLatest
             var lastNs = -1L
             var lastEmitNs = 0L
-            val stepNs = 32_000_000L // ~30fps smooth dock snowfall without burning battery
+            val stepNs = 48_000_000L // ~20fps ultra-light dock snowfall
             while (isActive) {
                 withFrameNanos { now ->
                     if (lastNs >= 0L && now - lastEmitNs >= stepNs) {
-                        val dt = ((now - lastNs) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                        val dt = ((now - lastNs) / 1_000_000_000f).coerceIn(0f, 0.08f)
                         timeSec.floatValue = (timeSec.floatValue + dt) % 628.3185f
                         lastEmitNs = now
                     }
@@ -1134,34 +1096,31 @@ fun HolidayDockOverlay(
 
     val flakes = remember(activeHoliday) {
         val rng = Random(activeHoliday.ordinal * 3571 + 19)
-        List(12) { idx ->
+        List(7) { idx ->
             DockFlake(
-                xFrac = ((idx + 0.25f + rng.nextFloat() * 0.5f) / 12f).coerceIn(0.05f, 0.95f),
+                xFrac = ((idx + 0.25f + rng.nextFloat() * 0.5f) / 7f).coerceIn(0.06f, 0.94f),
                 yFrac = rng.nextFloat(),
-                sizeDp = 6.0f + rng.nextFloat() * 7.5f,
-                speed = 0.22f + rng.nextFloat() * 0.26f,
+                sizeDp = 7.0f + rng.nextFloat() * 6.5f,
+                speed = 0.20f + rng.nextFloat() * 0.22f,
                 phase = rng.nextFloat() * (2f * PI.toFloat()),
             )
         }
     }
-    val tintFilters = remember(activeHoliday) {
-        activeHoliday.palette.ifEmpty { listOf(Color.White) }.map { ColorFilter.tint(it) }
-    }
     val capAlpha = (intensity.canopyAlpha * 1.15f).coerceIn(0.75f, 1f)
 
     Box(modifier = modifier.fillMaxSize()) {
-        // 1. Live ~30fps mini falling snowflakes (reuses shared async vector atlas; zero cap rebuilds)
+        // 1. Ultra-light ~20fps pre-tinted dock flakes on isolated hardware layer (no ColorFilter / matrix churn)
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
-                .damageBoundary(),
+                .graphicsLayer(),
         ) {
             val w = size.width
             val h = size.height
             if (w <= 0f || h <= 0f) return@Canvas
             val t = timeSec.floatValue
             val dpPx = density
-            val count = (flakes.size * intensity.particleScale).roundToInt().coerceIn(6, flakes.size)
+            val count = (flakes.size * intensity.particleScale).roundToInt().coerceIn(4, flakes.size)
             val goesUp = activeHoliday == Holiday.VALENTINE || activeHoliday == Holiday.MID_AUTUMN
             val icons = atlas?.icons
 
@@ -1169,19 +1128,22 @@ fun HolidayDockOverlay(
                 val f = flakes[i]
                 val prog = (f.yFrac + t * f.speed) % 1f
                 val y = if (goesUp) h * (1.08f - prog * 1.16f) else h * (-0.08f + prog * 1.16f)
-                val sway = sin(t * 1.9f + f.phase) * 7f * dpPx
+                val sway = sin(t * 1.7f + f.phase) * 6f * dpPx
                 val x = (w * f.xFrac + sway).coerceIn(4f, w - 4f)
-                val edgeAlpha = (sin(prog * PI.toFloat()).coerceIn(0f, 1f) * 0.92f).coerceIn(0f, 0.95f)
+                val edgeAlpha = (sin(prog * PI.toFloat()).coerceIn(0f, 1f) * 0.90f).coerceIn(0f, 0.94f)
                 if (edgeAlpha <= 0.02f) continue
 
-                val dia = f.sizeDp * dpPx
+                val px = (f.sizeDp * dpPx).roundToInt().coerceAtLeast(4)
+                val half = px / 2
                 if (icons != null && icons.isNotEmpty()) {
-                    val bmp = icons[i % icons.size]
-                    val filter = tintFilters[i % tintFilters.size]
-                    val spin = if (activeHoliday == Holiday.CHRISTMAS || activeHoliday == Holiday.TET) (t * 28f + i * 47f) % 360f else 0f
-                    drawDockTintedSprite(bmp, x, y, dia, edgeAlpha, spin, filter)
+                    drawImage(
+                        image = icons[i % icons.size],
+                        dstOffset = IntOffset(x.roundToInt() - half, y.roundToInt() - half),
+                        dstSize = IntSize(px, px),
+                        alpha = edgeAlpha,
+                    )
                 } else {
-                    drawCircle(color = Color.White.copy(alpha = edgeAlpha), radius = dia * 0.24f, center = Offset(x, y))
+                    drawCircle(color = Color.White.copy(alpha = edgeAlpha), radius = px * 0.24f, center = Offset(x, y))
                 }
             }
         }
@@ -1201,8 +1163,8 @@ fun HolidayDockOverlay(
 }
 
 /**
- * Ultra-light behind-UI seasonal backdrop rendered with cached shaders & subtle corner motifs
- * (0 FPS idle overhead, pure Mochy OLED black aesthetic safe inside `glassRoot`).
+ * Ultra-light behind-UI seasonal backdrop rendered from a single pre-baked 180x360 ImageBitmap
+ * (0 FPS idle overhead, >95% less GPU fill inside glassRoot than 3 full-screen radial shaders).
  */
 @Composable
 fun HolidayBackgroundLayer(
@@ -1214,98 +1176,24 @@ fun HolidayBackgroundLayer(
     if (activeHoliday == Holiday.NONE || !backdropEnabled) return
 
     val palette = remember(activeHoliday, isDark) { activeHoliday.backdropPalette(isDark) }
+    val backdropBmp = rememberHolidayBackdropBitmap(activeHoliday, isDark)
 
-    Box(modifier = modifier.fillMaxSize()) {
-        Spacer(
-            modifier = Modifier
-                .fillMaxSize()
-                .drawWithCache {
+    Spacer(
+        modifier = modifier
+            .fillMaxSize()
+            .drawWithCache {
                 val w = size.width
                 val h = size.height
                 if (w <= 0f || h <= 0f) {
                     onDrawBehind {}
                 } else {
-                    val minDim = min(w, h)
-                    val r1 = minDim * 0.90f
-                    val r2 = minDim * 0.76f
-                    val r3 = minDim * 0.68f
-
-                    val brush1 = Brush.radialGradient(
-                        colorStops = arrayOf(
-                            0.0f to palette.primaryGlow,
-                            0.55f to palette.primaryGlow.copy(alpha = 0.34f),
-                            1.0f to Color.Transparent,
-                        ),
-                        center = Offset.Zero,
-                        radius = r1,
-                    )
-                    val brush2 = Brush.radialGradient(
-                        colorStops = arrayOf(
-                            0.0f to palette.secondaryGlow,
-                            0.58f to palette.secondaryGlow.copy(alpha = 0.30f),
-                            1.0f to Color.Transparent,
-                        ),
-                        center = Offset.Zero,
-                        radius = r2,
-                    )
-                    val brush3 = Brush.radialGradient(
-                        colorStops = arrayOf(
-                            0.0f to palette.accentGlow,
-                            0.55f to palette.accentGlow.copy(alpha = 0.28f),
-                            1.0f to Color.Transparent,
-                        ),
-                        center = Offset.Zero,
-                        radius = r3,
-                    )
-
-                    val c1 = Offset(w * 0.88f, h * 0.08f)
-                    val c2 = Offset(w * 0.10f, h * 0.22f)
-                    val c3 = Offset(w * 0.50f, h * 0.96f)
-
-                    // Deterministic corner bokeh specks anchored off center so track text stays spotless
-                    val rng = Random(activeHoliday.ordinal * 7919 + 37)
-                    val bokeh = Array(10) { idx ->
-                        val topCorner = idx < 7
-                        val bx = if (topCorner) {
-                            if (idx % 2 == 0) w * (0.62f + rng.nextFloat() * 0.34f) else w * (0.04f + rng.nextFloat() * 0.32f)
-                        } else {
-                            w * (0.12f + rng.nextFloat() * 0.76f)
-                        }
-                        val by = if (topCorner) {
-                            h * (0.03f + rng.nextFloat() * 0.20f)
-                        } else {
-                            h * (0.82f + rng.nextFloat() * 0.15f)
-                        }
-                        val rad = (3.dp.toPx() + rng.nextFloat() * 14.dp.toPx())
-                        val col = when (idx % 3) {
-                            0 -> palette.primaryGlow
-                            1 -> palette.secondaryGlow
-                            else -> palette.motifStroke
-                        }
-                        BokehSpot(bx, by, rad, col, alpha = 0.045f + rng.nextFloat() * 0.065f)
-                    }
-
+                    val dstSize = IntSize(w.roundToInt().coerceAtLeast(1), h.roundToInt().coerceAtLeast(1))
                     val motifPath = buildHolidayMotifPath(activeHoliday, w, h)
                     val motifStroke = Stroke(width = 1.25.dp.toPx(), cap = StrokeCap.Round)
                     val motifColor = palette.motifStroke.copy(alpha = palette.motifAlpha)
-
                     onDrawBehind {
-                        translate(c1.x, c1.y) {
-                            drawCircle(brush = brush1, radius = r1, center = Offset.Zero, alpha = palette.primaryAlpha)
-                        }
-                        translate(c2.x, c2.y) {
-                            drawCircle(brush = brush2, radius = r2, center = Offset.Zero, alpha = palette.secondaryAlpha)
-                        }
-                        translate(c3.x, c3.y) {
-                            drawCircle(brush = brush3, radius = r3, center = Offset.Zero, alpha = palette.accentAlpha)
-                        }
-                        for (spot in bokeh) {
-                            drawCircle(
-                                color = spot.color,
-                                radius = spot.radius,
-                                center = Offset(spot.x, spot.y),
-                                alpha = spot.alpha,
-                            )
+                        backdropBmp?.let { bmp ->
+                            drawImage(image = bmp, dstSize = dstSize)
                         }
                         if (!motifPath.isEmpty) {
                             drawPath(path = motifPath, color = motifColor, style = motifStroke)
@@ -1313,62 +1201,27 @@ fun HolidayBackgroundLayer(
                     }
                 }
             },
-        )
-    }
+    )
 }
 
-
+/**
+ * One-shot spring bounce for logo charms on tap (0 FPS when idle so MainActivity.glassRoot
+ * NEVER re-records the full screen or re-blurs FrostedChromeGlass while resting/scrolling).
+ */
 @Composable
-private fun rememberHolidayCharmPhase(
-    holiday: Holiday,
-    visible: () -> Boolean,
-): State<Float> {
-    val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-    val windowInfo = LocalWindowInfo.current
-    val obscured = LocalAppContentObscured.current
-    val currentVisible by rememberUpdatedState(visible)
-    val timeSec = remember(holiday) { mutableFloatStateOf(0f) }
-
-    LaunchedEffect(holiday, lifecycleOwner, windowInfo) {
-        if (holiday == Holiday.NONE || isReducedMotionEnabled(context)) return@LaunchedEffect
-        snapshotFlow {
-            windowInfo.isWindowFocused &&
-                !obscured.value &&
-                currentVisible() &&
-                lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
-        }.collectLatest { active ->
-            if (!active) return@collectLatest
-            var lastNs = -1L
-            var lastEmitNs = 0L
-            val stepNs = 32_000_000L // ~30fps silky charm sway with minimal GPU draw wakeups
-            while (isActive) {
-                withFrameNanos { now ->
-                    if (lastNs >= 0L && now - lastEmitNs >= stepNs) {
-                        val dt = ((now - lastNs) / 1_000_000_000f).coerceIn(0f, 0.05f)
-                        timeSec.floatValue = (timeSec.floatValue + dt) % 628.3185f
-                        lastEmitNs = now
-                    }
-                    if (lastNs < 0L) lastEmitNs = now
-                    lastNs = now
-                }
-            }
-        }
+private fun rememberCharmTapScale(tapAtMs: Long): State<Float> {
+    val scale = remember { Animatable(1f) }
+    LaunchedEffect(tapAtMs) {
+        if (tapAtMs == 0L) return@LaunchedEffect
+        scale.snapTo(1.24f)
+        scale.animateTo(1f, animationSpec = spring(dampingRatio = 0.52f, stiffness = Spring.StiffnessMedium))
     }
-    return timeSec
-}
-
-private fun charmTapBounce(tapAtMs: Long): Float {
-    if (tapAtMs == 0L) return 1f
-    val elapsed = SystemClock.uptimeMillis() - tapAtMs
-    if (elapsed !in 0L..260L) return 1f
-    val p = elapsed / 260f
-    return 1f + 0.24f * sin(p * PI.toFloat())
+    return scale.asState()
 }
 
 /**
  * Rich behind-logo seasonal charm layer placed inside the Mochy logo Box before `ic_mochy_mark`.
- * Skips animation clock entirely for holidays without a back charm.
+ * 0 FPS idle overhead so glassRoot stays completely static until user scrolls.
  */
 @Composable
 fun BoxScope.HolidayLogoBackCharm(
@@ -1376,8 +1229,8 @@ fun BoxScope.HolidayLogoBackCharm(
 ) {
     val holiday by HolidayEngine.effectiveHoliday.collectAsState()
     if (holiday != Holiday.MID_AUTUMN && holiday != Holiday.VALENTINE) return
-    val phase = rememberHolidayCharmPhase(holiday, visible)
     val tapAt by HolidayEngine.logoPulseAtMs.collectAsState()
+    val tapScale = rememberCharmTapScale(tapAt)
 
     when (holiday) {
         Holiday.MID_AUTUMN -> Image(
@@ -1388,12 +1241,10 @@ fun BoxScope.HolidayLogoBackCharm(
                 .size(22.dp)
                 .offset(x = 9.dp, y = (-6).dp)
                 .graphicsLayer {
-                    val t = phase.value
-                    val pulse = 0.97f + 0.05f * sin(t * 1.9f)
-                    val s = pulse * charmTapBounce(tapAt)
+                    val s = tapScale.value
                     scaleX = s
                     scaleY = s
-                    alpha = 0.84f + 0.16f * sin(t * 1.9f)
+                    alpha = if (visible()) 0.95f else 0f
                 },
         )
         Holiday.VALENTINE -> Spacer(
@@ -1401,11 +1252,10 @@ fun BoxScope.HolidayLogoBackCharm(
                 .align(Alignment.Center)
                 .size(46.dp)
                 .graphicsLayer {
-                    val t = phase.value
-                    val s = 0.92f + 0.14f * abs(sin(t * 2.6f))
+                    val s = tapScale.value
                     scaleX = s
                     scaleY = s
-                    alpha = 0.58f + 0.42f * abs(sin(t * 2.6f))
+                    alpha = if (visible()) 0.78f else 0f
                 }
                 .drawWithCache {
                     val glow = Brush.radialGradient(
@@ -1420,8 +1270,9 @@ fun BoxScope.HolidayLogoBackCharm(
 }
 
 /**
- * Rich animated foreground charms attached cleanly around `ic_mochy_mark` (matching Santa hat + holly,
- * hoa mai + red lantern, New Year party hat, Valentine bow + heart, witch hat, or star lantern).
+ * Rich foreground charms attached cleanly around `ic_mochy_mark` (Santa hat + holly, hoa mai +
+ * red lantern, New Year party hat, Valentine bow + heart, witch hat, or star lantern).
+ * 0 FPS idle (animates strictly on tap) so MainActivity.glassRoot never thrashes live blur!
  */
 @Composable
 fun BoxScope.HolidayLogoFrontCharm(
@@ -1429,8 +1280,8 @@ fun BoxScope.HolidayLogoFrontCharm(
 ) {
     val holiday by HolidayEngine.effectiveHoliday.collectAsState()
     if (holiday == Holiday.NONE) return
-    val phase = rememberHolidayCharmPhase(holiday, visible)
     val tapAt by HolidayEngine.logoPulseAtMs.collectAsState()
+    val tapScale = rememberCharmTapScale(tapAt)
 
     when (holiday) {
         Holiday.CHRISTMAS -> {
@@ -1442,13 +1293,12 @@ fun BoxScope.HolidayLogoFrontCharm(
                     .size(31.dp, 25.dp)
                     .offset(x = 6.dp, y = (-12).dp)
                     .graphicsLayer {
-                        val t = phase.value
-                        val pop = charmTapBounce(tapAt)
+                        val pop = tapScale.value
                         transformOrigin = TransformOrigin(0.30f, 0.85f)
-                        rotationZ = 10f + sin(t * 2.1f) * 3.2f
-                        translationY = -abs(sin(t * 2.1f)) * 1.2.dp.toPx()
+                        rotationZ = 10f
                         scaleX = pop
                         scaleY = pop
+                        alpha = if (visible()) 1f else 0f
                     },
             )
             Image(
@@ -1459,8 +1309,7 @@ fun BoxScope.HolidayLogoFrontCharm(
                     .size(18.dp)
                     .offset(x = (-7).dp, y = 4.dp)
                     .graphicsLayer {
-                        val t = phase.value
-                        rotationZ = cos(t * 1.8f) * 3.0f
+                        alpha = if (visible()) 1f else 0f
                     },
             )
         }
@@ -1473,12 +1322,11 @@ fun BoxScope.HolidayLogoFrontCharm(
                     .size(36.dp)
                     .offset(x = (-7).dp, y = (-8).dp)
                     .graphicsLayer {
-                        val t = phase.value
-                        val pop = charmTapBounce(tapAt)
+                        val pop = tapScale.value
                         transformOrigin = TransformOrigin(0.15f, 0.35f)
-                        rotationZ = sin(t * 1.6f) * 2.8f
                         scaleX = pop
                         scaleY = pop
+                        alpha = if (visible()) 1f else 0f
                     },
             )
             Image(
@@ -1489,9 +1337,7 @@ fun BoxScope.HolidayLogoFrontCharm(
                     .size(17.dp, 22.dp)
                     .offset(x = 7.dp, y = 8.dp)
                     .graphicsLayer {
-                        val t = phase.value
-                        transformOrigin = TransformOrigin(0.5f, 0.05f)
-                        rotationZ = sin(t * 2.4f) * 7.5f
+                        alpha = if (visible()) 1f else 0f
                     },
             )
         }
@@ -1504,13 +1350,12 @@ fun BoxScope.HolidayLogoFrontCharm(
                     .size(25.dp, 27.dp)
                     .offset(x = 6.dp, y = (-14).dp)
                     .graphicsLayer {
-                        val t = phase.value
-                        val pop = charmTapBounce(tapAt)
+                        val pop = tapScale.value
                         transformOrigin = TransformOrigin(0.45f, 0.88f)
-                        rotationZ = 16f + sin(t * 2.8f) * 4.2f
-                        translationY = -abs(sin(t * 2.8f)) * 1.5.dp.toPx()
+                        rotationZ = 16f
                         scaleX = pop
                         scaleY = pop
+                        alpha = if (visible()) 1f else 0f
                     },
             )
             Canvas(
@@ -1519,12 +1364,7 @@ fun BoxScope.HolidayLogoFrontCharm(
                     .size(12.dp)
                     .offset(x = 6.dp, y = (-3).dp)
                     .graphicsLayer {
-                        val t = phase.value
-                        val tw = 0.72f + 0.38f * abs(sin(t * 3.4f))
-                        scaleX = tw
-                        scaleY = tw
-                        rotationZ = t * 42f
-                        alpha = 0.45f + 0.55f * abs(sin(t * 3.4f))
+                        alpha = if (visible()) 0.92f else 0f
                     },
             ) {
                 val r = size.minDimension * 0.45f
@@ -1543,12 +1383,12 @@ fun BoxScope.HolidayLogoFrontCharm(
                     .size(25.dp, 21.dp)
                     .offset(x = 7.dp, y = (-9).dp)
                     .graphicsLayer {
-                        val t = phase.value
-                        val pop = charmTapBounce(tapAt)
+                        val pop = tapScale.value
                         transformOrigin = TransformOrigin(0.5f, 0.55f)
-                        rotationZ = 16f + sin(t * 2.2f) * 3.2f
+                        rotationZ = 16f
                         scaleX = pop
                         scaleY = pop
+                        alpha = if (visible()) 1f else 0f
                     },
             )
             Image(
@@ -1559,11 +1399,10 @@ fun BoxScope.HolidayLogoFrontCharm(
                     .size(14.dp)
                     .offset(x = 12.dp, y = 2.dp)
                     .graphicsLayer {
-                        val t = phase.value
-                        val beat = (1.0f + 0.18f * abs(sin(t * 3.1f))) * charmTapBounce(tapAt)
-                        scaleX = beat
-                        scaleY = beat
-                        translationY = -sin(t * 3.1f) * 1.8.dp.toPx()
+                        val pop = tapScale.value
+                        scaleX = pop
+                        scaleY = pop
+                        alpha = if (visible()) 1f else 0f
                     },
             )
         }
@@ -1576,13 +1415,12 @@ fun BoxScope.HolidayLogoFrontCharm(
                     .size(32.dp, 24.dp)
                     .offset(x = 5.dp, y = (-12).dp)
                     .graphicsLayer {
-                        val t = phase.value
-                        val pop = charmTapBounce(tapAt)
+                        val pop = tapScale.value
                         transformOrigin = TransformOrigin(0.45f, 0.85f)
-                        rotationZ = 10f + cos(t * 1.7f) * 3.8f
-                        translationY = sin(t * 2.0f) * 1.8.dp.toPx()
+                        rotationZ = 10f
                         scaleX = pop
                         scaleY = pop
+                        alpha = if (visible()) 1f else 0f
                     },
             )
         }
@@ -1595,12 +1433,11 @@ fun BoxScope.HolidayLogoFrontCharm(
                     .size(19.dp, 26.dp)
                     .offset(x = (-10).dp, y = 16.dp)
                     .graphicsLayer {
-                        val t = phase.value
-                        val pop = charmTapBounce(tapAt)
+                        val pop = tapScale.value
                         transformOrigin = TransformOrigin(0.5f, 0.05f)
-                        rotationZ = sin(t * 2.2f) * 6.5f
                         scaleX = pop
                         scaleY = pop
+                        alpha = if (visible()) 1f else 0f
                     },
             )
         }

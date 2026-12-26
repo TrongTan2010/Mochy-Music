@@ -7,6 +7,8 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas as AndroidCanvas
 import android.graphics.Paint as AndroidPaint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
 import android.graphics.RadialGradient as AndroidRadialGradient
 import android.graphics.Shader
 import androidx.annotation.DrawableRes
@@ -30,7 +32,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathMeasure
@@ -40,6 +41,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -50,7 +52,8 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.mochyy.mochymusic.R
-import com.mochyy.mochymusic.ui.component.damageBoundary
+import com.mochyy.mochymusic.constants.BlurQuality
+import com.mochyy.mochymusic.ui.component.DefaultBlurQuality
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
@@ -108,78 +111,146 @@ internal fun Holiday.vectorDrawableResIds(): IntArray = when (this) {
 }
 
 /**
- * Rasterizes a #FFFFFF Android VectorDrawable once to an offscreen ImageBitmap so Compose Canvas
- * can draw & GPU-tint dozens of rotating/scaling particles at a rock-solid 60fps with zero GC.
+ * Pre-bakes a tinted (and optionally soft-glowed) Android VectorDrawable ONCE off-thread into
+ * a compact 64x64 ImageBitmap so Compose Canvas blits with ZERO ColorFilter allocations,
+ * ZERO GPU shader switches, and 1 draw call per particle.
  */
-private fun rasterizeVectorMask(
+private fun rasterizeTintedSprite(
     context: Context,
     @DrawableRes resId: Int,
-    sizePx: Int = 112,
+    tintArgb: Int,
+    sizePx: Int,
+    glowArgb: Int = 0,
 ): ImageBitmap? {
     val drawable = ContextCompat.getDrawable(context, resId)?.mutate() ?: return null
     val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
     val canvas = AndroidCanvas(bmp)
-    drawable.setBounds(0, 0, sizePx, sizePx)
+    val half = sizePx * 0.5f
+    if (glowArgb != 0) {
+        val glowPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+            shader = AndroidRadialGradient(
+                half, half, half,
+                intArrayOf(glowArgb, (glowArgb and 0x00FFFFFF) or 0x22000000, 0x00000000),
+                floatArrayOf(0f, 0.48f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+        }
+        canvas.drawCircle(half, half, half, glowPaint)
+    }
+    val inset = if (glowArgb != 0) (sizePx * 0.16f).roundToInt() else (sizePx * 0.04f).roundToInt()
+    drawable.colorFilter = PorterDuffColorFilter(tintArgb, PorterDuff.Mode.SRC_IN)
+    drawable.setBounds(inset, inset, sizePx - inset, sizePx - inset)
     drawable.draw(canvas)
     return bmp.asImageBitmap()
 }
 
-private fun bakeSoftWhiteGlow(sizePx: Int = 64): ImageBitmap {
-    val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+private fun bakeHolidayBackdropBitmap(holiday: Holiday, isDark: Boolean): ImageBitmap? {
+    if (holiday == Holiday.NONE) return null
+    val w = 180
+    val h = 360
+    val palette = holiday.backdropPalette(isDark)
+    val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
     val c = AndroidCanvas(bmp)
-    val half = sizePx * 0.5f
-    val paint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
-        shader = AndroidRadialGradient(
-            half, half, half,
-            intArrayOf(0xAAFFFFFF.toInt(), 0x3DFFFFFF, 0x00FFFFFF),
-            floatArrayOf(0f, 0.42f, 1f),
-            Shader.TileMode.CLAMP,
-        )
+    val minDim = min(w, h).toFloat()
+
+    fun drawRadialGlow(cx: Float, cy: Float, radius: Float, color: Color, alpha: Float) {
+        val base = color.copy(alpha = alpha).toArgb()
+        val mid = color.copy(alpha = alpha * 0.34f).toArgb()
+        val paint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+            shader = AndroidRadialGradient(
+                cx, cy, radius,
+                intArrayOf(base, mid, 0x00000000),
+                floatArrayOf(0f, 0.56f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+        }
+        c.drawCircle(cx, cy, radius, paint)
     }
-    c.drawCircle(half, half, half, paint)
+
+    drawRadialGlow(w * 0.88f, h * 0.08f, minDim * 0.90f, palette.primaryGlow, palette.primaryAlpha)
+    drawRadialGlow(w * 0.10f, h * 0.22f, minDim * 0.76f, palette.secondaryGlow, palette.secondaryAlpha)
+    drawRadialGlow(w * 0.50f, h * 0.96f, minDim * 0.68f, palette.accentGlow, palette.accentAlpha)
+
+    val rng = Random(holiday.ordinal * 7919 + 37)
+    val spotPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG)
+    for (idx in 0 until 10) {
+        val topCorner = idx < 7
+        val bx = if (topCorner) {
+            if (idx % 2 == 0) w * (0.62f + rng.nextFloat() * 0.34f) else w * (0.04f + rng.nextFloat() * 0.32f)
+        } else {
+            w * (0.12f + rng.nextFloat() * 0.76f)
+        }
+        val by = if (topCorner) {
+            h * (0.03f + rng.nextFloat() * 0.20f)
+        } else {
+            h * (0.82f + rng.nextFloat() * 0.15f)
+        }
+        val rad = 1.5f + rng.nextFloat() * 6.5f
+        val col = when (idx % 3) {
+            0 -> palette.primaryGlow
+            1 -> palette.secondaryGlow
+            else -> palette.motifStroke
+        }
+        spotPaint.color = col.copy(alpha = 0.045f + rng.nextFloat() * 0.065f).toArgb()
+        c.drawCircle(bx, by, rad, spotPaint)
+    }
     return bmp.asImageBitmap()
 }
 
 internal class HolidayVectorSpriteAtlas(
     val icons: List<ImageBitmap>,
-    val softGlow: ImageBitmap,
 )
 
 /**
- * Shared process-wide cache for rasterized holiday vector atlases.
+ * Shared process-wide cache for pre-tinted holiday vector sprites and low-res backdrop bitmaps.
  * Rasterizes off the main thread on Dispatchers.Default and releases cleanly on AppMemory trim.
  */
 object HolidayVectorAtlasCache {
     private val cache = ConcurrentHashMap<Holiday, HolidayVectorSpriteAtlas>()
-    @Volatile
-    private var sharedGlow: ImageBitmap? = null
+    private val backdropCache = ConcurrentHashMap<Int, ImageBitmap>()
 
     internal fun peek(holiday: Holiday): HolidayVectorSpriteAtlas? = cache[holiday]
+
+    internal fun peekBackdrop(holiday: Holiday, isDark: Boolean): ImageBitmap? =
+        backdropCache[holiday.ordinal * 2 + if (isDark) 1 else 0]
 
     internal fun getOrBuild(context: Context, holiday: Holiday): HolidayVectorSpriteAtlas? {
         cache[holiday]?.let { return it }
         val ids = holiday.vectorDrawableResIds()
         if (ids.isEmpty()) return null
+        val palette = holiday.palette.ifEmpty { listOf(Color.White) }
         val rasterSize = when (holiday) {
-            Holiday.MID_AUTUMN -> 144
-            Holiday.CHRISTMAS, Holiday.TET -> 128
-            else -> 112
+            Holiday.MID_AUTUMN -> 72
+            else -> 64
+        }
+        val glowArgb = when (holiday) {
+            Holiday.CHRISTMAS -> 0x44B3E5FC
+            Holiday.MID_AUTUMN -> 0x66FFAB00
+            else -> 0
         }
         val appContext = context.applicationContext ?: context
         val bitmaps = buildList(ids.size) {
-            for (id in ids) {
-                rasterizeVectorMask(appContext, id, rasterSize)?.let(::add)
+            for (i in ids.indices) {
+                val tintArgb = palette[i % palette.size].toArgb()
+                rasterizeTintedSprite(appContext, ids[i], tintArgb, rasterSize, glowArgb)?.let(::add)
             }
         }
         if (bitmaps.isEmpty()) return null
-        val glow = sharedGlow ?: bakeSoftWhiteGlow(64).also { sharedGlow = it }
-        val atlas = HolidayVectorSpriteAtlas(bitmaps, glow)
+        val atlas = HolidayVectorSpriteAtlas(bitmaps)
         return cache.putIfAbsent(holiday, atlas) ?: atlas
+    }
+
+    internal fun getOrBuildBackdrop(holiday: Holiday, isDark: Boolean): ImageBitmap? {
+        if (holiday == Holiday.NONE) return null
+        val key = holiday.ordinal * 2 + if (isDark) 1 else 0
+        backdropCache[key]?.let { return it }
+        val bmp = bakeHolidayBackdropBitmap(holiday, isDark) ?: return null
+        return backdropCache.putIfAbsent(key, bmp) ?: bmp
     }
 
     fun clear() {
         cache.clear()
-        sharedGlow = null
+        backdropCache.clear()
     }
 }
 
@@ -198,6 +269,23 @@ internal fun rememberHolidayVectorAtlas(holiday: Holiday): HolidayVectorSpriteAt
         }
     }
     return atlas
+}
+
+@Composable
+internal fun rememberHolidayBackdropBitmap(holiday: Holiday, isDark: Boolean): ImageBitmap? {
+    if (holiday == Holiday.NONE) return null
+    val bmp by produceState<ImageBitmap?>(
+        initialValue = HolidayVectorAtlasCache.peekBackdrop(holiday, isDark),
+        key1 = holiday,
+        key2 = isDark,
+    ) {
+        if (value == null) {
+            value = withContext(Dispatchers.Default) {
+                HolidayVectorAtlasCache.getOrBuildBackdrop(holiday, isDark)
+            }
+        }
+    }
+    return bmp
 }
 
 // --------------------------------------------------------------------------------------------
@@ -524,67 +612,48 @@ private fun DrawScope.drawTintedVectorParticle(
     atlas: HolidayVectorSpriteAtlas,
     alpha: Float,
     timeSec: Float,
-    dpPx: Float,
 ) {
     if (atlas.icons.isEmpty() || alpha <= 0.01f) return
     val icon = atlas.icons[p.iconIndex % atlas.icons.size]
     val d = p.size.roundToInt().coerceAtLeast(8)
     val half = d / 2
-    val tint = ColorFilter.tint(p.color)
+    val clampedAlpha = alpha.coerceIn(0f, 1f)
 
-    // Subtle seasonal secondary motion per holiday
+    // Fast path for distant flakes: skip Canvas save/transform/restore completely
+    if (p.depth == 2 && p.holidayOrdinal == Holiday.CHRISTMAS.ordinal) {
+        drawImage(
+            image = icon,
+            dstOffset = IntOffset(p.x.roundToInt() - half, p.y.roundToInt() - half),
+            dstSize = IntSize(d, d),
+            alpha = clampedAlpha,
+        )
+        return
+    }
+
+    // Subtle seasonal secondary motion per holiday (zero ColorFilter allocations, 1 single drawImage)
     var rotDeg = p.angle
     var scaleX = 1f
     var scaleY = 1f
 
     when (p.holidayOrdinal) {
         Holiday.VALENTINE.ordinal -> {
-            // Soft heartbeat pulse + gentle tilt
             val beat = 1f + sin(timeSec * 3.0f + p.phase) * 0.08f
             scaleX = beat
             scaleY = beat
             rotDeg = sin(timeSec * 1.4f + p.phase) * 12f
         }
         Holiday.TET.ordinal -> {
-            // Gentle 3D petal flutter
             scaleY = 0.62f + 0.38f * abs(cos(timeSec * 2.1f + p.phase))
         }
         Holiday.MID_AUTUMN.ordinal -> {
-            // Gentle pendulum lantern sway + warm golden glow behind lantern
             rotDeg = sin(timeSec * 1.3f + p.phase) * 5.5f
-            val glowDia = (p.size * 2.15f).roundToInt().coerceAtLeast(16)
-            val glowHalf = glowDia / 2
-            val flicker = 0.72f + 0.28f * sin(timeSec * 3.2f + p.phase)
-            drawImage(
-                image = atlas.softGlow,
-                dstOffset = IntOffset(p.x.roundToInt() - glowHalf, p.y.roundToInt() - glowHalf),
-                dstSize = IntSize(glowDia, glowDia),
-                alpha = (alpha * 0.55f * flicker).coerceIn(0f, 1f),
-                colorFilter = ColorFilter.tint(Color(0xFFFFAB00)),
-            )
         }
         Holiday.HALLOWEEN.ordinal -> {
             if (p.iconIndex == 0) {
-                // Smooth bat wing flap + subtle bank toward flight direction
                 scaleY = 0.56f + 0.44f * abs(sin(timeSec * 7.8f + p.phase))
                 rotDeg = if (p.vx >= 0f) 7f else -7f
             } else if (p.iconIndex == 2) {
-                // Ghost gentle bobbing sway
                 rotDeg = sin(timeSec * 2.0f + p.phase) * 8f
-            }
-        }
-        Holiday.CHRISTMAS.ordinal -> {
-            // Subtle icy halo behind foreground crystal snowflakes
-            if (p.depth == 0) {
-                val glowDia = (p.size * 1.75f).roundToInt().coerceAtLeast(12)
-                val glowHalf = glowDia / 2
-                drawImage(
-                    image = atlas.softGlow,
-                    dstOffset = IntOffset(p.x.roundToInt() - glowHalf, p.y.roundToInt() - glowHalf),
-                    dstSize = IntSize(glowDia, glowDia),
-                    alpha = (alpha * 0.32f).coerceIn(0f, 1f),
-                    colorFilter = ColorFilter.tint(Color(0xFFB3E5FC)),
-                )
             }
         }
         Holiday.NEW_YEAR.ordinal -> {
@@ -603,8 +672,7 @@ private fun DrawScope.drawTintedVectorParticle(
             image = icon,
             dstOffset = IntOffset(-half, -half),
             dstSize = IntSize(d, d),
-            alpha = alpha.coerceIn(0f, 1f),
-            colorFilter = tint,
+            alpha = clampedAlpha,
         )
     }
 }
@@ -730,8 +798,10 @@ internal fun HolidayVectorOverlayContent(
             var lastNs = -1L
             var ambientInitializedFor = -1
             var nextFireworkMs = 0L
-            // Pace to ~60fps max so 90Hz/120Hz displays do half the physics & draw work
-            val minStepNs = 15_500_000L
+            // Pace calm ambient drift to ~30fps (halving full-screen GPU compositing) and burst/fireworks to ~60fps
+            val ambientStepNs = 31_000_000L
+            val burstStepNs = 15_500_000L
+            val deviceTierScale = if (DefaultBlurQuality == BlurQuality.LOW) 0.72f else 1.0f
 
             while (isActive) {
                 withFrameNanos { nowNs ->
@@ -742,18 +812,19 @@ internal fun HolidayVectorOverlayContent(
                         lastNs = nowNs
                         return@withFrameNanos
                     }
-                    if (lastNs >= 0L && nowNs - lastNs < minStepNs) {
+                    val stepNs = if (hasActiveBursts.value || activeHoliday == Holiday.NEW_YEAR) burstStepNs else ambientStepNs
+                    if (lastNs >= 0L && nowNs - lastNs < stepNs) {
                         return@withFrameNanos
                     }
-                    val dt = if (lastNs < 0L) 0.016f else ((nowNs - lastNs) / 1_000_000_000f).coerceIn(0.001f, 0.033f)
+                    val dt = if (lastNs < 0L) 0.032f else ((nowNs - lastNs) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
                     lastNs = nowNs
 
                     val iconCount = activeHoliday.vectorDrawableResIds().size
                     val initKey = activeHoliday.ordinal * 8 + intensity.ordinal
                     if (activeHoliday != Holiday.NONE && ambientInitializedFor != initKey) {
                         ambientInitializedFor = initKey
-                        val baseCap = if (activeHoliday == Holiday.NEW_YEAR) 16 else activeHoliday.maxParticles
-                        val cap = (baseCap * intensity.particleScale).roundToInt().coerceIn(8, VECTOR_POOL_SIZE - 18)
+                        val baseCap = if (activeHoliday == Holiday.NEW_YEAR) 10 else activeHoliday.maxParticles
+                        val cap = (baseCap * intensity.particleScale * deviceTierScale).roundToInt().coerceIn(6, 22)
                         for (i in 0 until VECTOR_POOL_SIZE) {
                             if (i < cap && !pool[i].isBurst) {
                                 spawnVectorAmbient(pool[i], activeHoliday, iconCount, w, h, dpPx, initialSpread = true, compactStage = false)
@@ -852,8 +923,7 @@ internal fun HolidayVectorOverlayContent(
             .graphicsLayer {
                 val p = currentPlayerProgress().coerceIn(0f, 1f)
                 alpha = (1f - p / 0.18f).coerceIn(0f, 1f)
-            }
-            .damageBoundary(),
+            },
     ) {
         canvasSize[0] = size
         if (currentPlayerProgress() >= 0.18f) return@Canvas
@@ -897,7 +967,7 @@ internal fun HolidayVectorOverlayContent(
             } else 1f
             val alpha = (p.baseAlpha * lifeAlpha * bottomFade).coerceIn(0f, 1f)
             if (alpha <= 0.01f) continue
-            drawTintedVectorParticle(p, activeAtlas, alpha, timeSec, dpPx)
+            drawTintedVectorParticle(p, activeAtlas, alpha, timeSec)
         }
     }
 }

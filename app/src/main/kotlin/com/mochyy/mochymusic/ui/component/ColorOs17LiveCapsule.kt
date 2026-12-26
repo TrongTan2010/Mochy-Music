@@ -4,13 +4,7 @@ package com.mochyy.mochymusic.ui.component
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -41,6 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -99,6 +94,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 private val EmptyLiveMetaFlow = MutableStateFlow<MediaMetadata?>(null)
 private val EmptyLiveBoolFlow = MutableStateFlow(false)
@@ -230,42 +226,24 @@ internal fun ColorOs17CoverWaveBadge(
     modifier: Modifier = Modifier,
     animate: Boolean = isPlaying,
 ) {
-    val bar1State: State<Float>?
-    val bar2State: State<Float>?
-    val bar3State: State<Float>?
-    if (animate) {
-        val transition = rememberInfiniteTransition(label = "colorOs17CoverWave")
-        bar1State = transition.animateFloat(
-            initialValue = 0.36f,
-            targetValue = 0.92f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 460, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
-            label = "wave1",
-        )
-        bar2State = transition.animateFloat(
-            initialValue = 0.54f,
-            targetValue = 1.0f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 380, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
-            label = "wave2",
-        )
-        bar3State = transition.animateFloat(
-            initialValue = 0.30f,
-            targetValue = 0.84f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 520, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
-            label = "wave3",
-        )
-    } else {
-        bar1State = null
-        bar2State = null
-        bar3State = null
+    // Paced ~20fps single frame clock (replaces 3x 120Hz infinite transitions -> 6x fewer scroll wakeups)
+    val phase = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(animate) {
+        if (!animate) return@LaunchedEffect
+        var lastNs = -1L
+        var lastEmitNs = 0L
+        val stepNs = 48_000_000L
+        while (isActive) {
+            withFrameNanos { now ->
+                if (lastNs >= 0L && now - lastEmitNs >= stepNs) {
+                    val dt = ((now - lastNs) / 1_000_000_000f).coerceIn(0f, 0.08f)
+                    phase.floatValue = (phase.floatValue + dt) % 628.3185f
+                    lastEmitNs = now
+                }
+                if (lastNs < 0L) lastEmitNs = now
+                lastNs = now
+            }
+        }
     }
 
     Box(
@@ -290,9 +268,19 @@ internal fun ColorOs17CoverWaveBadge(
                     val cy = this.size.height / 2f
                     val cr = CornerRadius(barW / 2f, barW / 2f)
                     val color = Color.White.copy(alpha = if (isPlaying) 0.96f else 0.78f)
-                    val h1 = maxH * (bar1State?.value ?: 0.42f)
-                    val h2 = maxH * (bar2State?.value ?: 0.66f)
-                    val h3 = maxH * (bar3State?.value ?: 0.48f)
+                    val h1: Float
+                    val h2: Float
+                    val h3: Float
+                    if (animate) {
+                        val t = phase.floatValue
+                        h1 = maxH * (0.36f + 0.56f * (0.5f + 0.5f * sin(t * 6.8f)))
+                        h2 = maxH * (0.54f + 0.46f * (0.5f + 0.5f * sin(t * 8.2f + 1.4f)))
+                        h3 = maxH * (0.30f + 0.54f * (0.5f + 0.5f * sin(t * 6.0f + 2.7f)))
+                    } else {
+                        h1 = maxH * 0.42f
+                        h2 = maxH * 0.66f
+                        h3 = maxH * 0.48f
+                    }
                     drawRoundRect(
                         color = color,
                         topLeft = Offset(startX, cy - h1 / 2f),
@@ -984,20 +972,26 @@ private fun ColorOs17LiveCapsule(
             )
         }
 
-        val vinylSpinState: State<Float>? = if (miniStyle == MiniPlayerStyle.VINYL_SPIN && isPlaying && !isObscured) {
-            val spin = rememberInfiniteTransition(label = "vinylCapsuleSpin")
-            spin.animateFloat(
-                initialValue = 0f,
-                targetValue = 360f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(durationMillis = 8500, easing = LinearEasing),
-                    repeatMode = RepeatMode.Restart,
-                ),
-                label = "vinylAngle",
-            )
-        } else {
-            null
+        val vinylAngleState = remember { mutableFloatStateOf(0f) }
+        val vinylSpinning = miniStyle == MiniPlayerStyle.VINYL_SPIN && isPlaying && !isObscured
+        LaunchedEffect(vinylSpinning) {
+            if (!vinylSpinning) return@LaunchedEffect
+            var lastNs = -1L
+            var lastEmitNs = 0L
+            val stepNs = 40_000_000L // ~24fps smooth vinyl spin without 120Hz scroll wakeups
+            while (isActive) {
+                withFrameNanos { now ->
+                    if (lastNs >= 0L && now - lastEmitNs >= stepNs) {
+                        val dt = ((now - lastNs) / 1_000_000_000f).coerceIn(0f, 0.08f)
+                        vinylAngleState.floatValue = (vinylAngleState.floatValue + dt * (360f / 8.5f)) % 360f
+                        lastEmitNs = now
+                    }
+                    if (lastNs < 0L) lastEmitNs = now
+                    lastNs = now
+                }
+            }
         }
+        val vinylSpinState: State<Float>? = if (miniStyle == MiniPlayerStyle.VINYL_SPIN) vinylAngleState else null
 
         Row(
             modifier = Modifier

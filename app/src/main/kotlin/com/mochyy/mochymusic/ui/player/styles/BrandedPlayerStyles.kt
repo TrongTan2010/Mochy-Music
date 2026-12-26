@@ -99,6 +99,7 @@ import com.mochyy.mochymusic.modules.skin.SheetKind
 import com.mochyy.mochymusic.playback.PlayerConnection
 import com.mochyy.mochymusic.ui.component.HapticCue
 import com.mochyy.mochymusic.ui.component.LocalMochyHaptics
+import com.mochyy.mochymusic.ui.component.damageBoundary
 import com.mochyy.mochymusic.ui.player.CarouselPictures
 import com.mochyy.mochymusic.ui.player.flagship.AmbientBackdrop
 import com.mochyy.mochymusic.ui.player.flagship.FollowPicture
@@ -311,6 +312,7 @@ private fun BrandedPlayButton(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .size(buttonSize + 14.dp)
+            .damageBoundary()
             .drawBehind {
                 if (pulseRingColor != Color.Transparent && isPlaying && !preview && motionPhase != null) {
                     val t = motionPhase.value
@@ -537,6 +539,7 @@ private fun BrandedScrubber(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(28.dp)
+                .damageBoundary()
                 .then(
                     if (preview || connection == null) Modifier else Modifier.pointerInput(connection, safeDur, interactive) {
                         whileStyleInteractive(interactive) {
@@ -2042,6 +2045,7 @@ private fun SoundCloudWaveformScrubber(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(70.dp)
+                .damageBoundary()
                 .then(
                     if (preview || connection == null) Modifier else Modifier.pointerInput(connection, safeDur, interactive) {
                         whileStyleInteractive(interactive) {
