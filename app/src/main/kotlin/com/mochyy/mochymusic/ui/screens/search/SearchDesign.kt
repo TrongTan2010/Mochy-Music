@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -79,6 +80,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
@@ -753,12 +755,36 @@ private fun moodTint(stripeColor: Long): Color {
     return Color(lift(r), lift(g), lift(b))
 }
 
+internal fun shortSearchSourceLabel(id: String, rawName: String): String {
+    val lowerId = id.lowercase()
+    val trimmed = rawName.trim()
+    val lowerName = trimmed.lowercase()
+    return when {
+        lowerId == "catalog" || lowerName.startsWith("youtube music") -> "YT Music"
+        lowerId == "soundcloud" || lowerName.contains("soundcloud") -> "SoundCloud"
+        lowerId == "spotify" || lowerName.contains("spotify") -> "Spotify"
+        else -> trimmed.substringBefore(" (").ifBlank { trimmed }
+    }
+}
+
+internal fun searchSourceAccentColor(id: String, rawName: String): Color {
+    val lower = "${id.lowercase()} ${rawName.lowercase()}"
+    return when {
+        "spotify" in lower -> Color(0xFF1DB954)
+        "soundcloud" in lower -> Color(0xFFFF5500)
+        "youtube" in lower || id.equals("catalog", ignoreCase = true) -> Color(0xFFFF3B30)
+        "tidal" in lower || "monochrome" in lower -> Color(0xFF00E5FF)
+        else -> Color(0xFFE0E0E0)
+    }
+}
+
 @Composable
 fun SearchCategoryRow(
     categories: List<String>,
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(horizontal = SearchHorizontalPadding),
 ) {
     val scrollState = rememberScrollState()
     val chipBounds = remember(categories) { mutableStateMapOf<Int, Pair<Float, Float>>() }
@@ -766,7 +792,9 @@ fun SearchCategoryRow(
     val pillW = remember { Animatable(0f) }
     var initialized by remember(categories) { mutableStateOf(false) }
     val density = LocalDensity.current
-    val horizontalPaddingPx = with(density) { SearchHorizontalPadding.toPx() }
+    val layoutDirection = LocalLayoutDirection.current
+    val startPaddingPx = with(density) { contentPadding.calculateStartPadding(layoutDirection).toPx() }
+    val scrollMarginPx = with(density) { SearchHorizontalPadding.toPx() }
     val tileColor = SearchColors.Tile
 
     val targetBounds = chipBounds[selectedIndex]
@@ -782,11 +810,11 @@ fun SearchCategoryRow(
             launch { pillW.animateTo(width, MochyMotion.Morph) }
         }
         // gently keep the selected category pill visible when scrolling horizontally
-        val chipStart = (left + horizontalPaddingPx).toInt()
+        val chipStart = (left + startPaddingPx).toInt()
         val chipEnd = chipStart + width.toInt()
         val viewport = scrollState.viewportSize
         if (viewport > 0) {
-            val margin = horizontalPaddingPx.toInt()
+            val margin = scrollMarginPx.toInt()
             val desired = when {
                 chipStart - margin < scrollState.value -> (chipStart - margin).coerceAtLeast(0)
                 chipEnd + margin > scrollState.value + viewport -> (chipEnd + margin - viewport).coerceAtMost(scrollState.maxValue)
@@ -802,7 +830,7 @@ fun SearchCategoryRow(
         modifier = modifier
             .fillMaxWidth()
             .horizontalScroll(scrollState)
-            .padding(horizontal = SearchHorizontalPadding)
+            .padding(contentPadding)
             .drawBehind {
                 val radius = CornerRadius(size.height / 2f, size.height / 2f)
                 for (i in categories.indices) {

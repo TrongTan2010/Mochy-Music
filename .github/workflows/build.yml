@@ -134,25 +134,17 @@ jobs:
           set -euo pipefail
           mkdir -p release-assets
           ARM64_APK=$(ls app/build/outputs/apk/arm64Foss/release/*.apk | head -n 1)
-          cp "$ARM64_APK" release-assets/MochyMusic-v1.8.4_arm64-v8a.apk
+          cp "$ARM64_APK" release-assets/MochyMusic-v1.8.5_arm64-v8a.apk
           cp apk-generated/packs/mochy-spotify.mochypck release-assets/mochy-spotify.mochypck
           cp apk-generated/packs/mochy-soundcloud.mochypck release-assets/mochy-soundcloud.mochypck
-          TAG="v1.8.4"
-          TITLE="Mochy Music v1.8.4 (Deep Anti-Lag & GPU/GC Pipeline Overhaul)"
-          NOTES="Mochy Music v1.8.4 (${GITHUB_SHA::8}) — Triệt tiêu tận gốc các nút thắt gây giật lag trên màn hình chính, cuộn trang, thanh kính mờ & trình phát:
+          TAG="v1.8.5"
+          TITLE="Mochy Music v1.8.5 (Unified Single-Row Search Bar)"
+          NOTES="Mochy Music v1.8.5 (${GITHUB_SHA::8}) — Gộp gọn 2 hàng lọc nguồn và danh mục trên màn hình Tìm kiếm thành 1 hàng duy nhất hợp lý & thoáng hơn:
 
-          • Chấm dứt vòng lặp ép mờ toàn màn hình 30 lần/giây trên Trang chủ (nguyên nhân lag lớn nhất):
-            - Chuyển charm logo ngày lễ (HolidayLogoBackCharm & HolidayLogoFrontCharm) về 0 FPS khi đứng yên (chỉ nảy đàn hồi khi chạm) để MainActivity.glassRoot không bị ghi lại toàn màn hình & chạy Gaussian Blur lại 30 lần/giây cho Dock và Mini Player.
-          • Tối ưu 10x hệ thống tuyết rơi & nền lễ (HolidayVectorParticles & HolidayBackgroundLayer):
-            - Nướng sẵn màu + vầng sáng trực tiếp vào sprite 64x64px trên luồng nền -> 0 lần cấp phát ColorFilter.tint() mỗi giây (giảm từ ~3.000 đối tượng JNI/giây xuống 0, hết khựng GC) và chỉ 1 lần vẽ/hạt.
-            - Gỡ bỏ .damageBoundary() tạo RenderNode toàn màn hình 1080x2400, giảm mật độ hạt gọn mắt (tự thích ứng trên GPU tầm trung) & nhịp 30fps êm dịu cho tuyết rơi.
-            - Nướng trước nền HolidayBackgroundLayer thành 1 ảnh 180x360px duy nhất thay vì 3 shader RadialGradient chồng lấp toàn màn hình mỗi khung hình cuộn (>95% nhẹ GPU hơn).
-            - Tuyết trong Dock chạy siêu nhẹ ~20fps với 6 hạt nướng sẵn trên hardware layer tách biệt.
-          • Chống giật khi cuộn & khi mở Player:
-            - FrostedChromeGlass: cache 2 gradient ánh kính bằng drawWithCache (giảm 480 cấp phát Brush/giây khi cuộn 120Hz xuống 0).
-            - ColorOs17LiveCapsule: thay 4 infinite transition 120Hz của sóng nhạc & đĩa xoay bằng đồng hồ 20–24fps nhẹ gấp 5–6 lần.
-            - BrandedPlayerStyles: bọc .damageBoundary() riêng cho thanh tua & nút Play để nhịp tua 120Hz không ép vẽ lại toàn bộ màn hình Player.
-          • Ký release keystore cố định (cài đè trực tiếp lên v1.3.2+)."
+          • Gỡ bỏ hoàn toàn hàng chọn nguồn thừa phía trên (YouTube Music (InnerTube) | SoundCloud | Spotify) trên trang kết quả Tìm kiếm.
+          • Nhét bộ chọn nguồn xuống ngay đầu hàng danh mục phía dưới dưới dạng nút chọn nguồn gọn gàng có chấm màu + mũi tên (ví dụ: SoundCloud ▾ | Tất cả · Nhạc · Nghệ sĩ · Người dùng Mochy), bấm vào mở menu kính tối chọn nhanh YT Music, SoundCloud, Spotify...
+          • Rút gọn tên hiển thị 'YouTube Music (InnerTube)' thành 'YT Music' và cân chỉnh lại khoảng đệm trên giúp danh sách kết quả không bị chồng chữ lên thanh lọc.
+          • Giữ nguyên toàn bộ tối ưu mượt mà & ký release keystore cố định (cài đè trực tiếp lên v1.3.2+)."
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \
             --title "$TITLE" \
             --notes "$NOTES"

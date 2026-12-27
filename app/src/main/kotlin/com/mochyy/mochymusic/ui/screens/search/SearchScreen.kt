@@ -413,7 +413,7 @@ fun SearchScreen(
             below = if (active && allSources.size > 1) {
                 {
                     SearchCategoryRow(
-                        categories = allSources.map { it.second },
+                        categories = allSources.map { shortSearchSourceLabel(it.first, it.second) },
                         selectedIndex = allSources.indexOfFirst { it.first == selectedSourceId }.coerceAtLeast(0),
                         onSelect = { preferred = allSources.getOrNull(it)?.first },
                     )

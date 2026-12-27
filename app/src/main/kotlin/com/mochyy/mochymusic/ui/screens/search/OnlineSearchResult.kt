@@ -4,6 +4,7 @@ package com.mochyy.mochymusic.ui.screens.search
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -31,6 +32,7 @@ import com.mochyy.mochymusic.ui.utils.isWideLayout
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -335,9 +337,10 @@ fun OnlineSearchResult(
             val revealSeen = remember(showingUsers, searchFilter?.value, viewModel.selectedSource) {
                 com.mochyy.mochymusic.ui.component.RevealSeenState()
             }
-            val rowsHeight = (if (viewModel.sources.size > 1) 42.dp else 0.dp) + (if (web == null) 42.dp else 0.dp)
+            val hasHeaderRow = viewModel.sources.size > 1 || web == null
+            val rowsHeight = if (hasHeaderRow) 52.dp else 0.dp
             val fixedTop = if (landscape) statusTop + SearchTopClearance + rowsHeight else
-                searchActiveTopPadding() + (if (rowsHeight > 0.dp) rowsHeight + 4.dp else 0.dp)
+                searchActiveTopPadding() + rowsHeight
             val expanded = if (landscape) 8.dp else searchTopBarHeight() - searchActiveTopPadding()
             if (web != null) {
                 ProviderResults(web.first, viewModel.query, fixedTop, bottomInset, listState = listState, extra = expanded)
@@ -1622,20 +1625,153 @@ private fun SearchHeaderRows(
     selectedIndex: Int,
     onSelectCategory: (Int) -> Unit,
 ) {
-    androidx.compose.foundation.layout.Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
-        val sources = viewModel.sources
-        if (sources.size > 1) {
+    val sources = viewModel.sources
+    val hasCategories = viewModel.webProvider == null
+
+    when {
+        sources.size > 1 && hasCategories -> {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = SearchHorizontalPadding),
+            ) {
+                SearchSourcePickerPill(
+                    sources = sources,
+                    selectedSourceId = viewModel.selectedSource,
+                    onSelect = { viewModel.selectSource(it) },
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .height(18.dp)
+                        .background(Color.White.copy(alpha = 0.16f)),
+                )
+                SearchCategoryRow(
+                    categories = categories.map { stringResource(it.labelRes) },
+                    selectedIndex = selectedIndex,
+                    onSelect = onSelectCategory,
+                    contentPadding = PaddingValues(start = 8.dp, end = SearchHorizontalPadding),
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+        sources.size > 1 -> {
             SearchCategoryRow(
-                categories = sources.map { it.second },
+                categories = sources.map { shortSearchSourceLabel(it.first, it.second) },
                 selectedIndex = sources.indexOfFirst { it.first == viewModel.selectedSource }.coerceAtLeast(0),
                 onSelect = { index -> viewModel.selectSource(sources[index].first) },
             )
         }
-        if (viewModel.webProvider == null) SearchCategoryRow(
-            categories = categories.map { stringResource(it.labelRes) },
-            selectedIndex = selectedIndex,
-            onSelect = onSelectCategory,
-        )
+        hasCategories -> {
+            SearchCategoryRow(
+                categories = categories.map { stringResource(it.labelRes) },
+                selectedIndex = selectedIndex,
+                onSelect = onSelectCategory,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SearchSourcePickerPill(
+    sources: List<Pair<String, String>>,
+    selectedSourceId: String,
+    onSelect: (String) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val active = sources.firstOrNull { it.first == selectedSourceId } ?: sources.first()
+    val shortLabel = shortSearchSourceLabel(active.first, active.second)
+    val accent = searchSourceAccentColor(active.first, active.second)
+
+    Box {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier
+                .height(34.dp)
+                .clip(RoundedCornerShape(50))
+                .background(SearchColors.TileHigh)
+                .border(1.dp, accent.copy(alpha = 0.48f), RoundedCornerShape(50))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = RemoteFocus,
+                ) { expanded = true }
+                .padding(start = 11.dp, end = 8.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(accent),
+            )
+            Text(
+                text = shortLabel,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                ),
+                color = SearchColors.Primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Icon(
+                painter = painterResource(R.drawable.expand_more),
+                contentDescription = null,
+                tint = SearchColors.Secondary,
+                modifier = Modifier.size(16.dp),
+            )
+        }
+
+        com.mochyy.mochymusic.ui.component.LookDropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            modifier = Modifier.widthIn(min = 186.dp),
+        ) {
+            sources.forEach { (id, rawName) ->
+                val isSelected = id == selectedSourceId
+                val itemAccent = searchSourceAccentColor(id, rawName)
+                val itemLabel = shortSearchSourceLabel(id, rawName)
+                DropdownMenuItem(
+                    text = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(itemAccent),
+                            )
+                            Text(
+                                text = itemLabel,
+                                color = if (isSelected) Color.White else SearchColors.Primary.copy(alpha = 0.85f),
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                fontSize = 14.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (isSelected) {
+                                Icon(
+                                    painter = painterResource(R.drawable.check),
+                                    contentDescription = null,
+                                    tint = itemAccent,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                        }
+                    },
+                    onClick = {
+                        expanded = false
+                        onSelect(id)
+                    },
+                )
+            }
+        }
     }
 }
 
