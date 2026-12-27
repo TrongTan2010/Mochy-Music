@@ -320,4 +320,96 @@ class SoundCloudModuleTest {
         assertEquals(1, profile.tracks.size)
         assertEquals("Dem Dong Remix", profile.tracks.first().title)
     }
+
+    @Test
+    fun `preserves soundcloud login on transient 403 or offline and auto-refreshes rotated token on 401`() = runBlocking {
+        val sampleId = "f".repeat(32)
+        val likedTrack = """{"kind":"track","id":303,"title":"Stay Signed In","duration":180000,"full_duration":180000,"policy":"ALLOW","user":{"id":12,"username":"DJ Keep"},"media":{"transcodings":[{"url":"https://sc/303","snipped":false,"format":{"protocol":"progressive","mime_type":"audio/mpeg"}}]}}"""
+        var meStatus = 200
+        var activeTokenOnServer = "sc_token_initial_123456"
+        var refreshableToken: String? = "sc_token_fresh_987654"
+        var clientIdReachable = true
+
+        val host = object : ModuleHost {
+            val map = java.util.concurrent.ConcurrentHashMap<String, String>()
+            override val storage = object : ModuleStorage {
+                override fun get(key: String) = map[key]
+                override fun set(key: String, value: String?) {
+                    if (value == null) map.remove(key) else map[key] = value
+                }
+            }
+            override fun refreshSoundCloudToken(staleToken: String?): String? =
+                refreshableToken?.takeIf { it != staleToken }
+
+            override fun http(request: HttpRequest): HttpResponse = when {
+                request.url == "https://soundcloud.com" -> if (clientIdReachable) {
+                    HttpResponse(200, """var x={client_id:"$sampleId"};""".toByteArray())
+                } else {
+                    HttpResponse(599, ByteArray(0))
+                }
+                request.url.contains("/me?") -> {
+                    val auth = request.headers["Authorization"]
+                    when {
+                        meStatus != 200 -> HttpResponse(meStatus, ByteArray(0))
+                        auth == "OAuth $activeTokenOnServer" -> HttpResponse(
+                            200,
+                            """{"id":77,"username":"TrongTan","permalink":"trongtan","avatar_url":"https://i1.sndcdn.com/u-large.jpg","permalink_url":"https://soundcloud.com/trongtan"}""".toByteArray(),
+                        )
+                        else -> HttpResponse(401, ByteArray(0))
+                    }
+                }
+                request.url.contains("/me/likes/tracks") -> {
+                    val auth = request.headers["Authorization"]
+                    if (auth == "OAuth $activeTokenOnServer") {
+                        HttpResponse(200, """{"collection":[{"track":$likedTrack}]}""".toByteArray())
+                    } else {
+                        HttpResponse(401, ByteArray(0))
+                    }
+                }
+                else -> HttpResponse(404, ByteArray(0))
+            }
+            override fun log(message: String) = Unit
+            override val folder: File = createTempDirectory("soundcloud-session").toFile()
+        }
+
+        val module = SoundCloudModule().also { it.attach(host) }
+        // Ignores api-auth client-credentials headers
+        assertFalse(module.onSignInHeader("Authorization", "Bearer client_creds_token_1234", "https://api-auth.soundcloud.com/oauth/token"))
+        // Accepts valid user token and verifies profile
+        assertTrue(module.onSignInHeader(ServiceHeaders.SOUNDCLOUD_TOKEN, activeTokenOnServer, "https://soundcloud.com/"))
+        assertEquals(AccountState.SignedIn("TrongTan"), module.verifyAccount())
+        assertEquals("TrongTan", module.profile()?.displayName)
+
+        // 1. Transient Cloudflare 403 must NOT log out or wipe profile
+        meStatus = 403
+        assertEquals(AccountState.SignedIn("TrongTan"), module.verifyAccount())
+        assertNotNull(module.profile())
+
+        // 2. Network outage (599 + unreachable client_id) must NOT log out
+        meStatus = 599
+        clientIdReachable = false
+        assertEquals(AccountState.SignedIn("TrongTan"), module.verifyAccount())
+        assertNotNull(module.profile())
+
+        // 3. Server rotates oauth_token -> 401 on /me/likes/tracks silently refreshes via host.refreshSoundCloudToken
+        meStatus = 200
+        clientIdReachable = true
+        activeTokenOnServer = "sc_token_fresh_987654"
+        val liked = module.playlistTracks(
+            com.mochyy.mochymusic.module.IntegrationPlaylist(
+                id = SoundCloudModule.LikedId,
+                name = "Liked",
+                isLiked = true,
+            ),
+        )
+        assertEquals(1, liked.size)
+        assertEquals("Stay Signed In", liked.first().title)
+        assertEquals(AccountState.SignedIn("TrongTan"), module.verifyAccount())
+
+        // 4. Genuine unrecoverable 401 (with valid client_id & no refresh token available) marks Expired cleanly
+        activeTokenOnServer = "sc_token_completely_different_000"
+        refreshableToken = null
+        val expiredState = module.verifyAccount()
+        assertTrue(expiredState is AccountState.Expired)
+    }
 }

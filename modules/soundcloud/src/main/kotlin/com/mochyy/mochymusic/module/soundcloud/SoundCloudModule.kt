@@ -55,7 +55,7 @@ class SoundCloudModule : SourceModule, ServiceIntegrationModule, ModuleIdentity 
     override val info = ModuleInfo(
         id = Id,
         name = "SoundCloud",
-        version = "1.3.4",
+        version = "1.3.5",
         description = "Stream, search, discover personalized mixes & trending charts, smart radio, and resolve SoundCloud links — optional sign-in for likes, history and playlists",
     )
 
@@ -111,6 +111,7 @@ class SoundCloudModule : SourceModule, ServiceIntegrationModule, ModuleIdentity 
     private lateinit var host: ModuleHost
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private val clientIdLock = Any()
+    private val tokenRefreshLock = Any()
     private val matches = ConcurrentHashMap<String, ScTrack>()
     private val misses = ConcurrentHashMap<String, Long>()
     private val ioPool = Executors.newFixedThreadPool(8) { r ->
@@ -127,6 +128,7 @@ class SoundCloudModule : SourceModule, ServiceIntegrationModule, ModuleIdentity 
 
     @Volatile private var cachedClientId: String? = null
     @Volatile private var cachedClientIdAtMs: Long = 0L
+    @Volatile private var lastTokenRefreshAttemptMs: Long = 0L
 
     override fun attach(host: ModuleHost) {
         this.host = host
@@ -170,6 +172,10 @@ class SoundCloudModule : SourceModule, ServiceIntegrationModule, ModuleIdentity 
 
     override fun onSignInHeader(name: String, value: String, url: String): Boolean {
         val key = name.trim().lowercase(Locale.ROOT)
+        // Ignore anonymous/client-credentials headers on auth-exchange endpoints
+        if (key == "authorization" && url.contains("api-auth.soundcloud.com", ignoreCase = true)) {
+            return false
+        }
         val token = when (key) {
             "authorization" -> {
                 val trimmed = value.trim()
@@ -191,18 +197,70 @@ class SoundCloudModule : SourceModule, ServiceIntegrationModule, ModuleIdentity 
         return true
     }
 
+    /**
+     * Silently refreshes a rotated SoundCloud OAuth token via host WebView / CookieManager.
+     * Serialized with a cooldown so parallel requests share a single refresh attempt.
+     */
+    private fun tryRefreshOAuthToken(staleToken: String?, force: Boolean = false): String? {
+        val current = oauthToken
+        if (!staleToken.isNullOrBlank() && !current.isNullOrBlank() && current != staleToken) {
+            return current
+        }
+        synchronized(tokenRefreshLock) {
+            val recheck = oauthToken
+            if (!staleToken.isNullOrBlank() && !recheck.isNullOrBlank() && recheck != staleToken) {
+                return recheck
+            }
+            val now = System.currentTimeMillis()
+            if (!force && now - lastTokenRefreshAttemptMs < TokenRefreshCooldownMs) {
+                return null
+            }
+            lastTokenRefreshAttemptMs = now
+            val refreshed = runCatching { host.refreshSoundCloudToken(staleToken) }
+                .getOrNull()
+                ?.trim()
+                ?.trim('"', '\'')
+                ?.takeIf {
+                    it.length > 8 &&
+                        !it.equals("null", ignoreCase = true) &&
+                        !it.equals("undefined", ignoreCase = true) &&
+                        it != staleToken
+                }
+                ?: return null
+            oauthToken = refreshed
+            host.storage.set(KeyExpired, null)
+            host.storage.set(KeyUnreachable, null)
+            return refreshed
+        }
+    }
+
     override suspend fun verifyAccount(): AccountState {
-        val token = oauthToken
+        var token = oauthToken
         if (token != null) {
-            var cid = getClientId(forceRefresh = false)
-            var resp = rawGet("$ApiBase/me${if (!cid.isNullOrBlank()) "?client_id=$cid" else ""}", oauth = token)
+            val cachedLabel = host.storage.get(KeyProfileName)?.takeIf { it.isNotBlank() } ?: "SoundCloud"
+            var cid = getClientId(forceRefresh = false) ?: getClientId(forceRefresh = true)
+            // Never call /me without client_id or falsely expire login when client_id scraping blips offline
+            if (cid.isNullOrBlank()) {
+                return AccountState.SignedIn(cachedLabel)
+            }
+            var resp = rawGet("$ApiBase/me?client_id=$cid", oauth = token)
             if (resp.code == 401 || resp.code == 403) {
-                cid = getClientId(forceRefresh = true)
-                resp = rawGet("$ApiBase/me${if (!cid.isNullOrBlank()) "?client_id=$cid" else ""}", oauth = token)
+                val freshCid = getClientId(forceRefresh = true)
+                if (!freshCid.isNullOrBlank()) {
+                    cid = freshCid
+                    resp = rawGet("$ApiBase/me?client_id=$freshCid", oauth = token)
+                }
+            }
+            if (resp.code == 401 && !cid.isNullOrBlank()) {
+                val refreshed = tryRefreshOAuthToken(staleToken = token, force = true)
+                if (refreshed != null) {
+                    token = refreshed
+                    resp = rawGet("$ApiBase/me?client_id=$cid", oauth = token)
+                }
             }
             if (resp.ok) {
                 val obj = parseObj(resp.text)
-                val username = obj?.str("username")?.takeIf { it.isNotBlank() } ?: "SoundCloud"
+                val username = obj?.str("username")?.takeIf { it.isNotBlank() } ?: cachedLabel
                 val handle = obj?.str("permalink")?.takeIf { it.isNotBlank() }
                 val avatar = upgradeArt(obj?.str("avatar_url"))
                 val profileUrl = obj?.str("permalink_url")?.takeIf { it.isNotBlank() }
@@ -214,13 +272,14 @@ class SoundCloudModule : SourceModule, ServiceIntegrationModule, ModuleIdentity 
                 host.storage.set(KeyUnreachable, null)
                 return AccountState.SignedIn(username)
             }
-            if (resp.code == 401 || resp.code == 403) {
-                clearAccountStorage()
-                return AccountState.Expired("SoundCloud session expired")
+            // Only expire session on confirmed 401 with a valid client_id after silent refresh failed;
+            // NEVER wipe stored login on transient 403 Cloudflare challenges, 5xx, or offline errors!
+            if (resp.code == 401 && !cid.isNullOrBlank()) {
+                val reason = "SoundCloud session expired"
+                host.storage.set(KeyExpired, reason)
+                return AccountState.Expired(reason)
             }
-            val reason = "SoundCloud didn't answer"
-            markUnreachable(reason)
-            return AccountState.Expired(reason)
+            return AccountState.SignedIn(cachedLabel)
         }
 
         val cid = getClientId(forceRefresh = true)
@@ -236,7 +295,7 @@ class SoundCloudModule : SourceModule, ServiceIntegrationModule, ModuleIdentity 
         } else {
             val reason = "SoundCloud didn't answer"
             markUnreachable(reason)
-            AccountState.Expired(reason)
+            return AccountState.Expired(reason)
         }
     }
 
@@ -978,17 +1037,35 @@ class SoundCloudModule : SourceModule, ServiceIntegrationModule, ModuleIdentity 
             return (parseObj(first.text) ?: return null) to initialId
         }
         if (first.code == 401 || first.code == 403) {
-            if (!requireOAuth && token != null) {
-                val publicRetry = rawGet("$ApiBase$pathAndQuery${sep}client_id=$initialId", oauth = null)
-                if (publicRetry.ok) {
-                    return (parseObj(publicRetry.text) ?: return null) to initialId
+            val freshId = getClientId(forceRefresh = true) ?: initialId
+            var activeToken = token
+
+            // 1. Retry with refreshed client_id while keeping user OAuth intact
+            if (freshId != initialId) {
+                val retryWithCid = rawGet("$ApiBase$pathAndQuery${sep}client_id=$freshId", oauth = activeToken)
+                if (retryWithCid.ok) {
+                    return (parseObj(retryWithCid.text) ?: return null) to freshId
                 }
             }
-            val freshId = getClientId(forceRefresh = true) ?: return null
-            val retryOAuth = if (requireOAuth) token else null
-            val retry = rawGet("$ApiBase$pathAndQuery${sep}client_id=$freshId", oauth = retryOAuth)
-            if (retry.ok) {
-                return (parseObj(retry.text) ?: return null) to freshId
+
+            // 2. On 401 with an active user token, silently refresh rotated OAuth token from WebView/cookies
+            if (first.code == 401 && activeToken != null) {
+                val refreshed = tryRefreshOAuthToken(staleToken = activeToken)
+                if (refreshed != null) {
+                    activeToken = refreshed
+                    val retryWithFreshToken = rawGet("$ApiBase$pathAndQuery${sep}client_id=$freshId", oauth = activeToken)
+                    if (retryWithFreshToken.ok) {
+                        return (parseObj(retryWithFreshToken.text) ?: return null) to freshId
+                    }
+                }
+            }
+
+            // 3. For public endpoints, gracefully fall back to anonymous request without touching saved login
+            if (!requireOAuth && token != null) {
+                val publicRetry = rawGet("$ApiBase$pathAndQuery${sep}client_id=$freshId", oauth = null)
+                if (publicRetry.ok) {
+                    return (parseObj(publicRetry.text) ?: return null) to freshId
+                }
             }
         }
         return null
@@ -1213,6 +1290,7 @@ class SoundCloudModule : SourceModule, ServiceIntegrationModule, ModuleIdentity 
         private const val WebUrl = "https://soundcloud.com"
         private const val ApiBase = "https://api-v2.soundcloud.com"
         private const val ClientIdTtlMs = 6L * 60L * 60L * 1000L
+        private const val TokenRefreshCooldownMs = 45_000L
         private const val MissMemoryMs = 30L * 60L * 1000L
         private const val UnreachableRetryMs = 10L * 60L * 1000L
 

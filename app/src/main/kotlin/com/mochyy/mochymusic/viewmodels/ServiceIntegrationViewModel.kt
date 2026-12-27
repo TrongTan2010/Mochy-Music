@@ -276,6 +276,7 @@ class ServiceIntegrationViewModel @Inject constructor(
                 clearWebSession(AccountService.SPOTIFY.webOrigins)
                 CanvasBackend.forgetSession()
             }
+            ServiceIds.SOUNDCLOUD -> clearWebSession(com.mochyy.mochymusic.modules.browser.SoundCloudWebTokenRefresher.SESSION_ORIGINS)
         }
         ServiceIntegrationBackend.trimMemory()
         ServiceIntegrationBackend.notifyAccountChanged()

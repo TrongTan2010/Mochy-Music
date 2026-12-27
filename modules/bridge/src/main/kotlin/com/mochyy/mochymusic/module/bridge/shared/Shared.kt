@@ -43,6 +43,9 @@ interface HostBridge {
 
     /** optional host-assisted Spotify WebPlayer /api/token minting using an offscreen WebView */
     fun mintSpotifyWebToken(spDc: String): String? = null
+
+    /** optional host-assisted SoundCloud OAuth token refresh from persistent WebView session cookies */
+    fun refreshSoundCloudToken(staleToken: String?): String? = null
 }
 
 /** how a slow call answers */

@@ -368,6 +368,9 @@ class ModuleSide : ModuleBridge, SurfaceBridge {
 
         override fun mintSpotifyWebToken(spDc: String): String? =
             runCatching { bridge.mintSpotifyWebToken(spDc) }.getOrNull()
+
+        override fun refreshSoundCloudToken(staleToken: String?): String? =
+            runCatching { bridge.refreshSoundCloudToken(staleToken) }.getOrNull()
     }
 
     private companion object {

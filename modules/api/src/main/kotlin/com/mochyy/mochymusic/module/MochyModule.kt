@@ -89,6 +89,9 @@ interface ModuleHost {
     /** mints a fresh Spotify WebPlayer /api/token JSON payload offscreen from an sp_dc cookie; blocking, non-main thread only */
     fun mintSpotifyWebToken(spDc: String): String? = null
 
+    /** silently refreshes a rotated SoundCloud web OAuth token from persistent WebView session cookies; blocking, non-main thread only */
+    fun refreshSoundCloudToken(staleToken: String? = null): String? = null
+
     /** what mochy calls itself on the web ("Mochy/10.3.0 (Android 13)"), so a module says who's asking instead of passing for a browser; a default, so hosts built before it still work */
     val userAgent: String get() = "Mochy"
 

@@ -134,17 +134,20 @@ jobs:
           set -euo pipefail
           mkdir -p release-assets
           ARM64_APK=$(ls app/build/outputs/apk/arm64Foss/release/*.apk | head -n 1)
-          cp "$ARM64_APK" release-assets/MochyMusic-v1.8.5_arm64-v8a.apk
+          cp "$ARM64_APK" release-assets/MochyMusic-v1.8.6_arm64-v8a.apk
           cp apk-generated/packs/mochy-spotify.mochypck release-assets/mochy-spotify.mochypck
           cp apk-generated/packs/mochy-soundcloud.mochypck release-assets/mochy-soundcloud.mochypck
-          TAG="v1.8.5"
-          TITLE="Mochy Music v1.8.5 (Unified Single-Row Search Bar)"
-          NOTES="Mochy Music v1.8.5 (${GITHUB_SHA::8}) — Gộp gọn 2 hàng lọc nguồn và danh mục trên màn hình Tìm kiếm thành 1 hàng duy nhất hợp lý & thoáng hơn:
+          TAG="v1.8.6"
+          TITLE="Mochy Music v1.8.6 (Fix SoundCloud Random Logout & Auto Token Refresh)"
+          NOTES="Mochy Music v1.8.6 (${GITHUB_SHA::8}) — Sửa triệt để lỗi SoundCloud thỉnh thoảng bị tự động đăng xuất (pack SoundCloud v1.3.5):
 
-          • Gỡ bỏ hoàn toàn hàng chọn nguồn thừa phía trên (YouTube Music (InnerTube) | SoundCloud | Spotify) trên trang kết quả Tìm kiếm.
-          • Nhét bộ chọn nguồn xuống ngay đầu hàng danh mục phía dưới dưới dạng nút chọn nguồn gọn gàng có chấm màu + mũi tên (ví dụ: SoundCloud ▾ | Tất cả · Nhạc · Nghệ sĩ · Người dùng Mochy), bấm vào mở menu kính tối chọn nhanh YT Music, SoundCloud, Spotify...
-          • Rút gọn tên hiển thị 'YouTube Music (InnerTube)' thành 'YT Music' và cân chỉnh lại khoảng đệm trên giúp danh sách kết quả không bị chồng chữ lên thanh lọc.
-          • Giữ nguyên toàn bộ tối ưu mượt mà & ký release keystore cố định (cài đè trực tiếp lên v1.3.2+)."
+          • Chặn xoá nhầm phiên đăng nhập khi gặp lỗi tạm thời:
+            - Trước đây SoundCloudModule.verifyAccount() xoá sạch token + hồ sơ ngay khi gặp bất kỳ mã 403 (Cloudflare/đổi mạng 4G↔Wi-Fi), mất mạng tạm thời, hoặc lúc lấy client_id bị lỗi (gọi /me không có client_id dẫn tới 401 giả).
+            - Nay giữ nguyên trạng thái đăng nhập & hồ sơ đã lưu khi gặp 403, 5xx, mất mạng hoặc lỗi lấy client_id tạm thời.
+          • Tự động làm mới token SoundCloud ngầm (SoundCloudWebTokenRefresher):
+            - Khi SoundCloud xoay vòng oauth_token (trả về 401 dù client_id hợp lệ), app tự kiểm tra CookieManager trước (<5ms), sau đó tự làm mới ngầm qua WebView ẩn bằng phiên cookie SoundCloud sẵn có và gọi lại API mượt mà không bắt đăng nhập lại.
+          • Bỏ qua header client-credentials từ api-auth.soundcloud.com khi đăng nhập để tránh ghi đè nhầm token người dùng, đồng thời dọn sạch cookie WebView SoundCloud khi người dùng chủ động bấm Đăng xuất.
+          • Ký release keystore cố định (cài đè trực tiếp lên v1.3.2+)."
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \
             --title "$TITLE" \
             --notes "$NOTES"

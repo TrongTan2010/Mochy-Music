@@ -202,6 +202,11 @@ class ModulesViewModel @Inject constructor(
     fun signOut(id: String) {
         registry.module(id)?.signOut()
         modules.setEnabled(id, false)
+        if (id == com.mochyy.mochymusic.module.ServiceIds.SOUNDCLOUD) {
+            com.mochyy.mochymusic.ui.screens.settings.importsync.clearWebSession(
+                com.mochyy.mochymusic.modules.browser.SoundCloudWebTokenRefresher.SESSION_ORIGINS,
+            )
+        }
         com.mochyy.mochymusic.backend.ServiceIntegrationBackend.notifyAccountChanged()
         _steps.value = emptyList()
     }

@@ -1257,6 +1257,11 @@ class ModuleRegistry @Inject constructor(
                 com.mochyy.mochymusic.modules.browser.SpotifyWebTokenMinter.mint(context, spDc)
             } else null
 
+        override fun refreshSoundCloudToken(staleToken: String?): String? =
+            if (builtIn && id == com.mochyy.mochymusic.module.ServiceIds.SOUNDCLOUD) {
+                com.mochyy.mochymusic.modules.browser.SoundCloudWebTokenRefresher.refresh(context, staleToken)
+            } else null
+
         override val userAgent: String get() = MochyUserAgent.value
 
         override val waitMs: Long get() = ProviderWait.ms

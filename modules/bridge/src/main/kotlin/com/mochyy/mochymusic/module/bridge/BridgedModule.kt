@@ -703,6 +703,8 @@ open class BridgedModule private constructor(private val bridge: ModuleBridge, a
         override fun platformContext(): Any? = host.platformContext
 
         override fun mintSpotifyWebToken(spDc: String): String? = host.mintSpotifyWebToken(spDc)
+
+        override fun refreshSoundCloudToken(staleToken: String?): String? = host.refreshSoundCloudToken(staleToken)
     }
 
     private class WithServers(bridge: ModuleBridge, about: Wire.About) : BridgedModule(bridge, about), ServerListModule
