@@ -47,22 +47,25 @@ class RoundedHighlight(
     private val spillX: Dp = 0.dp,
     private val spillY: Dp = 0.dp,
     private val color: Color = HighlightColor,
+    private val bounce: Boolean = true,
 ) : IndicationNodeFactory {
     override fun create(interactionSource: InteractionSource): DelegatableNode =
-        RoundedHighlightNode(interactionSource, cornerRadius, spillX, spillY, color)
+        RoundedHighlightNode(interactionSource, cornerRadius, spillX, spillY, color, bounce)
 
     override fun equals(other: Any?): Boolean =
         other is RoundedHighlight &&
             other.cornerRadius == cornerRadius &&
             other.spillX == spillX &&
             other.spillY == spillY &&
-            other.color == color
+            other.color == color &&
+            other.bounce == bounce
 
     override fun hashCode(): Int {
         var result = cornerRadius.hashCode()
         result = 31 * result + spillX.hashCode()
         result = 31 * result + spillY.hashCode()
         result = 31 * result + color.hashCode()
+        result = 31 * result + bounce.hashCode()
         return result
     }
 }
@@ -73,6 +76,7 @@ private class RoundedHighlightNode(
     private val spillX: Dp,
     private val spillY: Dp,
     private val color: Color,
+    private val bounce: Boolean,
 ) : Modifier.Node(), DrawModifierNode {
     private val strength = Animatable(0f)
     private val bounceScale = Animatable(1f)
@@ -90,15 +94,17 @@ private class RoundedHighlightNode(
                 when (interaction) {
                     is PressInteraction.Press -> {
                         presses.add(interaction)
-                        val intensity = AppMotion.effectiveBounceIntensity
-                        pendingTargetScale = AppMotion.adaptivePressScale(lastWidthDp, lastHeightDp, intensity)
-                        if (intensity != BounceIntensity.OFF && pendingTargetScale < 1f) {
-                            bounceJob?.cancel()
-                            bounceJob = launch {
-                                bounceScale.animateTo(
-                                    pendingTargetScale,
-                                    spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 1500f),
-                                )
+                        if (bounce) {
+                            val intensity = AppMotion.effectiveBounceIntensity
+                            pendingTargetScale = AppMotion.adaptivePressScale(lastWidthDp, lastHeightDp, intensity)
+                            if (intensity != BounceIntensity.OFF && pendingTargetScale < 1f) {
+                                bounceJob?.cancel()
+                                bounceJob = launch {
+                                    bounceScale.animateTo(
+                                        pendingTargetScale,
+                                        spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 1500f),
+                                    )
+                                }
                             }
                         }
                     }
@@ -226,15 +232,17 @@ private class SpringPressIndicationNode(
                 when (interaction) {
                     is PressInteraction.Press -> {
                         presses.add(interaction)
-                        val intensity = AppMotion.effectiveBounceIntensity
-                        pendingTargetScale = AppMotion.adaptivePressScale(lastWidthDp, lastHeightDp, intensity)
-                        if (intensity != BounceIntensity.OFF && pendingTargetScale < 1f) {
-                            bounceJob?.cancel()
-                            bounceJob = launch {
-                                bounceScale.animateTo(
-                                    pendingTargetScale,
-                                    spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 1500f),
-                                )
+                        if (bounce) {
+                            val intensity = AppMotion.effectiveBounceIntensity
+                            pendingTargetScale = AppMotion.adaptivePressScale(lastWidthDp, lastHeightDp, intensity)
+                            if (intensity != BounceIntensity.OFF && pendingTargetScale < 1f) {
+                                bounceJob?.cancel()
+                                bounceJob = launch {
+                                    bounceScale.animateTo(
+                                        pendingTargetScale,
+                                        spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 1500f),
+                                    )
+                                }
                             }
                         }
                     }

@@ -86,6 +86,7 @@ import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import kotlin.math.exp
@@ -119,15 +120,17 @@ private val MiniPlayerHardDismissCommit = 96.dp
 private val MiniRubberLimitX = 24.dp
 private val MiniRubberLimitY = 52.dp
 
-private val MiniRubberSpring = spring<Float>(
-    dampingRatio = Spring.DampingRatioMediumBouncy,
-    stiffness = Spring.StiffnessLow,
-)
+private fun miniRubberSpring(): SpringSpec<Float> {
+    val b = com.mochyy.mochymusic.ui.utils.AppMotion.effectiveBounceIntensity
+    return when (b) {
+        com.mochyy.mochymusic.constants.BounceIntensity.OFF -> spring(dampingRatio = 1f, stiffness = 500f)
+        com.mochyy.mochymusic.constants.BounceIntensity.LIGHT -> spring(dampingRatio = 0.72f, stiffness = 360f)
+        com.mochyy.mochymusic.constants.BounceIntensity.MEDIUM -> spring(dampingRatio = 0.54f, stiffness = 270f)
+        com.mochyy.mochymusic.constants.BounceIntensity.STRONG -> spring(dampingRatio = 0.40f, stiffness = 220f)
+    }
+}
 
-private val PlayerSheetHorizontalAnimationSpec = spring<Float>(
-    dampingRatio = Spring.DampingRatioMediumBouncy,
-    stiffness = Spring.StiffnessLow,
-)
+private fun miniHorizontalSpring(): SpringSpec<Float> = miniRubberSpring()
 
 internal fun rubberBandDisplacement(raw: Float, limit: Float): Float {
     if (limit <= 0f || raw == 0f) return 0f
@@ -151,7 +154,7 @@ internal fun elasticStretchScales(
 
 /** How far the mini player tilts and shrinks under a press. */
 private const val PillMaxTilt = 4.5f
-private const val PillPressedScale = 0.95f
+private const val PillPressedScale = 0.93f
 
 /** A press only tilts the sheet this close to collapsed: the mini player itself. */
 private const val PillPressMaxProgress = 0.02f
@@ -163,10 +166,13 @@ private const val PillEdgeFadeEnd = 0.08f
 private val PillCornerRadius = 30.dp
 private val PillShape by squarable { RoundedCornerShape(PillCornerRadius) }
 
-private val PillTiltSpring = spring<Float>(
-    dampingRatio = Spring.DampingRatioMediumBouncy,
-    stiffness = Spring.StiffnessMediumLow,
-)
+private fun pillTiltSpring(): SpringSpec<Float> {
+    val b = com.mochyy.mochymusic.ui.utils.AppMotion.effectiveBounceIntensity
+    return spring(
+        dampingRatio = b.pressReleaseDamping.coerceIn(0.42f, 1f),
+        stiffness = if (b == com.mochyy.mochymusic.constants.BounceIntensity.OFF) 520f else b.pressReleaseStiffness * 0.9f,
+    )
+}
 
 /** The mini player's press: how far in (0 to 1), and where it landed, -1 to 1 across the sheet. */
 @Stable
@@ -217,27 +223,56 @@ private class SheetClipShapeCache {
     }
 }
 
-/** Where the pill sheet sits, its elastic drag stretch, and its tilt under a press. The sheet and its shadow share this. */
-private fun androidx.compose.ui.graphics.GraphicsLayerScope.placeSheet(state: BottomSheetState, pillPress: PillPress, pillHeight: Dp) {
+/** Where the pill sheet sits, its elastic drag stretch, floating overscroll parallax, scroll-expand bounce, and press tilt. The sheet and its shadow share this. */
+private fun androidx.compose.ui.graphics.GraphicsLayerScope.placeSheet(
+    state: BottomSheetState,
+    pillPress: PillPress,
+    pillHeight: Dp,
+    scrollCollapseKick: Float = 0f,
+) {
     val pillFade = (1f - state.progress.coerceIn(0f, 1f) / 0.12f).coerceIn(0f, 1f)
     val rx = state.miniRubberX.value * pillFade
     val ry = state.miniRubberY.value * pillFade
-    translationY = (state.expandedBound - state.value).toPx() + ry
+    val bounce = com.mochyy.mochymusic.ui.utils.AppMotion.effectiveBounceIntensity
+    val chromeOverscroll = if (pillFade > 0.001f) {
+        computeChromeOverscrollTransform(
+            overscrollY = ChromeOverscrollBridge.verticalOffsetPx,
+            maxOffsetPx = ChromeOverscrollBridge.maxOffsetPx,
+            followFactor = 0.24f,
+            intensity = bounce,
+        )
+    } else {
+        ChromeBounceTransform()
+    }
+    val kick = scrollCollapseKick * pillFade
+    val kickY = kick * 10.dp.toPx()
+
+    translationY = (state.expandedBound - state.value).toPx() + ry + chromeOverscroll.translationY * pillFade + kickY
     translationX = state.horizontalOffset + rx
 
     val t = pillPress.amount.value
-    if (t > 0f || abs(rx) > 0.1f || abs(ry) > 0.1f) {
-        val pressScale = 1f - (1f - PillPressedScale) * t
+    val hasOverscroll = abs(chromeOverscroll.translationY) > 0.1f
+    val hasKick = abs(kick) > 0.001f
+    if (t != 0f || abs(rx) > 0.1f || abs(ry) > 0.1f || hasOverscroll || hasKick) {
+        val targetPressedScale = com.mochyy.mochymusic.ui.utils.AppMotion.effectivePressScale(PillPressedScale, bounce)
+        val pressScale = 1f - (1f - targetPressedScale) * t
         val (stretchX, stretchY) = elasticStretchScales(
             rubberX = rx,
             rubberY = ry,
             limitX = MiniRubberLimitX.toPx(),
             limitY = MiniRubberLimitY.toPx(),
         )
-        scaleX = pressScale * stretchX
-        scaleY = pressScale * stretchY
-        rotationX = -pillPress.normalizedY * PillMaxTilt * t
-        rotationY = pillPress.normalizedX * PillMaxTilt * t
+        val overSx = 1f + (chromeOverscroll.scaleX - 1f) * pillFade
+        val overSy = 1f + (chromeOverscroll.scaleY - 1f) * pillFade
+        val kickSx = 1f - kick * 0.04f
+        val kickSy = 1f + kick * 0.055f
+        scaleX = pressScale * stretchX * overSx * kickSx
+        scaleY = pressScale * stretchY * overSy * kickSy
+        if (t != 0f && bounce != com.mochyy.mochymusic.constants.BounceIntensity.OFF) {
+            val tiltFactor = bounce.pressDepthMultiplier.coerceIn(0.6f, 1.25f)
+            rotationX = -pillPress.normalizedY * PillMaxTilt * tiltFactor * t
+            rotationY = pillPress.normalizedX * PillMaxTilt * tiltFactor * t
+        }
         cameraDistance = size.width * 3f
         // about the pill's centre
         transformOrigin = TransformOrigin(
@@ -413,9 +448,7 @@ fun BottomSheet(
             val playerConnection = LocalPlayerConnection.current
 
             val coroutineScope = rememberCoroutineScope()
-            val animationSpec = remember {
-                PlayerSheetHorizontalAnimationSpec
-            }
+            val scrollCollapse = LocalChromeScrollCollapse.current
             var dragStartTime by remember { androidx.compose.runtime.mutableLongStateOf(0L) }
             var totalHorizontalDrag by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
 
@@ -452,7 +485,7 @@ fun BottomSheet(
 
                 // the mini player's faint shadow, a layer of its own placed and tilted like the sheet because the sheet's clip would cut it off, it stays the pill's size
                 if (!pillFrame.merged && moduleGlass?.shadow != false && miniStyle != com.mochyy.mochymusic.constants.MiniPlayerStyle.YOUTUBE_MUSIC_BAR) {
-                    PillShadow(state, pillPress, pillFrame)
+                    PillShadow(state, pillPress, pillFrame, scrollCollapse)
                 }
 
                 Box(
@@ -469,7 +502,7 @@ fun BottomSheet(
                                 cr = androidx.compose.ui.unit.lerp(pillCorner, 0.dp, p).toPx(),
                             )
                             clip = true
-                            placeSheet(state, pillPress, currentPillFrame.height)
+                            placeSheet(state, pillPress, currentPillFrame.height, scrollCollapse?.bounceKick?.value ?: 0f)
                         }
                         .pointerInput(state, isExpandable) {
                             if (!isExpandable) return@pointerInput
@@ -508,7 +541,7 @@ fun BottomSheet(
                         .pointerInput(state, isExpandable) {
                             // A press cut off by this restarting must not leave the sheet tilted.
                             if (pillPress.amount.targetValue != 0f) {
-                                coroutineScope.launch { pillPress.amount.animateTo(0f, PillTiltSpring) }
+                                coroutineScope.launch { pillPress.amount.animateTo(0f, pillTiltSpring()) }
                             }
                             if (!isExpandable) return@pointerInput
                             awaitPointerEventScope {
@@ -517,6 +550,7 @@ fun BottomSheet(
                                         .changes.firstOrNull { it.changedToDownIgnoreConsumed() } ?: continue
                                     // in the wide bar the glass round it holds still, so the mini player alone doesn't tilt
                                     if (state.progress >= PillPressMaxProgress || currentPillFrame.merged) continue
+                                    if (com.mochyy.mochymusic.ui.utils.AppMotion.effectiveBounceIntensity == com.mochyy.mochymusic.constants.BounceIntensity.OFF) continue
                                     val startPx = currentPillFrame.start.toPx()
                                     val endPx = currentPillFrame.end.toPx()
                                     val pillW = (size.width - startPx - endPx).coerceAtLeast(1f)
@@ -525,13 +559,13 @@ fun BottomSheet(
                                         pillPress.normalizedX = (((down.position.x - startPx) / pillW) * 2f - 1f).coerceIn(-1f, 1f)
                                         pillPress.normalizedY = ((down.position.y / size.height) * 2f - 1f).coerceIn(-1f, 1f)
                                     }
-                                    coroutineScope.launch { pillPress.amount.animateTo(1f, PillTiltSpring) }
+                                    coroutineScope.launch { pillPress.amount.animateTo(1f, spring(dampingRatio = 1f, stiffness = 900f)) }
                                     // let go when the finger lifts or as soon as the sheet leaves the pill under a drag
                                     while (true) {
                                         val event = awaitPointerEvent(PointerEventPass.Initial)
                                         if (event.changes.none { it.pressed } || state.progress >= PillPressMaxProgress) break
                                     }
-                                    coroutineScope.launch { pillPress.amount.animateTo(0f, PillTiltSpring) }
+                                    coroutineScope.launch { pillPress.amount.animateTo(0f, pillTiltSpring()) }
                                 }
                             }
                         }
@@ -703,7 +737,7 @@ fun BottomSheet(
                                         val velocityY = velocityTracker.calculateVelocity().y
                                         val shouldCollapse = closesOnRelease(velocityY, dragSum.y)
                                         state.release(velocityY, pxPerDp, collapse = shouldCollapse)
-                                        if (heldFromMini && shouldCollapse) state.nudgeMiniBounceY(5.dp.toPx())
+                                        if (heldFromMini && shouldCollapse) state.triggerLandingBounce()
                                     }
                                     pullingDownMini = false
                                     velocityTracker.resetTracking()
@@ -723,7 +757,7 @@ fun BottomSheet(
                                         velocityTracker.resetTracking()
                                         val shouldCollapse = closesOnRelease(velocityY, dragSum.y)
                                         state.release(velocityY, pxPerDp, collapse = shouldCollapse)
-                                        if (heldFromMini && shouldCollapse) state.nudgeMiniBounceY(5.dp.toPx())
+                                        if (heldFromMini && shouldCollapse) state.triggerLandingBounce()
                                         return@detectSheetDrag
                                     }
                                     swipe?.let { handler ->
@@ -924,7 +958,12 @@ private fun BoxScope.PillHairlineOverlay(
 
 // its own function, so showing or hiding when dismissed recomposes only this while keeping the shadow node mounted across drags
 @Composable
-private fun BoxScope.PillShadow(state: BottomSheetState, pillPress: PillPress, pillFrame: MiniPillFrame) {
+private fun BoxScope.PillShadow(
+    state: BottomSheetState,
+    pillPress: PillPress,
+    pillFrame: MiniPillFrame,
+    scrollCollapse: ChromeScrollCollapseState? = null,
+) {
     val showPillShadow by remember(state) {
         derivedStateOf { !state.isDismissed }
     }
@@ -938,7 +977,7 @@ private fun BoxScope.PillShadow(state: BottomSheetState, pillPress: PillPress, p
                     val a = (1f - state.progress / PillEdgeFadeEnd).coerceIn(0f, 1f)
                     alpha = a
                     if (a > 0f) {
-                        placeSheet(state, pillPress, pillFrame.height)
+                        placeSheet(state, pillPress, pillFrame.height, scrollCollapse?.bounceKick?.value ?: 0f)
                     }
                     compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
                 }
@@ -1084,19 +1123,36 @@ class BottomSheetState(
     }
 
     fun bounceBackMiniRubber() {
+        val spec = miniRubberSpring()
         miniRubberJob?.cancel()
         miniRubberJob = coroutineScope.launch {
-            launch { miniRubberX.animateTo(0f, MiniRubberSpring) }
-            miniRubberY.animateTo(0f, MiniRubberSpring)
+            launch { miniRubberX.animateTo(0f, spec) }
+            miniRubberY.animateTo(0f, spec)
         }
     }
 
-    fun nudgeMiniBounceY(px: Float) {
+    fun nudgeMiniBounceY(px: Float, initialVelocity: Float = 0f) {
+        val spec = miniRubberSpring()
         miniRubberJob?.cancel()
         miniRubberJob = coroutineScope.launch {
             miniRubberY.snapTo(px)
-            miniRubberY.animateTo(0f, MiniRubberSpring)
+            miniRubberY.animateTo(0f, spec, initialVelocity = initialVelocity)
         }
+    }
+
+    /** Elastic cushion dip + rebound when the full player lands back into the Mini Player pill. */
+    fun triggerLandingBounce(velocityFactor: Float = 1f) {
+        val b = com.mochyy.mochymusic.ui.utils.AppMotion.effectiveBounceIntensity
+        val dipDp = when (b) {
+            com.mochyy.mochymusic.constants.BounceIntensity.OFF -> 0f
+            com.mochyy.mochymusic.constants.BounceIntensity.LIGHT -> 5.5f
+            com.mochyy.mochymusic.constants.BounceIntensity.MEDIUM -> 9.5f
+            com.mochyy.mochymusic.constants.BounceIntensity.STRONG -> 14.5f
+        } * velocityFactor.coerceIn(0.6f, 1.45f)
+        if (dipDp <= 0.1f) return
+        val px = dipDp * densityPx
+        val impulseVel = px * 5.2f
+        nudgeMiniBounceY(px = px * 0.45f, initialVelocity = impulseVel)
     }
 
     fun resetMiniRubber() {
@@ -1112,16 +1168,25 @@ class BottomSheetState(
             initialValue = horizontalOffset,
             targetValue = targetValue,
             initialVelocity = initialVelocity,
-            animationSpec = PlayerSheetHorizontalAnimationSpec
+            animationSpec = miniHorizontalSpring()
         ) { value, _ ->
             horizontalOffset = value
         }
     }
 
     fun collapse(animationSpec: AnimationSpec<Dp>) {
+        val from = value
+        val shouldCushion = from > collapsedBound + 12.dp
         onAnchorChanged(collapsedAnchor)
         coroutineScope.launch {
+            val cushionJob = if (shouldCushion) {
+                launch {
+                    snapshotFlow { progress }.first { it <= 0.045f }
+                    triggerLandingBounce()
+                }
+            } else null
             animatable.animateTo(collapsedBound, animationSpec)
+            cushionJob?.cancel()
         }
     }
 
@@ -1193,6 +1258,8 @@ class BottomSheetState(
         val omega = maxOf(SettleOmega, if (distance > 0.5f && toward > 0f) toward / distance else 0f)
             .coerceAtMost(MaxSettleOmega)
         val spec = spring<Dp>(dampingRatio = 1f, stiffness = omega * omega, visibilityThreshold = 0.05.dp)
+        val shouldCushion = collapse && from > collapsedBound + 12.dp
+        val cushionScale = (1f + (abs(velocityPx) / (2600f * density.coerceAtLeast(1f))).coerceIn(0f, 0.45f))
         coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
             if (isHeld) {
                 // transfer the final position before readers switch back to the spring
@@ -1202,7 +1269,14 @@ class BottomSheetState(
                     isHeld = false
                 }
             }
+            val cushionJob = if (shouldCushion) {
+                launch {
+                    snapshotFlow { progress }.first { it <= 0.045f }
+                    triggerLandingBounce(velocityFactor = cushionScale)
+                }
+            } else null
             animatable.animateTo(target, spec, initialVelocity = velocity.dp)
+            cushionJob?.cancel()
         }
     }
 

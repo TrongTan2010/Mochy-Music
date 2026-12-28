@@ -126,6 +126,66 @@ internal fun computeReleaseVelocity(
     return iOsRubberBand(releaseVelocity * factor, maxVel, coeff = 0.85f)
 }
 
+internal data class ChromeBounceTransform(
+    val translationY: Float = 0f,
+    val scaleX: Float = 1f,
+    val scaleY: Float = 1f,
+)
+
+/**
+ * Pure GPU transform for floating bottom chrome (Dock + Mini Player) riding along with
+ * vertical page overscroll so the floating bars feel suspended on liquid springs.
+ */
+internal fun computeChromeOverscrollTransform(
+    overscrollY: Float,
+    maxOffsetPx: Float,
+    followFactor: Float,
+    intensity: BounceIntensity,
+): ChromeBounceTransform {
+    if (intensity == BounceIntensity.OFF || maxOffsetPx <= 0f || abs(overscrollY) < 0.1f) {
+        return ChromeBounceTransform()
+    }
+    val norm = (overscrollY / maxOffsetPx).coerceIn(-1.2f, 1.2f)
+    val mag = abs(norm)
+    val stretch = (0.024f * intensity.pressDepthMultiplier).coerceIn(0f, 0.042f)
+    return ChromeBounceTransform(
+        translationY = overscrollY * followFactor,
+        scaleX = 1f - mag * stretch * 0.78f,
+        scaleY = 1f + mag * stretch,
+    )
+}
+
+/**
+ * Lock-free bridge exposing the active vertical overscroll offset to the floating Dock and
+ * Mini Player graphics layers (zero recompositions, owner-tagged so detaching off-screen lists
+ * never cancel an active screen's bounce).
+ */
+internal object ChromeOverscrollBridge {
+    private var activeOwner: Any? = null
+    var verticalOffsetPx by mutableFloatStateOf(0f)
+        private set
+    var maxOffsetPx by mutableFloatStateOf(1f)
+        private set
+
+    fun updateVertical(owner: Any, offsetY: Float, maxPx: Float) {
+        if (abs(offsetY) > 0.05f) {
+            activeOwner = owner
+            maxOffsetPx = maxPx.coerceAtLeast(1f)
+            verticalOffsetPx = offsetY
+        } else if (activeOwner === owner) {
+            verticalOffsetPx = 0f
+            activeOwner = null
+        }
+    }
+
+    fun clearIfOwner(owner: Any) {
+        if (activeOwner === owner) {
+            verticalOffsetPx = 0f
+            activeOwner = null
+        }
+    }
+}
+
 /**
  * Provided via [androidx.compose.foundation.LocalOverscrollFactory] inside `MochyTheme` so every
  * `LazyColumn`, `LazyRow`, `LazyVerticalGrid`, `HorizontalPager`, `verticalScroll` and `horizontalScroll`
@@ -169,6 +229,12 @@ internal class SpringOverscrollEffect(
         rawPullY = 0f
         visualOffsetX = 0f
         visualOffsetY = 0f
+        ChromeOverscrollBridge.clearIfOwner(this)
+    }
+
+    private fun setVisualY(value: Float) {
+        visualOffsetY = value
+        ChromeOverscrollBridge.updateVertical(this, value, maxOffsetPx)
     }
 
     override fun applyToScroll(
@@ -218,7 +284,7 @@ internal class SpringOverscrollEffect(
         }
 
         visualOffsetX = if (abs(rawPullX) < PullZeroEpsilon) 0f else iOsRubberBand(rawPullX, maxOffsetPx)
-        visualOffsetY = if (abs(rawPullY) < PullZeroEpsilon) 0f else iOsRubberBand(rawPullY, maxOffsetPx)
+        setVisualY(if (abs(rawPullY) < PullZeroEpsilon) 0f else iOsRubberBand(rawPullY, maxOffsetPx))
 
         return consumedForReturn + consumedByScroll + Offset(consumedPullX, consumedPullY)
     }
@@ -290,14 +356,14 @@ internal class SpringOverscrollEffect(
                             visualOffsetX = 0f
                         }
                         val jy = launch {
-                            runAxisSpring(visualOffsetY, initialVy, settleSpec) { visualOffsetY = it }
-                            visualOffsetY = 0f
+                            runAxisSpring(visualOffsetY, initialVy, settleSpec) { setVisualY(it) }
+                            setVisualY(0f)
                         }
                         jx.join()
                         jy.join()
                     } else if (needY) {
-                        runAxisSpring(visualOffsetY, initialVy, settleSpec) { visualOffsetY = it }
-                        visualOffsetY = 0f
+                        runAxisSpring(visualOffsetY, initialVy, settleSpec) { setVisualY(it) }
+                        setVisualY(0f)
                     } else if (needX) {
                         runAxisSpring(visualOffsetX, initialVx, settleSpec) { visualOffsetX = it }
                         visualOffsetX = 0f

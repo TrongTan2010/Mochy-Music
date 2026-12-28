@@ -100,4 +100,30 @@ class SpringOverscrollPhysicsTest {
         // Full-screen backdrops must never squish
         assertEquals(1f, AppMotion.adaptivePressScale(400f, 700f, BounceIntensity.STRONG), 0.0001f)
     }
+
+    @Test
+    fun chromeOverscrollFollowsWithParallaxAndOwnerIsolation() {
+        val off = computeChromeOverscrollTransform(60f, 100f, 0.16f, BounceIntensity.OFF)
+        assertEquals(0f, off.translationY, 0.0001f)
+        assertEquals(1f, off.scaleX, 0.0001f)
+        assertEquals(1f, off.scaleY, 0.0001f)
+
+        val dock = computeChromeOverscrollTransform(80f, 120f, 0.16f, BounceIntensity.MEDIUM)
+        val mini = computeChromeOverscrollTransform(80f, 120f, 0.24f, BounceIntensity.MEDIUM)
+        assertTrue("Mini player floats with higher parallax than dock", mini.translationY > dock.translationY && dock.translationY > 0f)
+        assertTrue("Vertical pull produces elastic vertical stretch and slight horizontal squeeze", dock.scaleY > 1f && dock.scaleX < 1f)
+
+        val ownerA = Any()
+        val ownerB = Any()
+        ChromeOverscrollBridge.updateVertical(ownerA, 42f, 120f)
+        assertEquals(42f, ChromeOverscrollBridge.verticalOffsetPx, 0.001f)
+
+        // detaching an unrelated list must not clear ownerA's active overscroll
+        ChromeOverscrollBridge.clearIfOwner(ownerB)
+        assertEquals(42f, ChromeOverscrollBridge.verticalOffsetPx, 0.001f)
+
+        // clearing ownerA resets cleanly to 0
+        ChromeOverscrollBridge.clearIfOwner(ownerA)
+        assertEquals(0f, ChromeOverscrollBridge.verticalOffsetPx, 0.001f)
+    }
 }

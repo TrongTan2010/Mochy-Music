@@ -965,17 +965,50 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(chromeScrollCollapse.collapsed, activeModuleBar, wideBar) {
                     if (activeModuleBar == null) {
                         val target = if (builtInCompactBar && chromeScrollCollapse.collapsed) 1f else 0f
+                        val previous = chromeScrollCollapse.fold.value
+                        val intensity = com.mochyy.mochymusic.ui.utils.AppMotion.effectiveBounceIntensity
+                        val moving = kotlin.math.abs(target - previous) > 0.05f
+                        val kickJob = if (moving && intensity != com.mochyy.mochymusic.constants.BounceIntensity.OFF) {
+                            launch {
+                                val collapsing = target > 0.5f
+                                snapshotFlow { chromeScrollCollapse.fold.value }
+                                    .first { f -> if (collapsing) f >= 0.78f else f <= 0.06f }
+                                val dir = if (collapsing) 1f else -1f
+                                val vel = when (intensity) {
+                                    com.mochyy.mochymusic.constants.BounceIntensity.OFF -> 0f
+                                    com.mochyy.mochymusic.constants.BounceIntensity.LIGHT -> 7.5f
+                                    com.mochyy.mochymusic.constants.BounceIntensity.MEDIUM -> 12.5f
+                                    com.mochyy.mochymusic.constants.BounceIntensity.STRONG -> 18.0f
+                                }
+                                chromeScrollCollapse.bounceKick.snapTo(dir * 0.02f)
+                                chromeScrollCollapse.bounceKick.animateTo(
+                                    targetValue = 0f,
+                                    initialVelocity = dir * vel,
+                                    animationSpec = spring(
+                                        dampingRatio = intensity.pressReleaseDamping.coerceIn(0.40f, 0.90f),
+                                        stiffness = intensity.overscrollStiffness.coerceIn(220f, 440f),
+                                        visibilityThreshold = 0.002f,
+                                    ),
+                                )
+                                chromeScrollCollapse.bounceKick.snapTo(0f)
+                            }
+                        } else {
+                            chromeScrollCollapse.bounceKick.snapTo(0f)
+                            null
+                        }
                         chromeScrollCollapse.fold.animateTo(
                             targetValue = target,
                             animationSpec = if (chromeScrollCollapse.mergesMini) {
-                                spring(dampingRatio = 0.80f, stiffness = 310f)
+                                spring(dampingRatio = 0.84f, stiffness = 340f)
                             } else {
                                 spring(
-                                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                                    stiffness = 280f,
+                                    dampingRatio = if (intensity == com.mochyy.mochymusic.constants.BounceIntensity.OFF) 1f
+                                        else intensity.pressReleaseDamping.coerceIn(0.48f, 0.85f),
+                                    stiffness = 290f,
                                 )
                             },
                         )
+                        kickJob?.join()
                     }
                 }
                 // watch route changes off composition so navigating never recomposes the root shell

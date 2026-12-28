@@ -1606,6 +1606,7 @@ private val MiniButtonHighlight = RoundedHighlight(
     spillX = 4.dp,
     spillY = 4.dp,
     color = ChromeHighlightColor,
+    bounce = false,
 )
 
 // the old icons' size in their 20dp box: the play triangle nearly as tall, the skip pair nearly as wide

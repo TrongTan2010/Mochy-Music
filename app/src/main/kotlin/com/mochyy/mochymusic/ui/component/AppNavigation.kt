@@ -294,7 +294,20 @@ fun AppNavigationBar(
         )
     }
 
-    Box(modifier = modifier) {
+    Box(
+        modifier = modifier.graphicsLayer {
+            val bounce = com.mochyy.mochymusic.ui.utils.AppMotion.effectiveBounceIntensity
+            val chrome = computeChromeOverscrollTransform(
+                overscrollY = ChromeOverscrollBridge.verticalOffsetPx,
+                maxOffsetPx = ChromeOverscrollBridge.maxOffsetPx,
+                followFactor = 0.16f,
+                intensity = bounce,
+            )
+            translationY = chrome.translationY
+            scaleX = chrome.scaleX
+            scaleY = chrome.scaleY
+        },
+    ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -348,16 +361,21 @@ fun AppNavigationBar(
                             val c = compactFold().coerceIn(0f, 1f)
                             val squeeze = scrollSqueeze() * (1f - c)
                             val s = 1f - ChromeSqueezeAmount * squeeze
+                            val kick = (scrollCollapse?.bounceKick?.value ?: 0f) * (1f - c)
+                            val kickY = kick * 9.dp.toPx()
+                            val kickScaleX = 1f - kick * 0.038f
+                            val kickScaleY = 1f + kick * 0.052f
                             if (mergesMini && !hasCollapsedLeftOrb) {
                                 val e = c * c * (3f - 2f * c)
                                 alpha = (1f - e * 1.45f).coerceIn(0f, 1f)
-                                translationY = 18.dp.toPx() * e
+                                translationY = 18.dp.toPx() * e + kickY
                                 val shrink = 1f - 0.06f * e
-                                scaleX = s * shrink
-                                scaleY = s * shrink
+                                scaleX = s * shrink * kickScaleX
+                                scaleY = s * shrink * kickScaleY
                             } else {
-                                scaleX = s
-                                scaleY = s
+                                translationY = kickY
+                                scaleX = s * kickScaleX
+                                scaleY = s * kickScaleY
                             }
                         }
                         .press3D(maxTilt = 3.5f, pressedScale = 0.95f)
@@ -494,6 +512,26 @@ internal fun RowScope.NavTab(
         animationSpec = tween(200),
         label = "nav_tab_lit"
     )
+    val selectPop = remember { androidx.compose.animation.core.Animatable(1f) }
+    val wasSelected = remember { booleanArrayOf(isSelected) }
+    androidx.compose.runtime.LaunchedEffect(isSelected) {
+        val prev = wasSelected[0]
+        wasSelected[0] = isSelected
+        if (isSelected && !prev) {
+            val bounce = com.mochyy.mochymusic.ui.utils.AppMotion.effectiveBounceIntensity
+            if (bounce != com.mochyy.mochymusic.constants.BounceIntensity.OFF) {
+                val peak = 1f + 0.14f * bounce.pressDepthMultiplier.coerceIn(0.6f, 1.4f)
+                selectPop.animateTo(peak, tween(85))
+                selectPop.animateTo(
+                    1f,
+                    androidx.compose.animation.core.spring(
+                        dampingRatio = bounce.pressReleaseDamping.coerceIn(0.40f, 0.85f),
+                        stiffness = bounce.pressReleaseStiffness,
+                    ),
+                )
+            }
+        }
+    }
 
     // Both icons stay loaded, so lighting a tab never shows an empty frame while its filled icon loads.
     val unlitIcon = coil3.compose.rememberAsyncImagePainter(model = screen.iconIdInactive)
@@ -509,7 +547,7 @@ internal fun RowScope.NavTab(
                 alpha = if (isSelected) 1f else unselectedFade()
                 compositingStrategy = CompositingStrategy.ModulateAlpha
             }
-            .pressBounce(interactionSource, pressedScale = 0.92f)
+            .pressBounce(interactionSource, pressedScale = 0.88f)
             .clickable(
                 interactionSource = interactionSource,
                 indication = RemoteFocus,
@@ -528,7 +566,7 @@ internal fun RowScope.NavTab(
         ) {
             Box(
                 modifier = Modifier.graphicsLayer {
-                    val s = 1f + 0.10f * compactFold().coerceIn(0f, 1f)
+                    val s = (1f + 0.10f * compactFold().coerceIn(0f, 1f)) * selectPop.value
                     scaleX = s
                     scaleY = s
                 },

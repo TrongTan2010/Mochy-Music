@@ -100,10 +100,15 @@ private val EmptyLiveMetaFlow = MutableStateFlow<MediaMetadata?>(null)
 private val EmptyLiveBoolFlow = MutableStateFlow(false)
 private val EmptyLiveSongFlow = MutableStateFlow<com.mochyy.mochymusic.db.entities.Song?>(null)
 
-private val LiveCapsuleSpring = spring<Float>(
-    dampingRatio = Spring.DampingRatioMediumBouncy,
-    stiffness = Spring.StiffnessLow,
-)
+private fun liveCapsuleSpring(): androidx.compose.animation.core.SpringSpec<Float> {
+    val b = com.mochyy.mochymusic.ui.utils.AppMotion.effectiveBounceIntensity
+    return when (b) {
+        com.mochyy.mochymusic.constants.BounceIntensity.OFF -> spring(dampingRatio = 1f, stiffness = 500f)
+        com.mochyy.mochymusic.constants.BounceIntensity.LIGHT -> spring(dampingRatio = 0.72f, stiffness = 340f)
+        com.mochyy.mochymusic.constants.BounceIntensity.MEDIUM -> spring(dampingRatio = 0.54f, stiffness = 270f)
+        com.mochyy.mochymusic.constants.BounceIntensity.STRONG -> spring(dampingRatio = 0.40f, stiffness = 220f)
+    }
+}
 
 private fun smoothstep01(value: Float): Float {
     val c = value.coerceIn(0f, 1f)
@@ -476,6 +481,8 @@ internal fun ColorOs17CollapsedLiveRow(
     val connection = LocalPlayerConnection.current
     val media by (connection?.mediaMetadata ?: EmptyLiveMetaFlow).collectAsState()
     val playing by (connection?.isPlaying ?: EmptyLiveBoolFlow).collectAsState()
+    val scrollCollapse = LocalChromeScrollCollapse.current
+    val bounceKick: () -> Float = remember(scrollCollapse) { { scrollCollapse?.bounceKick?.value ?: 0f } }
     val moduleGlass = rememberChromeModuleGlass()
     val capsuleFinalWidth = remember { IntArray(1) }
     val capsuleRect = remember { FloatArray(4) }
@@ -506,7 +513,17 @@ internal fun ColorOs17CollapsedLiveRow(
             // Slot 0: active tab trigger (only for 3-piece ColorOS and 2-piece Apple Music / Vinyl / Progress layouts)
             Box(
                 modifier = Modifier.graphicsLayer {
-                    alpha = if (hasLeftOrb && fold() >= 0.999f) 1f else 0f
+                    val visible = hasLeftOrb && fold() >= 0.999f
+                    alpha = if (visible) 1f else 0f
+                    if (visible) {
+                        val k = bounceKick()
+                        if (abs(k) > 0.001f) {
+                            val pop = 1f + k * 0.08f
+                            scaleX = pop
+                            scaleY = pop
+                            translationY = k * 5.dp.toPx()
+                        }
+                    }
                 },
             ) {
                 if (hasLeftOrb && activeScreen != null) {
@@ -528,7 +545,16 @@ internal fun ColorOs17CollapsedLiveRow(
             }
 
             // Slot 1: collapsed mini player bar/capsule adapting to each platform's real collapsed geometry
-            Box {
+            Box(
+                modifier = Modifier.graphicsLayer {
+                    val k = bounceKick() * fold().coerceIn(0f, 1f)
+                    if (abs(k) > 0.001f) {
+                        translationY = k * 7.dp.toPx()
+                        scaleX = 1f + k * 0.055f
+                        scaleY = 1f - k * 0.042f
+                    }
+                },
+            ) {
                 val current = media
                 if (current != null) {
                     ColorOs17LiveCapsule(
@@ -556,9 +582,11 @@ internal fun ColorOs17CollapsedLiveRow(
                 modifier = Modifier.graphicsLayer {
                     val bud = smoothstep01((fold().coerceIn(0f, 1f) - 0.08f) / 0.72f)
                     alpha = if (hasRightOrb) bud else 0f
-                    val scale = if (hasRightOrb) 0.68f + 0.32f * bud else 0f
+                    val k = bounceKick() * bud
+                    val scale = if (hasRightOrb) (0.68f + 0.32f * bud) * (1f + k * 0.09f) else 0f
                     scaleX = scale
                     scaleY = scale
+                    if (abs(k) > 0.001f) translationY = k * 5.dp.toPx()
                 },
             ) {
                 if (hasRightOrb && rightOrbScreen != null) {
@@ -815,8 +843,9 @@ private fun ColorOs17LiveCapsule(
                         totalDx = 0f
                         totalDy = 0f
                         axis = 0
-                        scope.launch { dragRubberX.animateTo(0f, LiveCapsuleSpring) }
-                        scope.launch { dragRubberY.animateTo(0f, LiveCapsuleSpring) }
+                        val spec = liveCapsuleSpring()
+                        scope.launch { dragRubberX.animateTo(0f, spec) }
+                        scope.launch { dragRubberY.animateTo(0f, spec) }
                     },
                     onDragEnd = {
                         when (axis) {
@@ -843,8 +872,9 @@ private fun ColorOs17LiveCapsule(
                         totalDx = 0f
                         totalDy = 0f
                         axis = 0
-                        scope.launch { dragRubberX.animateTo(0f, LiveCapsuleSpring) }
-                        scope.launch { dragRubberY.animateTo(0f, LiveCapsuleSpring) }
+                        val spec = liveCapsuleSpring()
+                        scope.launch { dragRubberX.animateTo(0f, spec) }
+                        scope.launch { dragRubberY.animateTo(0f, spec) }
                     },
                     onDrag = { change, dragAmount ->
                         totalDx += dragAmount.x
@@ -1353,7 +1383,7 @@ private fun ColorOs17GlassOrb(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .size(size)
-            .press3D(maxTilt = 4f, pressedScale = 0.94f)
+            .press3D(maxTilt = 4.5f, pressedScale = 0.88f)
             .then(if (drawShadow) Modifier.dropShadow(CircleShape, ChromeShadow) else Modifier)
             .clip(CircleShape)
             .drawWithContent {

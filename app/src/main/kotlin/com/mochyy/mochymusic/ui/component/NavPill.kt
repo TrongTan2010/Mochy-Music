@@ -28,8 +28,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import com.mochyy.mochymusic.constants.BounceIntensity
 import com.mochyy.mochymusic.ui.theme.LookShapes
 import com.mochyy.mochymusic.ui.theme.LookTheme
+import com.mochyy.mochymusic.ui.utils.AppMotion
 import com.mochyy.mochymusic.ui.utils.smoothFrames
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -47,14 +49,45 @@ private val NavHighlightGap = 4.dp
 // half the gap is the row's padding and half is inside each slot, so the pill sits as far from the ends as from the top and bottom
 internal val NavRowPadding = NavHighlightInset - NavHighlightGap / 2
 
-// elastic ColorOS 17 sliding indicator: the front edge springs ahead so the pill stretches organically toward the target tab
-private val NavHighlightLead = spring<Float>(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = 420f)
-private val NavHighlightTrail = spring<Float>(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = 190f)
+// elastic ColorOS 17 sliding indicator: the front edge springs ahead so the pill stretches organically toward the target tab, scaled dynamically by BounceIntensity
+private fun navHighlightLead(): androidx.compose.animation.core.SpringSpec<Float> {
+    val b = AppMotion.effectiveBounceIntensity
+    return when (b) {
+        BounceIntensity.OFF -> spring(dampingRatio = 1f, stiffness = 540f)
+        BounceIntensity.LIGHT -> spring(dampingRatio = 0.76f, stiffness = 460f)
+        BounceIntensity.MEDIUM -> spring(dampingRatio = 0.56f, stiffness = 400f)
+        BounceIntensity.STRONG -> spring(dampingRatio = 0.44f, stiffness = 350f)
+    }
+}
+
+private fun navHighlightTrail(): androidx.compose.animation.core.SpringSpec<Float> {
+    val b = AppMotion.effectiveBounceIntensity
+    return when (b) {
+        BounceIntensity.OFF -> spring(dampingRatio = 1f, stiffness = 420f)
+        BounceIntensity.LIGHT -> spring(dampingRatio = 0.78f, stiffness = 240f)
+        BounceIntensity.MEDIUM -> spring(dampingRatio = 0.58f, stiffness = 190f)
+        BounceIntensity.STRONG -> spring(dampingRatio = 0.46f, stiffness = 165f)
+    }
+}
+
 private val NavDragFollowSpring = spring<Float>(dampingRatio = 0.75f, stiffness = 620f)
 
-// rising under a finger overshoots gently; settling back uses the low-stiffness medium-bouncy spring
-private val PillRise = spring<Float>(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = 360f)
-private val PillSettle = spring<Float>(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow)
+// rising under a finger overshoots gently; settling back uses the active bounce spring
+private fun pillRise(): androidx.compose.animation.core.SpringSpec<Float> {
+    val b = AppMotion.effectiveBounceIntensity
+    return spring(
+        dampingRatio = b.pressReleaseDamping.coerceIn(0.44f, 1f),
+        stiffness = if (b == BounceIntensity.OFF) 520f else 360f,
+    )
+}
+
+private fun pillSettle(): androidx.compose.animation.core.SpringSpec<Float> {
+    val b = AppMotion.effectiveBounceIntensity
+    return spring(
+        dampingRatio = b.pressReleaseDamping.coerceIn(0.42f, 1f),
+        stiffness = if (b == BounceIntensity.OFF) 460f else b.overscrollStiffness * 0.85f,
+    )
+}
 
 internal fun rubberBandTabPosition(rawPos: Float, tabCount: Int, maxOvershoot: Float = 0.24f): Float {
     if (tabCount <= 1) return 0f
@@ -110,8 +143,10 @@ internal class NavPillState(initial: Int) {
     // the new tab's page is built on the frame the pill is moving, so its springs run on capped frames and glide through that instead of jumping
     suspend fun moveTo(target: Float) = smoothFrames {
         val movingRight = target > (start.value + end.value) / 2f
-        launch { start.animateTo(target, if (movingRight) NavHighlightTrail else NavHighlightLead) }
-        end.animateTo(target, if (movingRight) NavHighlightLead else NavHighlightTrail)
+        val lead = navHighlightLead()
+        val trail = navHighlightTrail()
+        launch { start.animateTo(target, if (movingRight) trail else lead) }
+        end.animateTo(target, if (movingRight) lead else trail)
     }
 
     // stretches the leading edge slightly ahead of the finger during drag for an elastic liquid feel
@@ -217,7 +252,7 @@ private fun Modifier.navPillGesture(
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                 val slot = size.width.toFloat() / tabCount
                 fun rawTabAt(x: Float) = x / slot - 0.5f
-                launch { smoothFrames { pill.lift.animateTo(1f, PillRise) } }
+                launch { smoothFrames { pill.lift.animateTo(1f, pillRise()) } }
                 launch { pill.moveTo(rubberBandTabPosition(rawTabAt(down.position.x), tabCount)) }
                 var dragging = false
                 var travel = 0f
@@ -249,7 +284,7 @@ private fun Modifier.navPillGesture(
                         launch { pill.dragFollow(pos, dx / slot) }
                     }
                 }
-                launch { smoothFrames { pill.lift.animateTo(0f, PillSettle) } }
+                launch { smoothFrames { pill.lift.animateTo(0f, pillSettle()) } }
                 val target = rawTabAt(x).roundToInt().coerceIn(0, tabCount - 1)
                 launch { pill.moveTo(target.toFloat()) }
                 if (dragging) {

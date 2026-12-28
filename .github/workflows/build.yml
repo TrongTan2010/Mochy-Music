@@ -135,20 +135,19 @@ jobs:
           set -euo pipefail
           mkdir -p release-assets
           ARM64_APK=$(ls app/build/outputs/apk/arm64Foss/release/*.apk | head -n 1)
-          cp "$ARM64_APK" release-assets/MochyMusic-v1.8.7_arm64-v8a.apk
+          cp "$ARM64_APK" release-assets/MochyMusic-v1.8.8_arm64-v8a.apk
           cp apk-generated/packs/mochy-spotify.mochypck release-assets/mochy-spotify.mochypck
           cp apk-generated/packs/mochy-soundcloud.mochypck release-assets/mochy-soundcloud.mochypck
-          TAG="v1.8.7"
-          TITLE="Mochy Music v1.8.7 (Elastic Overscroll & Spring Touch Bounce)"
-          NOTES="Mochy Music v1.8.7 (${GITHUB_SHA::8}) — Thêm hệ thống hiệu ứng nảy lò xo toàn app (Cuộn nảy đàn hồi kiểu iOS/ColorOS + Chạm nảy lò xo) kèm tuỳ chỉnh trong Cài đặt → Tuỳ biến:
+          TAG="v1.8.8"
+          TITLE="Mochy Music v1.8.8 (Dock & Mini Player Spring Bounce)"
+          NOTES="Mochy Music v1.8.8 (${GITHUB_SHA::8}) — Bổ sung đầy đủ hiệu ứng nảy lò xo cho Thanh Dock & Mini Player (đồng bộ theo mức Tắt / Nhẹ / Vừa / Mạnh trong Cài đặt → Tuỳ biến):
 
-          • Cuộn nảy đàn hồi toàn app (SpringOverscroll / LocalOverscrollFactory):
-            - Áp dụng đồng bộ cho mọi danh sách dọc & ngang (Trang chủ, Tìm kiếm, Thư viện, Playlist, Pager...) bằng biến đổi RenderNode GPU trực tiếp (0 recomposition, không gây lag hay xung đột PullToRefresh/vuốt đóng trình phát).
-            - Đường cong cao su đàn hồi mượt khi kéo quá đầu/cuối và xung lực lò xo tự nhiên khi vuốt nhanh chạm biên.
-          • Chạm nảy lò xo thích ứng kích thước toàn app (SpringPressIndication, RoundedHighlight, pressBounce, press3D):
-            - Nút nhỏ, chip, bìa nhạc, thẻ album/video, hàng bài hát, thanh điều hướng và nút trình phát (Flagship + Apple Music/Spotify/YouTube/SoundCloud/TIDAL) đều phản hồi lún nhẹ và bật nảy lò xo mượt.
-          • Mục Hiệu ứng nảy mới trong Cài đặt → Tuỳ biến (kèm khung xem trước động):
-            - Chọn 4 mức Tắt / Nhẹ / Vừa (mặc định) / Mạnh, áp dụng tức thì không cần khởi động lại app.
+          • Thanh Dock & Mini Player bồng bềnh đàn hồi khi cuộn quá đầu/cuối trang (ChromeOverscrollBridge):
+            - Mini Player nổi nhẹ với độ trễ parallax (1.5x so với Dock) và bật nảy đồng pha cùng danh sách.
+          • Nảy lò xo khi thu gọn ↔ bung rộng giữa Dock đầy đủ, Mini Player và thanh Capsule/Orb:
+            - Xung lực bounceKick bằng GPU graphicsLayer không giật khung hay nhấp nháy lúc chuyển trạng thái.
+          • Đệm nảy hạ cánh khi đóng trình phát về Mini Player + nảy đàn hồi khi kéo thả/chuyển bài/chạm nút:
+            - NavPill chuyển tab co giãn đàn hồi + icon tab nảy pop khi chọn; orb trái/phải và các nút Play/Tim/Next trên Mini Player phản hồi đồng nhất theo Độ nảy.
           • Ký release keystore cố định (cài đè trực tiếp lên v1.3.2+)."
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \
             --title "$TITLE" \

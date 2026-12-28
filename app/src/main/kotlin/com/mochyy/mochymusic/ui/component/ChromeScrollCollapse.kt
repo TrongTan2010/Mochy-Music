@@ -26,6 +26,9 @@ class ChromeScrollCollapseState {
     // 0 open to 1 folded, one spring the bar and the mini player above it both read, so they fold on the same frames
     val fold = Animatable(0f)
 
+    // dedicated landing spring impulse (+ on collapse into capsule, - on expand back to full dock + mini player), read only in graphicsLayer so handoffs never flicker
+    val bounceKick = Animatable(0f)
+
     // how far a scroll has gone toward folding, 0 to 1; the bar and mini player shrink a touch with it first, read only while drawing
     var squeeze: Float by mutableFloatStateOf(0f)
         private set
