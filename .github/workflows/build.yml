@@ -136,22 +136,19 @@ jobs:
           set -euo pipefail
           mkdir -p release-assets
           ARM64_APK=$(ls app/build/outputs/apk/arm64Foss/release/*.apk | head -n 1)
-          cp "$ARM64_APK" release-assets/MochyMusic-v1.8.9_arm64-v8a.apk
+          cp "$ARM64_APK" release-assets/MochyMusic-v1.8.10_arm64-v8a.apk
           cp apk-generated/packs/mochy-spotify.mochypck release-assets/mochy-spotify.mochypck
           cp apk-generated/packs/mochy-soundcloud.mochypck release-assets/mochy-soundcloud.mochypck
-          TAG="v1.8.9"
-          TITLE="Mochy Music v1.8.9 (Fix Spotify Widevine Playback, Stream Sourcing & Fallback)"
-          NOTES="Mochy Music v1.8.9 (${GITHUB_SHA::8}) — Sửa triệt để lỗi không kéo/phát được nhạc từ Spotify (mochy-spotify v3.6.2) và sửa lỗi fallback/tải bài Spotify:
+          TAG="v1.8.10"
+          TITLE="Mochy Music v1.8.10 (Fix Spotify 2026 track-playback MP4_128/256 Manifest & Free Account Streaming)"
+          NOTES="Mochy Music v1.8.10 (${GITHUB_SHA::8}) — Sửa đúng lỗi \"No Widevine MP4 audio files available for this track\" trên Spotify Free & Premium (mochy-spotify v3.6.3):
 
-          • Tiêm Widevine PSSH ngoài luồng cho ExoPlayer (WidevinePsshExtractorsFactory):
-            - Truyền đầy đủ widevineInitData từ Spotify seektable vào bộ giải mã MP4 (DynamicResolvingMediaSource, MusicService, ModulesViewModel) giúp Media3/CDM lấy được khóa giải mã thay vì lỗi MissingSchemeDataException do file MP4 Spotify không chứa hộp pssh trong moov.
-          • Nâng cấp SpotifyModule v3.6.2 (mochy-spotify.mochypck):
-            - Gọi /melody/v1/license_url để lấy URL cấp phép Widevine có chữ ký (fallback sang /widevine-license/v1/audio/license), tự làm mới client-token/access-token khi gặp 401/403.
-            - Ưu tiên định dạng Widevine cenc thuần (MP4_256 / MP4_128) trước *_DUAL, dò cả profile storage-resolve v2 /10/, /11/ và v1 khi cdnurl rỗng, tăng timeout tải PSSH song song (4s) và đồng bộ header spotify-app-version với WebPlayer.
-          • Sửa lỗi 403 & lặp vô tận khi fallback hoặc đổi nguồn cho bài Spotify:
-            - forcedYouTubeStream giờ đính kèm đầy đủ HTTP headers (User-Agent/Cookie/Origin) vào moduleStreamHeaders thay vì bị googlevideo trả 403.
-            - forceFallBack xóa forcedRoutes của nguồn vừa lỗi để không rơi vào vòng lặp vô tận; cải thiện trackQueryOf, khớp tìm kiếm YouTube, chọn bài chính xác từ Spotify trong ProviderSearchSheet và hỗ trợ tải bài svc:spotify:/svc:soundcloud:.
-          • Gồm toàn bộ nâng cấp nảy Dock/Mini Player & tách sạch tab Trang chủ YT Music từ v1.8.8.
+          • Chuyển sang endpoint Web Player 2026 /track-playback/v1/media/spotify:track:<id>?manifestFileFormat=file_ids_mp4:
+            - Spotify đã bỏ các file Widevine MP4 khỏi /metadata/4/track/<gid>; mochy-spotify v3.6.3 đọc trực tiếp manifest file_ids_mp4 (format 10 = MP4_128, 11 = MP4_256) kèm fallback sang /metadata/4/track và alternative GIDs.
+          • Hỗ trợ mượt tài khoản Spotify Free:
+            - Tự nhận diện gói tài khoản (accountAttributes) và ưu tiên MP4_128 (format 10) ở chế độ Auto cho tài khoản Free thay vì đòi MP4_256 (Premium).
+          • Tự tạo hộp Widevine PSSH chuẩn Spotify ngay từ file_id khi seektables.scdn.co không trả PSSH:
+            - Hỗ trợ luôn probe chứng chỉ ứng dụng (CAQ= -> /widevine-license/v1/application-certificate) và dự phòng sang gue1-spclient.spotify.com.
           • Ký release keystore cố định (cài đè trực tiếp lên v1.3.2+)."
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \
             --title "$TITLE" \

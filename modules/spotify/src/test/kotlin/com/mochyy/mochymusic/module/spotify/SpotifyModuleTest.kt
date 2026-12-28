@@ -562,4 +562,65 @@ class SpotifyModuleTest {
             licensePostUrl,
         )
     }
+
+    @Test
+    fun `resolves 2026 track-playback file_ids_mp4 manifest for free account with deterministic pssh fallback and cert probe`() = runBlocking {
+        val trackId = "4cOdK2wGLETKBW3PvgPWqT"
+        val file128 = "0123456789abcdef0123456789abcdef01234567"
+        val file256 = "fedcba9876543210fedcba9876543210fedcba98"
+        val fakeCert = byteArrayOf(0x30, 0x82.toByte(), 0x01, 0x22)
+        val fakeLicense = byteArrayOf(0x77, 0x66, 0x55, 0x44)
+        var pickedStorageFormat: String? = null
+
+        val (module, host) = signedInModule { req ->
+            when {
+                req.url.contains("apresolve.spotify.com") -> HttpResponse(
+                    200,
+                    """{"spclient":["gue1-spclient.spotify.com:443"]}""".toByteArray(),
+                )
+                req.url.contains("/track-playback/v1/media/spotify:track:$trackId?manifestFileFormat=file_ids_mp4") -> HttpResponse(
+                    200,
+                    """{"media":{"spotify:track:$trackId":{"item":{"manifest":{"file_ids_mp4":[{"file_id":"$file256","format":"11"},{"file_id":"$file128","format":"10"}]}}}}}""".toByteArray(),
+                )
+                req.url.contains("/storage-resolve/v2/files/audio/interactive/10/$file128") -> {
+                    pickedStorageFormat = "10"
+                    HttpResponse(
+                        200,
+                        """{"result":"CDN","cdnurl":["https://audio4-fa.spotifycdn.com/audio/$file128?token=freeok"]}""".toByteArray(),
+                    )
+                }
+                req.url.contains("seektables.scdn.co/seektable/$file128.json") -> HttpResponse(404, ByteArray(0))
+                req.url.contains("/widevine-license/v1/application-certificate") -> HttpResponse(200, fakeCert)
+                req.url.contains("/widevine-license/v1/audio/license") && req.method == "POST" -> HttpResponse(200, fakeLicense)
+                else -> null
+            }
+        }
+        host.storage.set("profile_plan", "Free")
+
+        val res = module.resolve(
+            com.mochyy.mochymusic.module.TrackQuery(
+                title = "Never Gonna Give You Up",
+                artists = listOf("Rick Astley"),
+                videoId = "svc:spotify:$trackId",
+            ),
+            mapOf(SpotifyModule.ChoiceQuality to SpotifyModule.OptionAuto),
+        )
+        assertTrue(res is com.mochyy.mochymusic.module.ResolveResult.Found)
+        val stream = (res as com.mochyy.mochymusic.module.ResolveResult.Found).stream
+        assertEquals("https://audio4-fa.spotifycdn.com/audio/$file128?token=freeok", stream.url)
+        assertEquals("AAC 128", stream.qualityLabel)
+        assertEquals("10", pickedStorageFormat)
+
+        val drm = stream.drm as com.mochyy.mochymusic.module.StreamDrm.Widevine
+        assertEquals(1, drm.initData.size)
+        val pssh = drm.initData.single()
+        assertEquals(32 + 57, pssh.size)
+        assertEquals("pssh", String(pssh.copyOfRange(4, 8), Charsets.US_ASCII))
+        assertTrue(String(pssh, Charsets.ISO_8859_1).contains("spotify"))
+
+        // 2-byte CAQ= service certificate probe routes to application-certificate
+        assertTrue(fakeCert.contentEquals(drm.license.acquire(byteArrayOf(0x08, 0x04))))
+        // regular Widevine license challenge routes to widevine-license/v1/audio/license
+        assertTrue(fakeLicense.contentEquals(drm.license.acquire(byteArrayOf(0x08, 0x01, 0x12, 0x02))))
+    }
 }
