@@ -3,8 +3,13 @@ m.soundcloud.com
 secure.soundcloud.com
 on.soundcloud.com
 api-v2.soundcloud.com
+api.soundcloud.com
 api-auth.soundcloud.com
 a-v2.sndcdn.com
 cf-media.sndcdn.com
 cf-hls-media.sndcdn.com
+cf-hls-opus-media.sndcdn.com
+cf-preview-media.sndcdn.com
+playback.media-streaming.soundcloud.cloud
+media-streaming.soundcloud.cloud
 i1.sndcdn.com

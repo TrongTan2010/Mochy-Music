@@ -136,19 +136,19 @@ jobs:
           set -euo pipefail
           mkdir -p release-assets
           ARM64_APK=$(ls app/build/outputs/apk/arm64Foss/release/*.apk | head -n 1)
-          cp "$ARM64_APK" release-assets/MochyMusic-v1.8.10_arm64-v8a.apk
+          cp "$ARM64_APK" release-assets/MochyMusic-v1.8.11_arm64-v8a.apk
           cp apk-generated/packs/mochy-spotify.mochypck release-assets/mochy-spotify.mochypck
           cp apk-generated/packs/mochy-soundcloud.mochypck release-assets/mochy-soundcloud.mochypck
-          TAG="v1.8.10"
-          TITLE="Mochy Music v1.8.10 (Fix Spotify 2026 track-playback MP4_128/256 Manifest & Free Account Streaming)"
-          NOTES="Mochy Music v1.8.10 (${GITHUB_SHA::8}) — Sửa đúng lỗi \"No Widevine MP4 audio files available for this track\" trên Spotify Free & Premium (mochy-spotify v3.6.3):
+          TAG="v1.8.11"
+          TITLE="Mochy Music v1.8.11 (Fix SoundCloud API v2 404 Endpoints, System Playlists & Streaming CDN)"
+          NOTES="Mochy Music v1.8.11 (${GITHUB_SHA::8}) — Khắc phục triệt để lỗi SoundCloud api-v2.soundcloud.com bắn 404 hàng loạt (mochy-soundcloud v1.3.6):
 
-          • Chuyển sang endpoint Web Player 2026 /track-playback/v1/media/spotify:track:<id>?manifestFileFormat=file_ids_mp4:
-            - Spotify đã bỏ các file Widevine MP4 khỏi /metadata/4/track/<gid>; mochy-spotify v3.6.3 đọc trực tiếp manifest file_ids_mp4 (format 10 = MP4_128, 11 = MP4_256) kèm fallback sang /metadata/4/track và alternative GIDs.
-          • Hỗ trợ mượt tài khoản Spotify Free:
-            - Tự nhận diện gói tài khoản (accountAttributes) và ưu tiên MP4_128 (format 10) ở chế độ Auto cho tài khoản Free thay vì đòi MP4_256 (Premium).
-          • Tự tạo hộp Widevine PSSH chuẩn Spotify ngay từ file_id khi seektables.scdn.co không trả PSSH:
-            - Hỗ trợ luôn probe chứng chỉ ứng dụng (CAQ= -> /widevine-license/v1/application-certificate) và dự phòng sang gue1-spclient.spotify.com.
+          • Thay toàn bộ endpoint SoundCloud API v2 đã bị SoundCloud khai tử (404):
+            - /me/likes/tracks (404) -> /users/{userId}/track_likes (tự lấy & cache userId từ /me).
+            - /me/playlists (404) -> /me/library/all kèm fallback /users/{userId}/playlists (lấy đủ cả playlist tự tạo, playlist đã thích và system-playlist).
+            - 5 mục /charts theo thể loại đã chết (404) -> /system-playlists/soundcloud:system-playlists:trending-by-genre:* (all-genres, electronic, pop, hip-hop, trap) kèm /charts/selections chính chủ.
+          • Hỗ trợ parse system-playlist trong /mixed-selections (Trending by genre) & resolveLink thay vì bị rớt do ID dạng chuỗi.
+          • Bỏ qua transcoding abr_sq (audio/mpegurl) đang trả 404 khi bài có sẵn HLS AAC / MP3 hoạt động, và bổ sung domain streaming CDN mới playback.media-streaming.soundcloud.cloud vào mochy-domains.txt.
           • Ký release keystore cố định (cài đè trực tiếp lên v1.3.2+)."
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \
             --title "$TITLE" \

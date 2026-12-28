@@ -125,25 +125,27 @@ class SoundCloudModuleTest {
                 request.url == "https://soundcloud.com" -> HttpResponse(200, """var x={client_id:"$sampleId"};""".toByteArray())
                 request.url.contains("/me?") && request.headers["Authorization"] == "OAuth sc_token_123456" -> HttpResponse(
                     200,
-                    """{"username":"TrongTan","permalink":"trongtan","avatar_url":"https://i1.sndcdn.com/av-large.jpg","permalink_url":"https://soundcloud.com/trongtan"}""".toByteArray(),
+                    """{"id":77,"username":"TrongTan","permalink":"trongtan","avatar_url":"https://i1.sndcdn.com/av-large.jpg","permalink_url":"https://soundcloud.com/trongtan"}""".toByteArray(),
                 )
-                request.url.contains("/me/likes/tracks") -> HttpResponse(
+                request.url.contains("/users/77/track_likes") -> HttpResponse(
                     200,
                     """{"collection":[{"track":$sampleTrack}]}""".toByteArray(),
                 )
-                request.url.contains("/me/playlists") -> HttpResponse(
+                request.url.contains("/me/library/all") -> HttpResponse(
                     200,
-                    """{"collection":[{"id":42,"title":"Night Mix","track_count":1,"user":{"username":"TrongTan"},"artwork_url":"https://i1.sndcdn.com/pl-large.jpg"}]}""".toByteArray(),
+                    """{"collection":[{"type":"playlist","playlist":{"id":42,"title":"Night Mix","track_count":1,"user":{"username":"TrongTan"},"artwork_url":"https://i1.sndcdn.com/pl-large.jpg"}}]}""".toByteArray(),
                 )
                 request.url.contains("/playlists/42") -> HttpResponse(
                     200,
                     """{"id":42,"title":"Night Mix","tracks":[$sampleTrack]}""".toByteArray(),
                 )
-                request.url.contains("/charts?") -> HttpResponse(
+                request.url.contains("/charts?kind=trending&genre=soundcloud%3Agenres%3Aall-music") -> HttpResponse(
                     200,
                     """{"collection":[{"track":$sampleTrack}]}""".toByteArray(),
                 )
                 request.url.contains("/mixed-selections") -> HttpResponse(200, """{"collection":[]}""".toByteArray())
+                request.url.contains("/charts/selections") -> HttpResponse(200, """{"collection":[]}""".toByteArray())
+                request.url.contains("/system-playlists/") -> HttpResponse(200, """{"tracks":[$sampleTrack]}""".toByteArray())
                 else -> HttpResponse(404, ByteArray(0))
             }
             override fun log(message: String) = Unit
@@ -243,8 +245,9 @@ class SoundCloudModuleTest {
             }
             override fun http(request: HttpRequest): HttpResponse = when {
                 request.url == "https://soundcloud.com" -> HttpResponse(200, """var x={client_id:"$sampleId"};""".toByteArray())
+                request.url.contains("/me?") -> HttpResponse(200, """{"id":501,"username":"DJ Viet"}""".toByteArray())
                 request.url.contains("/me/play-history/tracks") -> HttpResponse(200, """{"collection":[{"played_at":1700000000000,"track":$t1}]}""".toByteArray())
-                request.url.contains("/me/likes/tracks") -> HttpResponse(200, """{"collection":[{"track":$t1}]}""".toByteArray())
+                request.url.contains("/users/501/track_likes") -> HttpResponse(200, """{"collection":[{"track":$t1}]}""".toByteArray())
                 request.url.contains("/tracks/101/related") -> HttpResponse(200, """{"collection":[$t2]}""".toByteArray())
                 request.url.contains("/search/tracks?") -> HttpResponse(200, """{"collection":[$t1,$t2]}""".toByteArray())
                 request.url.contains("/users/501/tracks") -> HttpResponse(200, """{"collection":[$t1]}""".toByteArray())
@@ -358,7 +361,7 @@ class SoundCloudModuleTest {
                         else -> HttpResponse(401, ByteArray(0))
                     }
                 }
-                request.url.contains("/me/likes/tracks") -> {
+                request.url.contains("/users/77/track_likes") -> {
                     val auth = request.headers["Authorization"]
                     if (auth == "OAuth $activeTokenOnServer") {
                         HttpResponse(200, """{"collection":[{"track":$likedTrack}]}""".toByteArray())
@@ -411,5 +414,116 @@ class SoundCloudModuleTest {
         refreshableToken = null
         val expiredState = module.verifyAccount()
         assertTrue(expiredState is AccountState.Expired)
+    }
+
+    @Test
+    fun `avoids retired 404 soundcloud v2 endpoints, parses system playlists, and skips dead abr_sq`() = runBlocking {
+        val sampleId = "1".repeat(32)
+        val requestedUrls = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val modernTrack = """
+            {
+              "kind": "track",
+              "id": 55501,
+              "title": "Viet Mix 2026",
+              "duration": 215000,
+              "full_duration": 215000,
+              "artwork_url": "https://i1.sndcdn.com/art-55501-large.jpg",
+              "permalink_url": "https://soundcloud.com/dj/viet-mix-2026",
+              "track_authorization": "auth_sig_123",
+              "policy": "ALLOW",
+              "user": { "id": 88, "username": "DJ Live" },
+              "media": {
+                "transcodings": [
+                  { "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:55501/dead/stream/abr", "preset": "abr_sq", "snipped": false, "format": { "protocol": "hls", "mime_type": "audio/mpegurl" } },
+                  { "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:55501/live/stream/hls", "preset": "aac_160k", "snipped": false, "format": { "protocol": "hls", "mime_type": "audio/mp4; codecs=\"mp4a.40.2\"" } }
+                ]
+              }
+            }
+        """.trimIndent()
+        val host = object : ModuleHost {
+            val map = java.util.concurrent.ConcurrentHashMap<String, String>()
+            override val storage = object : ModuleStorage {
+                override fun get(key: String) = map[key]
+                override fun set(key: String, value: String?) {
+                    if (value == null) map.remove(key) else map[key] = value
+                }
+            }
+            override fun http(request: HttpRequest): HttpResponse {
+                requestedUrls += request.url
+                return when {
+                    request.url == "https://soundcloud.com" -> HttpResponse(200, """var x={client_id:"$sampleId"};""".toByteArray())
+                    request.url.contains("/me?") -> HttpResponse(200, """{"id":77,"username":"TrongTan"}""".toByteArray())
+                    request.url.contains("/me/play-history/tracks") -> HttpResponse(200, """{"collection":[]}""".toByteArray())
+                    request.url.contains("/stream?") -> HttpResponse(200, """{"collection":[]}""".toByteArray())
+                    request.url.contains("/users/77/track_likes") -> HttpResponse(200, """{"collection":[{"track":$modernTrack}]}""".toByteArray())
+                    request.url.contains("/me/library/all") -> HttpResponse(
+                        200,
+                        """{"collection":[{"type":"system-playlist-like","system_playlist":{"kind":"system-playlist","id":"soundcloud:system-playlists:trending-by-genre:trap","urn":"soundcloud:system-playlists:trending-by-genre:trap","title":"Trap","calculated_artwork_url":"https://i1.sndcdn.com/trap-large.jpg","tracks":[{"id":55501}]}}]}""".toByteArray(),
+                    )
+                    request.url.contains("/mixed-selections") -> HttpResponse(
+                        200,
+                        """{"collection":[{"title":"Trending by genre","items":{"collection":[{"kind":"system-playlist","id":"soundcloud:system-playlists:trending-by-genre:trap","urn":"soundcloud:system-playlists:trending-by-genre:trap","title":"Trap","calculated_artwork_url":"https://i1.sndcdn.com/trap-large.jpg","tracks":[{"id":55501}]}]}}]}""".toByteArray(),
+                    )
+                    request.url.contains("/charts/selections") -> HttpResponse(
+                        200,
+                        """{"collection":[{"title":"Music Charts US","items":{"collection":[{"kind":"playlist","id":1714689261,"title":"All music genres","tracks":[]}]}}]}""".toByteArray(),
+                    )
+                    request.url.contains("/charts?kind=trending&genre=soundcloud%3Agenres%3Aall-music") -> HttpResponse(
+                        200,
+                        """{"collection":[{"track":$modernTrack}]}""".toByteArray(),
+                    )
+                    request.url.contains("/system-playlists/") -> HttpResponse(
+                        200,
+                        """{"kind":"system-playlist","id":"soundcloud:system-playlists:trending-by-genre:electronic","title":"Electronic","tracks":[{"id":55501}]}""".toByteArray(),
+                    )
+                    request.url.contains("/tracks?ids=55501") -> HttpResponse(200, """[$modernTrack]""".toByteArray())
+                    request.url.contains("/tracks/55501?") -> HttpResponse(200, modernTrack.toByteArray())
+                    request.url.contains("/live/stream/hls") -> HttpResponse(
+                        200,
+                        """{"url":"https://playback.media-streaming.soundcloud.cloud/hls/55501/playlist.m3u8"}""".toByteArray(),
+                    )
+                    else -> HttpResponse(404, ByteArray(0))
+                }
+            }
+            override fun log(message: String) = Unit
+            override val folder: File = createTempDirectory("soundcloud-no-404").toFile()
+        }
+
+        val module = SoundCloudModule().also { it.attach(host) }
+        assertTrue(module.onSignInHeader(ServiceHeaders.SOUNDCLOUD_TOKEN, "sc_token_live_123456", "https://soundcloud.com/"))
+
+        val shelves = module.personalizedShelves()
+        assertTrue(shelves.any { it.title == "Liked on SoundCloud" })
+        assertTrue(shelves.any { it.title == "Your SoundCloud Playlists" && it.playlists.any { p -> p.id == "soundcloud:system-playlists:trending-by-genre:trap" } })
+        assertTrue(shelves.any { it.title == "Trending by genre" && it.playlists.any { p -> p.id == "soundcloud:system-playlists:trending-by-genre:trap" } })
+        assertTrue(shelves.any { it.title == "Music Charts US" })
+        assertTrue(shelves.any { it.title == "Electronic & Remix Trending" && it.tracks.any { t -> t.id == "55501" } })
+
+        // Verify system-playlist tracks resolve cleanly via /system-playlists/{urn} + /tracks?ids=
+        val trapPlaylist = shelves.first { it.title == "Trending by genre" }.playlists.first()
+        val trapTracks = module.playlistTracks(trapPlaylist)
+        assertEquals(1, trapTracks.size)
+        assertEquals("Viet Mix 2026", trapTracks.first().title)
+
+        // Verify stream resolution picks working aac_160k on playback.media-streaming.soundcloud.cloud without hitting dead abr_sq
+        val resolved = module.resolve(
+            com.mochyy.mochymusic.module.TrackQuery(
+                title = "Viet Mix 2026",
+                artists = listOf("DJ Live"),
+                videoId = "svc:soundcloud:55501",
+            ),
+            emptyMap(),
+        )
+        assertTrue(resolved is com.mochyy.mochymusic.module.ResolveResult.Found)
+        val stream = (resolved as com.mochyy.mochymusic.module.ResolveResult.Found).stream
+        assertEquals("https://playback.media-streaming.soundcloud.cloud/hls/55501/playlist.m3u8", stream.url)
+        assertEquals("AAC", stream.codec)
+
+        // Assert zero retired/404 endpoints were ever requested
+        assertFalse("Must never call retired /me/likes/tracks", requestedUrls.any { "/me/likes/tracks" in it })
+        assertFalse("Must never call retired /me/playlists", requestedUrls.any { "/me/playlists" in it })
+        assertFalse("Must never call retired /charts?kind=top", requestedUrls.any { "/charts?kind=top" in it })
+        assertFalse("Must never call retired genre /charts", requestedUrls.any { "/charts?" in it && "all-music" !in it })
+        assertFalse("Must never probe dead abr_sq stream", requestedUrls.any { "/dead/stream/abr" in it })
     }
 }
