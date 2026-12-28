@@ -232,17 +232,15 @@ private class SpringPressIndicationNode(
                 when (interaction) {
                     is PressInteraction.Press -> {
                         presses.add(interaction)
-                        if (bounce) {
-                            val intensity = AppMotion.effectiveBounceIntensity
-                            pendingTargetScale = AppMotion.adaptivePressScale(lastWidthDp, lastHeightDp, intensity)
-                            if (intensity != BounceIntensity.OFF && pendingTargetScale < 1f) {
-                                bounceJob?.cancel()
-                                bounceJob = launch {
-                                    bounceScale.animateTo(
-                                        pendingTargetScale,
-                                        spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 1500f),
-                                    )
-                                }
+                        val intensity = AppMotion.effectiveBounceIntensity
+                        pendingTargetScale = AppMotion.adaptivePressScale(lastWidthDp, lastHeightDp, intensity)
+                        if (intensity != BounceIntensity.OFF && pendingTargetScale < 1f) {
+                            bounceJob?.cancel()
+                            bounceJob = launch {
+                                bounceScale.animateTo(
+                                    pendingTargetScale,
+                                    spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 1500f),
+                                )
                             }
                         }
                     }

@@ -126,4 +126,40 @@ class SpringOverscrollPhysicsTest {
         ChromeOverscrollBridge.clearIfOwner(ownerA)
         assertEquals(0f, ChromeOverscrollBridge.verticalOffsetPx, 0.001f)
     }
+
+    @Test
+    fun dedicatedQuickServiceCategoryDetectsSpotifyAndSoundCloudLeaks() {
+        val spotifyPlaylist = com.mochyy.mochymusic.viewmodels.HomeCategory(
+            id = "svc_spotify_pl_daily_mix_1",
+            kind = com.mochyy.mochymusic.viewmodels.HomeCategory.Kind.ServiceShelf,
+            title = "Daily Mix 1",
+            items = emptyList(),
+            label = "Spotify",
+        )
+        val soundcloudPlaylist = com.mochyy.mochymusic.viewmodels.HomeCategory(
+            id = "svc_soundcloud_pl_likes",
+            kind = com.mochyy.mochymusic.viewmodels.HomeCategory.Kind.ServiceShelf,
+            title = "SoundCloud Likes",
+            items = emptyList(),
+            label = "SoundCloud",
+        )
+        val ytGenre = com.mochyy.mochymusic.viewmodels.HomeCategory(
+            id = "yt_genre_lofi",
+            kind = com.mochyy.mochymusic.viewmodels.HomeCategory.Kind.YourGenre,
+            title = "Lofi Chill",
+            items = emptyList(),
+            label = "Because you listen to",
+        )
+        val appleShelf = com.mochyy.mochymusic.viewmodels.HomeCategory(
+            id = "svc_applemusic_pl_replay",
+            kind = com.mochyy.mochymusic.viewmodels.HomeCategory.Kind.ServiceShelf,
+            title = "Apple Replay",
+            items = emptyList(),
+            label = "Apple Music",
+        )
+        assertTrue(com.mochyy.mochymusic.viewmodels.isDedicatedQuickServiceCategory(spotifyPlaylist))
+        assertTrue(com.mochyy.mochymusic.viewmodels.isDedicatedQuickServiceCategory(soundcloudPlaylist))
+        assertTrue(!com.mochyy.mochymusic.viewmodels.isDedicatedQuickServiceCategory(ytGenre))
+        assertTrue(!com.mochyy.mochymusic.viewmodels.isDedicatedQuickServiceCategory(appleShelf))
+    }
 }

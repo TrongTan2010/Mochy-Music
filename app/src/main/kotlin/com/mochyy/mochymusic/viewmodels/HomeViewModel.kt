@@ -804,7 +804,9 @@ class HomeViewModel @Inject constructor(
                 }
             }
         }
-        homeCategories.value?.let { homeFeedCache.saveCategories(it) }
+        homeCategories.value
+            ?.filterNot(::isDedicatedQuickServiceCategory)
+            ?.let { homeFeedCache.saveCategories(it) }
     }
 
     // an empty result is a failed request, so the rows already on screen stay
@@ -1201,11 +1203,11 @@ class HomeViewModel @Inject constructor(
 
         val offlineMode = context.dataStore.get(OfflineModeKey, false)
         val hasCatalog = CatalogBackend.isAvailable.value
-        val activeService = ServiceHomeProvider.activeHomeModule()
+        val activeService = activeCatalogHomeService()
         activeHomeServiceName.value = activeService?.info?.name
         try {
             if (!offlineMode && activeService != null) {
-                loadServiceHomePhase()
+                loadServiceHomePhase(activeService)
             } else if (!offlineMode && hasCatalog && homeUsesCatalog()) {
                 // set the cookie here rather than trusting the account collector to have run first, when it lost that race the account playlists were silently skipped
                 context.dataStore.get(InnerTubeCookieKey, "").takeIf { it.isNotEmpty() }?.let { CatalogBackend.cookie = it }
@@ -1223,14 +1225,19 @@ class HomeViewModel @Inject constructor(
         lastLoadAt = SystemClock.elapsedRealtime()
     }
 
+    // Spotify & SoundCloud each own a dedicated Home tab in QuickHomeSource, so they must never hijack or leak into the YT Music tab
+    private fun activeCatalogHomeService() =
+        ServiceHomeProvider.activeHomeModule()?.takeIf { it.serviceId !in DedicatedQuickHomeServiceIds }
+
     // the catalog's own home only loads while it's in the app graph's home stack; unplugged, home keeps to your library
     private fun homeUsesCatalog(): Boolean =
         com.mochyy.mochymusic.modules.graph.AppRoutes.sources(com.mochyy.mochymusic.modules.graph.Slot.Home)
             .contains(com.mochyy.mochymusic.modules.graph.SlotItems.Catalog)
 
-    // services further down the home stack add their shelves under the main feed, each row labelled with the service
+    // services further down the home stack add their shelves under the main feed (excluding services that already have their own dedicated Home tab)
     private suspend fun loadExtraServiceShelves() {
         val extras = com.mochyy.mochymusic.modules.graph.AppRoutes.extraHomeServices()
+            .filterNot { it in DedicatedQuickHomeServiceIds }
         if (extras.isEmpty()) return
         val hideExplicit = context.dataStore.get(HideExplicitKey, false)
         val hideAi = hidesAi()
@@ -1244,8 +1251,8 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    /** Completely replaces Mochy's online Home feed, Hero carousel & algorithm rows with the active service module (Spotify, Apple Music, etc.) */
-    private suspend fun loadServiceHomePhase() {
+    /** Completely replaces Mochy's online Home feed, Hero carousel & algorithm rows with the active service module (e.g. Apple Music) */
+    private suspend fun loadServiceHomePhase(module: com.mochyy.mochymusic.module.ServiceIntegrationModule? = activeCatalogHomeService()) {
         val hideExplicit = context.dataStore.get(HideExplicitKey, false)
         val hideAi = hidesAi()
 
@@ -1259,7 +1266,7 @@ class HomeViewModel @Inject constructor(
         starterSongs.value = emptyList()
         categoryParts.clear()
 
-        val feed = ServiceHomeProvider.loadHomeFeed(context, database, hideExplicit) ?: return
+        val feed = ServiceHomeProvider.loadHomeFeed(context, database, hideExplicit, mod = module) ?: return
         activeHomeServiceName.value = feed.serviceName
 
         val filteredDaily = feed.dailyDiscover.filterNot { hideAi && (it.recommendation as? SongItem)?.isAiMusic() == true }
@@ -1405,8 +1412,9 @@ class HomeViewModel @Inject constructor(
             artistPages.clear()
             loadLocalDataPhase()
             if (context.dataStore.get(OfflineModeKey, false)) return
-            if (ServiceHomeProvider.isHomeActive()) {
-                loadServiceHomePhase()
+            val activeService = activeCatalogHomeService()
+            if (activeService != null) {
+                loadServiceHomePhase(activeService)
                 return
             }
             supervisorScope {
@@ -1552,7 +1560,7 @@ class HomeViewModel @Inject constructor(
 
         // load cached feed snapshots in parallel and only seed flows that are still null so live fetches are never clobbered
         viewModelScope.launch(Dispatchers.IO) {
-            if (ServiceHomeProvider.isHomeActive() || !homeUsesCatalog()) return@launch
+            if (activeCatalogHomeService() != null || !homeUsesCatalog()) return@launch
             val hideVideos = context.dataStore.get(HideVideoSongsKey, false)
             coroutineScope {
                 val homeDef = async { homeFeedCache.loadHomePage() }
@@ -1568,8 +1576,12 @@ class HomeViewModel @Inject constructor(
                 liveDef.await()?.let { if (liveShows.value == null) liveShows.value = it }
                 mvDef.await()?.let { if (musicVideos.value == null) musicVideos.value = it }
                 categoriesDef.await()?.let { cached ->
-                    cached.groupBy { it.kind }.forEach { (kind, rows) -> categoryParts.putIfAbsent(kind, rows) }
-                    if (homeCategories.value == null) homeCategories.value = cached
+                    val cleaned = cached.filterNot(::isDedicatedQuickServiceCategory)
+                    if (cleaned.size != cached.size) {
+                        homeFeedCache.saveCategories(cleaned)
+                    }
+                    cleaned.groupBy { it.kind }.forEach { (kind, rows) -> categoryParts.putIfAbsent(kind, rows) }
+                    if (homeCategories.value == null) homeCategories.value = cleaned
                 }
             }
         }
@@ -1644,10 +1656,11 @@ class HomeViewModel @Inject constructor(
             var seenInitial = false
             var lastStack: List<String> = emptyList()
             combine(com.mochyy.mochymusic.modules.graph.AppRoutes.plan, ServiceIntegrationBackend.stateVersion) { _, ver -> ver }.collect { _ ->
-                val nextName = ServiceHomeProvider.activeHomeModule()?.info?.name
-                // your picks being plugged in or out counts as a change to home's stack
+                val nextName = activeCatalogHomeService()?.info?.name
+                // your picks being plugged in or out counts as a change to home's stack; ignore dedicated quick-source tabs (Spotify/SoundCloud)
                 val picks = if (com.mochyy.mochymusic.modules.graph.AppRoutes.isLive(com.mochyy.mochymusic.modules.graph.Slot.Picks)) listOf("picks") else emptyList()
-                val stack = com.mochyy.mochymusic.modules.graph.AppRoutes.sources(com.mochyy.mochymusic.modules.graph.Slot.Home) + picks
+                val stack = com.mochyy.mochymusic.modules.graph.AppRoutes.sources(com.mochyy.mochymusic.modules.graph.Slot.Home)
+                    .filterNot { it in DedicatedQuickHomeServiceIds } + picks
                 if (!seenInitial) {
                     seenInitial = true
                     activeHomeServiceName.value = nextName
@@ -1700,4 +1713,19 @@ data class StarterSong(
 /** Shared in-memory cache of the active user's personalized song picks from Home so Search can surface them instantly. */
 object UserRecommendationsCache {
     val songs = MutableStateFlow<List<SongItem>>(emptyList())
+}
+
+/** Services with their own dedicated top tab on Home (never mixed into the YT Music tab). */
+internal val DedicatedQuickHomeServiceIds = setOf(
+    com.mochyy.mochymusic.module.ServiceIds.SPOTIFY,
+    com.mochyy.mochymusic.module.ServiceIds.SOUNDCLOUD,
+)
+
+/** Detects Spotify/SoundCloud playlist or recommendation shelves previously leaked into YT Music's cached categories. */
+internal fun isDedicatedQuickServiceCategory(category: HomeCategory): Boolean {
+    val idLower = category.id.lowercase()
+    if (DedicatedQuickHomeServiceIds.any { svc -> idLower.startsWith("svc_${svc}_") }) return true
+    val labelLower = category.label?.trim()?.lowercase().orEmpty()
+    if (category.kind == HomeCategory.Kind.ServiceShelf && (labelLower == "spotify" || labelLower == "soundcloud")) return true
+    return false
 }
