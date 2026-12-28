@@ -583,7 +583,14 @@ class ModulesViewModel @Inject constructor(
             .setAllowCrossProtocolRedirects(false)
             .setDefaultRequestProperties(safe.headers)
         val lanOrHttp = com.mochyy.mochymusic.playback.ModuleLanRouter.Factory(httpFactory)
-        val factory = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(com.mochyy.mochymusic.playback.HttpOrInlineDataSource.Factory(lanOrHttp))
+        val extractors = com.mochyy.mochymusic.playback.custom.WidevinePsshExtractorsFactory.wrap(
+            androidx.media3.extractor.DefaultExtractorsFactory(),
+            drm?.initData.orEmpty(),
+        )
+        val factory = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(
+            com.mochyy.mochymusic.playback.HttpOrInlineDataSource.Factory(lanOrHttp),
+            extractors,
+        )
         if (drm != null) factory.setDrmSessionManagerProvider { WidevineDrm.sessionManager(drm.license) }
         val player = androidx.media3.exoplayer.ExoPlayer.Builder(context).setMediaSourceFactory(factory).build()
         var error: androidx.media3.common.PlaybackException? = null

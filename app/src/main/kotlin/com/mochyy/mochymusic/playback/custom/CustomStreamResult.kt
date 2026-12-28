@@ -10,6 +10,8 @@ data class CustomStreamResult(
     val isHls: Boolean = false,
     /** Widevine-protected: trades the device CDM's challenge for a license (source modules) */
     val widevineLicense: com.mochyy.mochymusic.module.LicenseServer? = null,
+    /** Out-of-band Widevine PSSH init data for containers (like Spotify MP4) whose `moov` omits `pssh` */
+    val widevineInitData: List<ByteArray> = emptyList(),
     // the key the stream is cached under when it isn't the song's media id, a source module's stream has one of its own so it never shares bytes with the song's youtube stream
     val cacheKey: String? = null,
     val guardedSource: androidx.media3.datasource.DataSource.Factory? = null,

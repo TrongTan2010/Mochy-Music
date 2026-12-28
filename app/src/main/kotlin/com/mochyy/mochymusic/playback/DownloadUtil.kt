@@ -177,9 +177,16 @@ constructor(
                     .withRequestHeaders(dataSpec.httpRequestHeaders + songStreamHeaders[mediaId].orEmpty())
             }
 
+            val targetVideoId = if (mediaId.startsWith("svc:")) {
+                resolveServiceTrackYouTubeId(mediaId)
+                    ?: throw java.io.IOException("No downloadable source found for $mediaId")
+            } else {
+                mediaId
+            }
+
             val playbackData = runBlocking(Dispatchers.IO) {
                 CatalogBackend.resolveAudioStream(
-                    videoId = mediaId,
+                    videoId = targetVideoId,
                     // the catalog's download quality node unplugged on a split download: it saves at the default high
                     quality = (if (com.mochyy.mochymusic.modules.graph.AppRoutes.usesQuality(com.mochyy.mochymusic.modules.graph.Slot.Download, SourceModules.YouTubeId)) downloadQuality else DownloadQuality.HIGH).youTubeQuality.name,
                     networkMetered = connectivityManager.isActiveNetworkMetered,
@@ -507,16 +514,34 @@ constructor(
         }
     }
 
+    private fun resolveServiceTrackYouTubeId(mediaId: String): String? = runBlocking(Dispatchers.IO) {
+        val song = database.song(mediaId).first() ?: return@runBlocking null
+        val artist = song.artists.firstOrNull()?.name?.trim().orEmpty()
+        val query = "${song.song.title} $artist".trim()
+        if (query.isBlank()) return@runBlocking null
+        runCatching {
+            CatalogBackend.search(query, com.mochyy.mochymusic.module.catalog.SearchFilter.FILTER_SONG)
+                .getOrNull()?.items?.filterIsInstance<com.mochyy.mochymusic.module.catalog.SongItem>()?.firstOrNull()?.id
+                ?: CatalogBackend.search(query, com.mochyy.mochymusic.module.catalog.SearchFilter.FILTER_VIDEO)
+                    .getOrNull()?.items?.filterIsInstance<com.mochyy.mochymusic.module.catalog.SongItem>()?.firstOrNull()?.id
+        }.getOrNull()
+    }
+
     /** the first module in the download order with a whole file of [mediaId]; null when youtube comes first or nothing else has it */
     private fun moduleDownload(mediaId: String): ModuleDownload? {
         moduleDownloads[mediaId]?.takeIf { sourceModules.isUsableForDownload(it.providerId) }?.let { return it }
         val song = runBlocking(Dispatchers.IO) { database.song(mediaId).first() } ?: return null
+        val externalId = if (mediaId.startsWith("svc:soundcloud:") || mediaId.startsWith("svc:spotify:")) {
+            mediaId
+        } else {
+            youtubeIdOrNull(mediaId)
+        }
         val track = TrackQuery(
             title = song.song.title,
             artists = song.artists.map { it.name },
             album = song.song.albumName ?: song.album?.title,
             durationMs = song.song.duration.takeIf { it > 0 }?.times(1000L),
-            videoId = youtubeIdOrNull(mediaId),
+            videoId = externalId,
         )
         val route = runBlocking(Dispatchers.IO) {
             if (mediaId.startsWith(com.mochyy.mochymusic.modules.web.ProviderCatalog.prefix)) {

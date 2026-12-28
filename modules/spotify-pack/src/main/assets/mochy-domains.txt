@@ -6,11 +6,16 @@ accounts.spotify.com
 apresolve.spotify.com
 spclient.wg.spotify.com
 gue1-spclient.spotify.com
+gue4-spclient.spotify.com
 gae2-spclient.spotify.com
+gae1-spclient.spotify.com
 gew4-spclient.spotify.com
 gew1-spclient.spotify.com
+gew2-spclient.spotify.com
 guc3-spclient.spotify.com
 guc2-spclient.spotify.com
+guc1-spclient.spotify.com
+guc-spclient.spotify.com
 ap-spclient.spotify.com
 seektables.scdn.co
 audio-fa.scdn.co

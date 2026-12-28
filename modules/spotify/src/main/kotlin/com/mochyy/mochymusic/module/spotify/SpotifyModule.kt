@@ -70,7 +70,7 @@ class SpotifyModule : SourceModule, ServiceIntegrationModule, LyricsModule, Modu
     override val info = ModuleInfo(
         id = Id,
         name = "Spotify",
-        version = "3.6.1",
+        version = "3.6.2",
         description = "Stream Spotify Widevine audio (AAC 256 / 128), import playlists, liked songs and albums, browse personalized Spotify home shelves & recommendations, search Spotify, use Spotify canvas, and fetch Spotify synced lyrics",
     )
 
@@ -149,6 +149,8 @@ class SpotifyModule : SourceModule, ServiceIntegrationModule, LyricsModule, Modu
     @Volatile private var cachedAnonExpiryMs: Long = 0L
     @Volatile private var cachedSpClientHost: String? = null
     @Volatile private var cachedSpClientHostAtMs: Long = 0L
+    @Volatile private var cachedMelodyLicenseUrl: String? = null
+    @Volatile private var cachedMelodyLicenseExpiresAtMs: Long = 0L
 
     @Serializable
     internal data class SavedQuery(
@@ -181,6 +183,10 @@ class SpotifyModule : SourceModule, ServiceIntegrationModule, LyricsModule, Modu
     private var clientToken: String?
         get() = host.storage.get(KeyClientToken)
         set(value) = host.storage.set(KeyClientToken, value)
+
+    private var clientTokenExpiresAtMs: Long
+        get() = host.storage.get(KeyClientTokenExpiresAt)?.toLongOrNull() ?: 0L
+        set(value) = host.storage.set(KeyClientTokenExpiresAt, if (value > 0L) value.toString() else null)
 
     private var clientId: String?
         get() = host.storage.get(KeyClientId)
@@ -336,6 +342,8 @@ class SpotifyModule : SourceModule, ServiceIntegrationModule, LyricsModule, Modu
 
     override fun signOut() {
         AllStorageKeys.forEach { host.storage.set(it, null) }
+        cachedMelodyLicenseUrl = null
+        cachedMelodyLicenseExpiresAtMs = 0L
         anonymousTokens.clear()
         pathfinderQueries.clear()
         matchCache.clear()
@@ -347,6 +355,8 @@ class SpotifyModule : SourceModule, ServiceIntegrationModule, LyricsModule, Modu
     override fun trimMemory() {
         cachedAnonToken = null
         cachedAnonExpiryMs = 0L
+        cachedMelodyLicenseUrl = null
+        cachedMelodyLicenseExpiresAtMs = 0L
         anonymousTokens.clear()
         matchCache.clear()
         missCache.clear()
@@ -375,6 +385,7 @@ class SpotifyModule : SourceModule, ServiceIntegrationModule, LyricsModule, Modu
         val directId = track.videoId
             ?.trim()
             ?.removePrefix("svc:spotify:")
+            ?.removePrefix("spotify:track:")
             ?.takeIf { SpotifyTrackIdRegex.matches(it) }
 
         val matched: CatalogTrack? = if (directId != null) {
@@ -449,8 +460,10 @@ class SpotifyModule : SourceModule, ServiceIntegrationModule, LyricsModule, Modu
         }
 
         var lastErr = "Spotify storage-resolve returned no playable CDN URL"
+        var fallbackWithoutPssh: StreamAttempt.Ok? = null
         for ((fileId, formatName) in ordered) {
-            val storageResp = resolveStorageForFile(spHost, fileId) ?: continue
+            val psshFuture = asyncIo { fetchSeektablePssh(fileId) }
+            val storageResp = resolveStorageForFile(spHost, fileId, formatName) ?: continue
             if (storageResp.code == 401) {
                 return StreamAttempt.AuthExpired("Spotify session expired — sign in again")
             }
@@ -458,11 +471,9 @@ class SpotifyModule : SourceModule, ServiceIntegrationModule, LyricsModule, Modu
                 lastErr = "Spotify storage-resolve answered ${storageResp.code} for $formatName"
                 continue
             }
-            val storageObj = parseObj(storageResp.text) ?: continue
-            val cdnUrls = (storageObj["cdnurl"] as? JsonArray).orEmpty()
-                .mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.takeIf { u -> u.startsWith("https://") } }
+            val cdnUrls = parseStorageCdnUrls(storageResp.text)
             val chosenUrl = pickAllowedCdnUrl(cdnUrls) ?: continue
-            val pssh = asyncIo { fetchSeektablePssh(fileId) }.awaitUntil(System.currentTimeMillis() + 1_200L)
+            val pssh = psshFuture.awaitUntil(System.currentTimeMillis() + 4_000L)
             val qualityLabel = when {
                 "256" in formatName -> "AAC 256"
                 "128" in formatName -> "AAC 128"
@@ -470,7 +481,7 @@ class SpotifyModule : SourceModule, ServiceIntegrationModule, LyricsModule, Modu
             }
             val initData = if (pssh != null) listOf(pssh) else emptyList()
             val license = LicenseServer { challenge -> acquireWidevineLicense(spHost, challenge) }
-            return StreamAttempt.Ok(
+            val attempt = StreamAttempt.Ok(
                 SourceStream(
                     url = chosenUrl,
                     format = StreamFormat.Progressive,
@@ -494,21 +505,32 @@ class SpotifyModule : SourceModule, ServiceIntegrationModule, LyricsModule, Modu
                     ),
                 ),
             )
+            if (pssh != null) return attempt
+            if (fallbackWithoutPssh == null) fallbackWithoutPssh = attempt
         }
-        return StreamAttempt.Problem(lastErr)
+        return fallbackWithoutPssh ?: StreamAttempt.Problem(lastErr)
     }
 
-    private fun resolveStorageForFile(spHost: String, fileId: String): HttpResponse? {
-        val v2 = spClientGet(
-            spHost,
-            "/storage-resolve/v2/files/audio/interactive/11/$fileId?version=10000000&product=9&platform=39&alt=json",
-        )
-        if (v2 != null && (v2.ok || v2.code == 401)) return v2
-        val v1 = spClientGet(
-            spHost,
+    private fun parseStorageCdnUrls(body: String): List<String> =
+        (parseObj(body)?.get("cdnurl") as? JsonArray).orEmpty()
+            .mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.takeIf { u -> u.startsWith("https://") } }
+
+    private fun resolveStorageForFile(spHost: String, fileId: String, formatName: String): HttpResponse? {
+        val primaryProfile = if ("256" in formatName) 11 else 10
+        val secondaryProfile = if (primaryProfile == 11) 10 else 11
+        val paths = listOf(
+            "/storage-resolve/v2/files/audio/interactive/$primaryProfile/$fileId?version=10000000&product=9&platform=39&alt=json",
+            "/storage-resolve/v2/files/audio/interactive/$secondaryProfile/$fileId?version=10000000&product=9&platform=39&alt=json",
             "/storage-resolve/files/audio/interactive/$fileId?version=10000000&product=9&platform=39&alt=json",
         )
-        return if (v1 != null && v1.ok) v1 else (v2 ?: v1)
+        var lastResp: HttpResponse? = null
+        for (path in paths) {
+            val resp = spClientGet(spHost, path) ?: continue
+            if (resp.code == 401) return resp
+            if (resp.ok && parseStorageCdnUrls(resp.text).isNotEmpty()) return resp
+            lastResp = resp
+        }
+        return lastResp
     }
 
     private fun activeSpClientHost(): String {
@@ -524,7 +546,7 @@ class SpotifyModule : SourceModule, ServiceIntegrationModule, LyricsModule, Modu
             if (!resp.ok) return@asyncIo null
             val resolved = (parseObj(resp.text)?.get("spclient") as? JsonArray).orEmpty()
                 .mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.substringBefore(':')?.trim()?.lowercase(Locale.ROOT) }
-                .firstOrNull { it in AllowedSpClientHosts }
+                .firstOrNull(::isAllowedSpClientHost)
             if (resolved != null) {
                 cachedSpClientHost = resolved
                 cachedSpClientHostAtMs = System.currentTimeMillis()
@@ -539,7 +561,7 @@ class SpotifyModule : SourceModule, ServiceIntegrationModule, LyricsModule, Modu
         put("Authorization", "Bearer $token")
         put("Accept", accept)
         put("app-platform", appPlatform ?: "WebPlayer")
-        put("spotify-app-version", appVersion ?: DEFAULT_APP_VERSION)
+        put("spotify-app-version", appVersion ?: clientVersion ?: FallbackClientVersion)
         put("Origin", "https://open.spotify.com")
         put("Referer", "https://open.spotify.com/")
         put("User-Agent", DesktopUserAgent)
@@ -554,6 +576,7 @@ class SpotifyModule : SourceModule, ServiceIntegrationModule, LyricsModule, Modu
         val hosts = spClientHosts(spHost)
         var lastResp: HttpResponse? = null
         var retriedClientToken = false
+        var retriedTokenOn403 = false
         for (h in hosts) {
             var resp = runCatching {
                 host.http(HttpRequest(url = "https://$h$pathAndQuery", headers = spClientHeaders(token)))
@@ -566,10 +589,18 @@ class SpotifyModule : SourceModule, ServiceIntegrationModule, LyricsModule, Modu
             } else if (resp.code == 403 && !retriedClientToken) {
                 retriedClientToken = true
                 clientToken = null
+                clientTokenExpiresAtMs = 0L
                 ensureClientToken()
                 resp = runCatching {
                     host.http(HttpRequest(url = "https://$h$pathAndQuery", headers = spClientHeaders(token)))
                 }.getOrNull() ?: continue
+                if (resp.code == 403 && !retriedTokenOn403 && spDc != null && refreshAccessTokenFromCookie()) {
+                    retriedTokenOn403 = true
+                    token = accessToken ?: return resp
+                    resp = runCatching {
+                        host.http(HttpRequest(url = "https://$h$pathAndQuery", headers = spClientHeaders(token)))
+                    }.getOrNull() ?: continue
+                }
             }
             if (resp.ok) return resp
             lastResp = resp
@@ -578,13 +609,38 @@ class SpotifyModule : SourceModule, ServiceIntegrationModule, LyricsModule, Modu
         return lastResp
     }
 
+    private fun resolveWidevineLicenseUrl(spHost: String): String? {
+        val now = System.currentTimeMillis()
+        cachedMelodyLicenseUrl?.takeIf { now < cachedMelodyLicenseExpiresAtMs - 10_000L }?.let { return it }
+        val resp = spClientGet(
+            spHost,
+            "/melody/v1/license_url?keysystem=com.widevine.alpha&mediatype=audio&sdk_name=harmony&sdk_version=4.51.0",
+        ) ?: return null
+        if (!resp.ok) return null
+        val rawUri = parseObj(resp.text)?.str("uri")?.trim()?.takeIf { it.isNotBlank() } ?: return null
+        val resolved = when {
+            rawUri.startsWith("https://") -> rawUri
+            rawUri.startsWith("/") -> "https://$spHost$rawUri"
+            else -> "https://$spHost/$rawUri"
+        }
+        val expSec = Regex("""(?:[?&])exp=(\d+)""").find(resolved)?.groupValues?.get(1)?.toLongOrNull()
+        val expiryMs = expSec?.times(1000L)?.takeIf { it > now } ?: (now + 90_000L)
+        cachedMelodyLicenseUrl = resolved
+        cachedMelodyLicenseExpiresAtMs = expiryMs
+        return resolved
+    }
+
     private fun acquireWidevineLicense(spHost: String, challenge: ByteArray): ByteArray {
         var token = ensureToken() ?: throw IOException("Spotify session expired")
-        val hosts = spClientHosts(spHost)
+        val melodyUrl = runCatching { resolveWidevineLicenseUrl(spHost) }.getOrNull()
+        val candidateUrls = buildList {
+            if (melodyUrl != null) add(melodyUrl)
+            spClientHosts(spHost).forEach { h -> add("https://$h/widevine-license/v1/audio/license") }
+        }.distinct()
         var lastCode = 0
         var retriedClientToken = false
-        for (h in hosts) {
-            val url = "https://$h/widevine-license/v1/audio/license"
+        var retriedTokenOn403 = false
+        for (url in candidateUrls) {
             var resp = runCatching {
                 host.http(
                     HttpRequest(
@@ -597,11 +653,14 @@ class SpotifyModule : SourceModule, ServiceIntegrationModule, LyricsModule, Modu
                 )
             }.getOrNull() ?: continue
             if (resp.code == 401 && refreshAccessTokenFromCookie()) {
+                cachedMelodyLicenseUrl = null
+                cachedMelodyLicenseExpiresAtMs = 0L
                 token = accessToken ?: throw IOException("Spotify session expired")
+                val retryUrl = if (url == melodyUrl) runCatching { resolveWidevineLicenseUrl(spHost) }.getOrNull() ?: url else url
                 resp = runCatching {
                     host.http(
                         HttpRequest(
-                            url = url,
+                            url = retryUrl,
                             method = "POST",
                             headers = spClientHeaders(token, accept = "*/*"),
                             body = challenge,
@@ -610,13 +669,17 @@ class SpotifyModule : SourceModule, ServiceIntegrationModule, LyricsModule, Modu
                     )
                 }.getOrNull() ?: continue
             } else if (resp.code == 403 && !retriedClientToken) {
+                cachedMelodyLicenseUrl = null
+                cachedMelodyLicenseExpiresAtMs = 0L
                 retriedClientToken = true
                 clientToken = null
+                clientTokenExpiresAtMs = 0L
                 ensureClientToken()
+                val retryUrl = if (url == melodyUrl) runCatching { resolveWidevineLicenseUrl(spHost) }.getOrNull() ?: url else url
                 resp = runCatching {
                     host.http(
                         HttpRequest(
-                            url = url,
+                            url = retryUrl,
                             method = "POST",
                             headers = spClientHeaders(token, accept = "*/*"),
                             body = challenge,
@@ -624,6 +687,24 @@ class SpotifyModule : SourceModule, ServiceIntegrationModule, LyricsModule, Modu
                         ),
                     )
                 }.getOrNull() ?: continue
+                if (resp.code == 403 && !retriedTokenOn403 && spDc != null && refreshAccessTokenFromCookie()) {
+                    cachedMelodyLicenseUrl = null
+                    cachedMelodyLicenseExpiresAtMs = 0L
+                    retriedTokenOn403 = true
+                    token = accessToken ?: throw IOException("Spotify session expired")
+                    val freshUrl = if (url == melodyUrl) runCatching { resolveWidevineLicenseUrl(spHost) }.getOrNull() ?: url else url
+                    resp = runCatching {
+                        host.http(
+                            HttpRequest(
+                                url = freshUrl,
+                                method = "POST",
+                                headers = spClientHeaders(token, accept = "*/*"),
+                                body = challenge,
+                                contentType = "application/octet-stream",
+                            ),
+                        )
+                    }.getOrNull() ?: continue
+                }
             }
             if (resp.ok && resp.body.isNotEmpty()) return resp.body
             lastCode = resp.code
@@ -637,13 +718,20 @@ class SpotifyModule : SourceModule, ServiceIntegrationModule, LyricsModule, Modu
             host.http(
                 HttpRequest(
                     url = "https://seektables.scdn.co/seektable/$fileId.json",
-                    headers = mapOf("Accept" to "application/json", "User-Agent" to DesktopUserAgent),
+                    headers = mapOf(
+                        "Accept" to "application/json",
+                        "Origin" to "https://open.spotify.com",
+                        "Referer" to "https://open.spotify.com/",
+                        "User-Agent" to DesktopUserAgent,
+                    ),
                 ),
             )
         }.getOrNull() ?: return null
         if (!resp.ok) return null
-        val psshB64 = parseObj(resp.text)?.str("pssh")?.takeIf { it.isNotBlank() } ?: return null
-        return runCatching { Base64.getDecoder().decode(psshB64) }.getOrNull()?.takeIf { it.isNotEmpty() }
+        val obj = parseObj(resp.text) ?: return null
+        val psshB64 = (obj.str("pssh_widevine") ?: obj.str("pssh"))?.takeIf { it.isNotBlank() } ?: return null
+        val raw = runCatching { Base64.getDecoder().decode(psshB64) }.getOrNull()?.takeIf { it.isNotEmpty() } ?: return null
+        return ensureWidevinePsshBox(raw)
     }
 
     private fun collectTrackFiles(meta: JsonObject): List<Pair<String, String>> {
@@ -670,9 +758,9 @@ class SpotifyModule : SourceModule, ServiceIntegrationModule, LyricsModule, Modu
         val isKnownFree = host.storage.get(KeyProfilePlan).equals("free", ignoreCase = true)
         val rank = when {
             qualityPref == OptionAac128 || (qualityPref == OptionAuto && isKnownFree) ->
-                listOf("MP4_128_DUAL", "MP4_128", "MP4_256_DUAL", "MP4_256")
+                listOf("MP4_128", "MP4_128_DUAL", "MP4_256", "MP4_256_DUAL")
             else ->
-                listOf("MP4_256_DUAL", "MP4_256", "MP4_128_DUAL", "MP4_128")
+                listOf("MP4_256", "MP4_256_DUAL", "MP4_128", "MP4_128_DUAL")
         }
         return mp4Only.sortedBy { (_, fmt) ->
             val idx = rank.indexOfFirst { it.equals(fmt, ignoreCase = true) }
@@ -2231,9 +2319,12 @@ class SpotifyModule : SourceModule, ServiceIntegrationModule, LyricsModule, Modu
     }
 
     private fun ensureClientToken(): String? {
-        clientToken?.takeIf { it.isNotBlank() }?.let { return it }
+        val now = System.currentTimeMillis()
+        val exp = clientTokenExpiresAtMs
+        clientToken?.takeIf { it.isNotBlank() && (exp == 0L || now < exp - 60_000L) }?.let { return it }
         synchronized(clientTokenLock) {
-            clientToken?.takeIf { it.isNotBlank() }?.let { return it }
+            val reExp = clientTokenExpiresAtMs
+            clientToken?.takeIf { it.isNotBlank() && (reExp == 0L || System.currentTimeMillis() < reExp - 60_000L) }?.let { return it }
             val cid = clientId
                 ?: run {
                     if (spDc != null) refreshAccessTokenFromCookie()
@@ -2267,9 +2358,13 @@ class SpotifyModule : SourceModule, ServiceIntegrationModule, LyricsModule, Modu
                 )
             }.getOrNull() ?: return null
             if (!resp.ok) return null
-            val granted = parseObj(resp.text)?.path("granted_token")?.let { it as? JsonObject }?.str("token")
-                ?.takeIf { it.isNotBlank() } ?: return null
+            val grantedObj = parseObj(resp.text)?.path("granted_token") as? JsonObject ?: return null
+            val granted = grantedObj.str("token")?.takeIf { it.isNotBlank() } ?: return null
+            val refreshSec = grantedObj.num("refresh_after_seconds")
+                ?: grantedObj.num("expires_after_seconds")
+                ?: (12L * 3600L)
             clientToken = granted
+            clientTokenExpiresAtMs = System.currentTimeMillis() + refreshSec.coerceIn(300L, 14L * 86_400L) * 1000L
             return granted
         }
     }
@@ -2853,14 +2948,53 @@ class SpotifyModule : SourceModule, ServiceIntegrationModule, LyricsModule, Modu
         private const val FallbackClientVersion = "1.2.62.580.g22a33a5c"
         private const val SpClientTtlMs = 30L * 60L * 1000L
 
+        private val SpClientHostRegex = Regex("""^(?:[a-z0-9-]+-spclient|spclient\.wg)\.spotify\.com$""")
+        private val WidevineSystemId = byteArrayOf(
+            0xed.toByte(), 0xef.toByte(), 0x8b.toByte(), 0xa9.toByte(),
+            0x79, 0xd6.toByte(), 0x4a, 0xce.toByte(),
+            0xa3.toByte(), 0xc8.toByte(), 0x27, 0xdc.toByte(),
+            0xd5.toByte(), 0x1d, 0x21, 0xed.toByte(),
+        )
+
+        internal fun isAllowedSpClientHost(host: String): Boolean =
+            host in AllowedSpClientHosts || SpClientHostRegex.matches(host)
+
+        internal fun ensureWidevinePsshBox(raw: ByteArray): ByteArray {
+            if (raw.size >= 32 &&
+                raw[4] == 'p'.code.toByte() &&
+                raw[5] == 's'.code.toByte() &&
+                raw[6] == 's'.code.toByte() &&
+                raw[7] == 'h'.code.toByte()
+            ) {
+                return raw
+            }
+            val size = 32 + raw.size
+            return java.nio.ByteBuffer.allocate(size)
+                .putInt(size)
+                .put('p'.code.toByte())
+                .put('s'.code.toByte())
+                .put('s'.code.toByte())
+                .put('h'.code.toByte())
+                .putInt(0)
+                .put(WidevineSystemId)
+                .putInt(raw.size)
+                .put(raw)
+                .array()
+        }
+
         private val AllowedSpClientHosts = setOf(
             "spclient.wg.spotify.com",
             "gue1-spclient.spotify.com",
+            "gue4-spclient.spotify.com",
             "gae2-spclient.spotify.com",
+            "gae1-spclient.spotify.com",
             "gew4-spclient.spotify.com",
             "gew1-spclient.spotify.com",
+            "gew2-spclient.spotify.com",
             "guc3-spclient.spotify.com",
             "guc2-spclient.spotify.com",
+            "guc1-spclient.spotify.com",
+            "guc-spclient.spotify.com",
             "ap-spclient.spotify.com",
         )
 
@@ -3007,6 +3141,7 @@ class SpotifyModule : SourceModule, ServiceIntegrationModule, LyricsModule, Modu
         private const val KeyAccessTokenExpiresAt = "access_token_expires_at"
         private const val KeySpDc = "sp_dc"
         private const val KeyClientToken = "client_token"
+        private const val KeyClientTokenExpiresAt = "client_token_expires_at"
         private const val KeyClientId = "client_id"
         private const val KeyClientVersion = "client_version"
         private const val KeyAppPlatform = "app_platform"
@@ -3023,7 +3158,7 @@ class SpotifyModule : SourceModule, ServiceIntegrationModule, LyricsModule, Modu
         private const val KeyQueries = "queries_json"
 
         private val AllStorageKeys = listOf(
-            KeyAccessToken, KeyAccessTokenExpiresAt, KeySpDc, KeyClientToken, KeyClientId, KeyClientVersion,
+            KeyAccessToken, KeyAccessTokenExpiresAt, KeySpDc, KeyClientToken, KeyClientTokenExpiresAt, KeyClientId, KeyClientVersion,
             KeyAppPlatform, KeyAppVersion, KeyVerified, KeyExpired, KeyAccountLabel,
             KeyProfileName, KeyProfileHandle, KeyProfileAvatar, KeyProfileRegion,
             KeyProfilePlan, KeyProfileUrl, KeyQueries,

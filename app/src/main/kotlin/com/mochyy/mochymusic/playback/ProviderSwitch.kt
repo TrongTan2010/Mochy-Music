@@ -43,6 +43,7 @@ class ForcedRoute(
     val forcedVideoId: String? = null,
     @Volatile var freshYouTubeUrl: String? = null,
     val freshYouTubeQuality: String? = null,
+    val freshYouTubeHeaders: Map<String, String> = emptyMap(),
 )
 
 /** what "force change" in stream info is doing */

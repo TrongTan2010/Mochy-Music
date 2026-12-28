@@ -482,4 +482,84 @@ class SpotifyModuleTest {
         assertEquals(1, drm!!.initData.size)
         assertTrue(fakeLicense.contentEquals(drm.license.acquire(byteArrayOf(1, 2, 3))))
     }
+
+    @Test
+    fun `prefers pure cenc mp4 over dual, resolves melody license url, falls back across storage profiles, and wraps raw pssh`() = runBlocking {
+        val trackId = "4cOdK2wGLETKBW3PvgPWqT"
+        val expectedGid = SpotifyModule.spotifyIdToGid(trackId)!!
+        val rawProtoPssh = byteArrayOf(0x08, 0x01, 0x12, 0x04, 0x11, 0x22, 0x33, 0x44)
+        val rawPsshB64 = Base64.getEncoder().encodeToString(rawProtoPssh)
+        val fakeLicense = byteArrayOf(0x0A, 0x0B, 0x0C, 0x0D)
+
+        var licensePostUrl: String? = null
+        var sentAppVersion: String? = null
+        val requestedStoragePaths = mutableListOf<String>()
+
+        val (module, _) = signedInModule { req ->
+            when {
+                req.url.contains("apresolve.spotify.com") -> HttpResponse(
+                    200,
+                    """{"spclient":["gue4-spclient.spotify.com:443"]}""".toByteArray(),
+                )
+                req.url.contains("/metadata/4/track/$expectedGid") -> {
+                    sentAppVersion = req.headers["spotify-app-version"]
+                    HttpResponse(
+                        200,
+                        """{"file":[{"file_id":"f256dual","format":"MP4_256_DUAL"},{"file_id":"f256cenc","format":"MP4_256"}]}""".toByteArray(),
+                    )
+                }
+                req.url.contains("/storage-resolve/v2/files/audio/interactive/11/f256cenc") -> {
+                    requestedStoragePaths += "v2-11"
+                    // returns 200 but empty cdnurl: should fall through to /10/
+                    HttpResponse(200, """{"result":"STORAGE","cdnurl":[]}""".toByteArray())
+                }
+                req.url.contains("/storage-resolve/v2/files/audio/interactive/10/f256cenc") -> {
+                    requestedStoragePaths += "v2-10"
+                    HttpResponse(
+                        200,
+                        """{"result":"CDN","cdnurl":["https://audio4-fa.spotifycdn.com/audio/f256cenc?token=ok"]}""".toByteArray(),
+                    )
+                }
+                req.url.contains("seektables.scdn.co/seektable/f256cenc.json") -> HttpResponse(
+                    200,
+                    """{"pssh":"$rawPsshB64"}""".toByteArray(),
+                )
+                req.url.contains("/melody/v1/license_url") -> HttpResponse(
+                    200,
+                    """{"uri":"https://gue4-spclient.spotify.com/widevine-license/v1/audio/license?tok=signed123&exp=4102444800"}""".toByteArray(),
+                )
+                req.url.contains("/widevine-license/v1/audio/license") && req.method == "POST" -> {
+                    licensePostUrl = req.url
+                    HttpResponse(200, fakeLicense)
+                }
+                else -> null
+            }
+        }
+
+        val res = module.resolve(
+            com.mochyy.mochymusic.module.TrackQuery(
+                title = "Never Gonna Give You Up",
+                artists = listOf("Rick Astley"),
+                videoId = "spotify:track:$trackId",
+            ),
+            mapOf(SpotifyModule.ChoiceQuality to SpotifyModule.OptionAuto),
+        )
+        assertTrue(res is com.mochyy.mochymusic.module.ResolveResult.Found)
+        val stream = (res as com.mochyy.mochymusic.module.ResolveResult.Found).stream
+        assertEquals("https://audio4-fa.spotifycdn.com/audio/f256cenc?token=ok", stream.url)
+        assertEquals(listOf("v2-11", "v2-10"), requestedStoragePaths)
+        assertTrue(sentAppVersion != null && sentAppVersion != "896000000")
+
+        val drm = stream.drm as com.mochyy.mochymusic.module.StreamDrm.Widevine
+        assertEquals(1, drm.initData.size)
+        val psshBox = drm.initData.single()
+        assertEquals(32 + rawProtoPssh.size, psshBox.size)
+        assertEquals("pssh", String(psshBox.copyOfRange(4, 8), Charsets.US_ASCII))
+
+        assertTrue(fakeLicense.contentEquals(drm.license.acquire(byteArrayOf(9, 8, 7))))
+        assertEquals(
+            "https://gue4-spclient.spotify.com/widevine-license/v1/audio/license?tok=signed123&exp=4102444800",
+            licensePostUrl,
+        )
+    }
 }

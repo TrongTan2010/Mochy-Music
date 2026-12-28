@@ -588,6 +588,7 @@ private suspend fun searchForProvider(providerId: String, query: String): List<P
                     durationMs = t.durationMs,
                     artworkUrl = t.artworkUrl,
                     isrc = t.isrc,
+                    videoId = t.id?.takeIf { it.isNotBlank() }?.let { "svc:$providerId:$it" },
                 )
             }
         }
