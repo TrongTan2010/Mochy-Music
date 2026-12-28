@@ -5,6 +5,7 @@ package com.mochyy.mochymusic.ui.theme
 import android.graphics.Bitmap
 import android.os.Build
 import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
@@ -19,6 +20,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import com.mochyy.mochymusic.constants.AppUiLook
 import com.mochyy.mochymusic.constants.AppUiLookKey
+import com.mochyy.mochymusic.constants.BounceIntensity
+import com.mochyy.mochymusic.constants.BounceIntensityKey
 import com.mochyy.mochymusic.utils.rememberEnumPreference
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.SaverScope
@@ -27,6 +30,7 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.palette.graphics.Palette
 import com.materialkolor.PaletteStyle
 import com.materialkolor.dynamiccolor.ColorSpec
@@ -35,6 +39,9 @@ import com.materialkolor.score.Score
 import com.mochyy.mochymusic.modules.skin.ActiveSkin
 import com.mochyy.mochymusic.modules.skin.ActiveTheme
 import com.mochyy.mochymusic.ui.component.FlickerTap
+import com.mochyy.mochymusic.ui.component.SpringOverscrollFactory
+import com.mochyy.mochymusic.ui.component.SpringPressIndication
+import com.mochyy.mochymusic.ui.utils.AppMotion
 
 val DefaultThemeColor = Color(0xFF8E8E8E)
 
@@ -106,22 +113,38 @@ fun MochyTheme(
 
     val resolvedFonts = AppFonts.resolvedFonts()
     val typography = remember(resolvedFonts) { appTypography(resolvedFonts) }
-    CompositionLocalProvider(LocalAppUiLook provides uiLook) {
+    val bounceIntensity by rememberEnumPreference(BounceIntensityKey, defaultValue = BounceIntensity.MEDIUM)
+    androidx.compose.runtime.LaunchedEffect(bounceIntensity) {
+        AppMotion.bounceIntensity = bounceIntensity
+    }
+    val effectiveBounce = if (AppMotion.enabled) bounceIntensity else BounceIntensity.OFF
+    val density = LocalDensity.current.density
+    val defaultOverscrollFactory = LocalOverscrollFactory.current
+    val overscrollFactory = remember(effectiveBounce, density, defaultOverscrollFactory) {
+        if (effectiveBounce != BounceIntensity.OFF) {
+            SpringOverscrollFactory(intensity = effectiveBounce, density = density)
+        } else {
+            defaultOverscrollFactory
+        }
+    }
+
+    CompositionLocalProvider(
+        LocalAppUiLook provides uiLook,
+        LocalOverscrollFactory provides overscrollFactory,
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = typography,
             shapes = if (LookShapes.square) SquareShapes else DefaultShapes,
         ) {
-            // material put its ripple here; a theme that flickers taps puts its flash on every plain tap instead
-            if (look?.flickerPress == true) {
-                CompositionLocalProvider(LocalIndication provides FlickerTap) {
-                    ProvideTextStyle(value = typography.bodyLarge, content = content)
-                }
-            } else {
-                ProvideTextStyle(
-                    value = typography.bodyLarge,
-                    content = content
-                )
+            // material put its ripple here; look flicker wins first, then app-wide spring press bounce when enabled
+            val indication = when {
+                look?.flickerPress == true -> FlickerTap
+                effectiveBounce != BounceIntensity.OFF -> SpringPressIndication
+                else -> LocalIndication.current
+            }
+            CompositionLocalProvider(LocalIndication provides indication) {
+                ProvideTextStyle(value = typography.bodyLarge, content = content)
             }
         }
     }

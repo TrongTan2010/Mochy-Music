@@ -1787,6 +1787,9 @@ class MainActivity : ComponentActivity() {
                         speed = prefs[com.mochyy.mochymusic.constants.AnimationSpeedKey] ?: 1f,
                         elementBlur = prefs[com.mochyy.mochymusic.constants.ElementBlurKey] ?: true,
                         coverRadius = prefs[com.mochyy.mochymusic.constants.ThumbnailCornerRadiusKey] ?: 25f,
+                        bounceIntensity = prefs[com.mochyy.mochymusic.constants.BounceIntensityKey]
+                            ?.let { name -> com.mochyy.mochymusic.constants.BounceIntensity.entries.firstOrNull { it.name == name } }
+                            ?: com.mochyy.mochymusic.constants.BounceIntensity.MEDIUM,
                     )
                 }
                 .distinctUntilChanged()
@@ -1794,6 +1797,7 @@ class MainActivity : ComponentActivity() {
                     com.mochyy.mochymusic.ui.utils.AppMotion.enabled = look.animations
                     com.mochyy.mochymusic.ui.utils.AppMotion.speed = look.speed
                     com.mochyy.mochymusic.ui.utils.AppMotion.elementBlur = look.elementBlur
+                    com.mochyy.mochymusic.ui.utils.AppMotion.bounceIntensity = look.bounceIntensity
                     val r = look.coverRadius.coerceIn(0f, 45f)
                     com.mochyy.mochymusic.ui.component.HomeCardCornerRadius = r.dp
                     com.mochyy.mochymusic.constants.GridThumbnailCornerRadius = (r * 0.6f).coerceIn(0f, 28f).dp
@@ -1802,7 +1806,13 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private data class LookSettings(val animations: Boolean, val speed: Float, val elementBlur: Boolean, val coverRadius: Float)
+    private data class LookSettings(
+        val animations: Boolean,
+        val speed: Float,
+        val elementBlur: Boolean,
+        val coverRadius: Float,
+        val bounceIntensity: com.mochyy.mochymusic.constants.BounceIntensity,
+    )
 
     // people who had the old lyrics shader switch off land on the matching shaderless lyric style, once
     private fun moveOffOldLyricsShaderSwitch() {

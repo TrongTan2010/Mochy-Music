@@ -18,6 +18,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.IntSize
+import com.mochyy.mochymusic.constants.BounceIntensity
+import com.mochyy.mochymusic.ui.utils.AppMotion
 import kotlinx.coroutines.launch
 
 private const val DefaultMaxTilt = 7f
@@ -27,11 +29,6 @@ private const val DefaultPressedScale = 0.95f
 private val PressDownSpring = spring<Float>(
     dampingRatio = Spring.DampingRatioNoBouncy,
     stiffness = 750f,
-)
-
-private val PressReleaseSpring = spring<Float>(
-    dampingRatio = Spring.DampingRatioMediumBouncy,
-    stiffness = 320f,
 )
 
 fun Modifier.press3D(
@@ -57,6 +54,15 @@ fun Modifier.press3D(
                     val down = awaitPointerEvent(PointerEventPass.Initial)
                         .changes.firstOrNull { it.pressed } ?: continue
 
+                    val intensity = AppMotion.effectiveBounceIntensity
+                    if (intensity == BounceIntensity.OFF) {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            if (event.changes.none { it.pressed }) break
+                        }
+                        continue
+                    }
+
                     val bounds = this.size
                     if (bounds.width > 0 && bounds.height > 0) {
                         val p = down.position
@@ -72,19 +78,31 @@ fun Modifier.press3D(
                         val event = awaitPointerEvent(PointerEventPass.Initial)
                         if (event.changes.none { it.pressed }) break
                     }
-                    scope.launch { press.animateTo(0f, PressReleaseSpring) }
+                    val releaseIntensity = AppMotion.effectiveBounceIntensity
+                    scope.launch {
+                        press.animateTo(
+                            0f,
+                            spring(
+                                dampingRatio = releaseIntensity.pressReleaseDamping,
+                                stiffness = releaseIntensity.pressReleaseStiffness * 0.85f,
+                            ),
+                        )
+                    }
                 }
             }
         }
         .graphicsLayer {
             val t = press.value
-            if (t > 0f) {
-                val s = 1f - (1f - pressedScale) * t
+            val intensity = AppMotion.effectiveBounceIntensity
+            if (t != 0f && intensity != BounceIntensity.OFF) {
+                val effectiveScale = AppMotion.effectivePressScale(pressedScale, intensity)
+                val s = 1f - (1f - effectiveScale) * t
                 scaleX = s
                 scaleY = s
 
-                rotationX = -normalized.y * maxTilt * t
-                rotationY = normalized.x * maxTilt * t
+                val tiltFactor = intensity.pressDepthMultiplier.coerceIn(0.6f, 1.25f)
+                rotationX = -normalized.y * maxTilt * tiltFactor * t
+                rotationY = normalized.x * maxTilt * tiltFactor * t
 
                 cameraDistance = (size.width.takeIf { it > 0 }?.toFloat() ?: 1000f) * 3f
                 transformOrigin = origin

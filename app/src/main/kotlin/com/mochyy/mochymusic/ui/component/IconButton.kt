@@ -42,14 +42,16 @@ fun ResizableIconButton(
     onClick: () -> Unit = {},
 ) {
     val haptics = LocalMochyHaptics.current
+    val interactionSource = remember { MutableInteractionSource() }
     Image(
         painter = painterResource(icon),
         contentDescription = null,
         colorFilter = ColorFilter.tint(color),
         modifier = modifier
+            .pressBounce(interactionSource, pressedScale = 0.88f)
             .clickable(
                 indication = indication ?: ripple(bounded = false),
-                interactionSource = remember { MutableInteractionSource() },
+                interactionSource = interactionSource,
                 enabled = enabled,
                 onClick = {
                     haptics.play(HapticCue.TAP)
@@ -76,6 +78,7 @@ fun IconButton(
         modifier = modifier
             .minimumInteractiveComponentSize()
             .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+            .pressBounce(interactionSource, pressedScale = 0.88f)
             .clip(CircleShape)
             .background(color = colors.containerColor)
             .combinedClickable(

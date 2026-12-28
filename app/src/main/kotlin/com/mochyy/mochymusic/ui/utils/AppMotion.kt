@@ -16,6 +16,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.MotionDurationScale
 import androidx.navigation.NavBackStackEntry
+import com.mochyy.mochymusic.constants.BounceIntensity
 import com.mochyy.mochymusic.ui.theme.FlickerEnter
 import com.mochyy.mochymusic.ui.theme.FlickerExit
 import com.mochyy.mochymusic.ui.theme.LookTheme
@@ -29,6 +30,44 @@ object AppMotion {
 
     /** how much faster than android's own animation speed things move, 1 is just android's */
     var speed by mutableFloatStateOf(1f)
+
+    /** user's chosen elastic overscroll & touch spring bounce strength */
+    var bounceIntensity by mutableStateOf(BounceIntensity.MEDIUM)
+
+    /** effective bounce strength, automatically silenced when global animations are off */
+    val effectiveBounceIntensity: BounceIntensity
+        get() = if (enabled) bounceIntensity else BounceIntensity.OFF
+
+    /** scales a component's base pressed scale (e.g. 0.88f) according to the active bounce level */
+    fun effectivePressScale(
+        basePressedScale: Float,
+        intensity: BounceIntensity = effectiveBounceIntensity,
+    ): Float {
+        if (intensity == BounceIntensity.OFF || basePressedScale >= 1f) return 1f
+        val depth = (1f - basePressedScale) * intensity.pressDepthMultiplier
+        return (1f - depth).coerceIn(0.76f, 0.992f)
+    }
+
+    /** size-adaptive pressed scale: crisp deeper squish on small buttons, subtle uniform dip on wide rows, none on full-screen backdrops */
+    fun adaptivePressScale(
+        widthDp: Float,
+        heightDp: Float,
+        intensity: BounceIntensity = effectiveBounceIntensity,
+    ): Float {
+        if (intensity == BounceIntensity.OFF) return 1f
+        if (widthDp <= 0f || heightDp <= 0f) return effectivePressScale(0.95f, intensity)
+        // never squish full-screen dismiss scrims or large sheet backdrops
+        if (heightDp > 420f && widthDp > 260f) return 1f
+        val maxDim = maxOf(widthDp, heightDp)
+        val baseScale = when {
+            maxDim <= 64f -> 0.90f
+            maxDim <= 130f -> 0.935f
+            widthDp <= 220f && heightDp <= 260f -> 0.95f
+            heightDp <= 104f -> 0.972f
+            else -> 0.964f
+        }
+        return effectivePressScale(baseScale, intensity)
+    }
 
     /** false: lyric lines, title morphs, menus and page wipes stay sharp, glass blur isn't touched */
     private var _elementBlur by mutableStateOf(true)

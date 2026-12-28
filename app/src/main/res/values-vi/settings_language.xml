@@ -120,6 +120,13 @@
     <string name="customise_animation_speed">Tốc độ hoạt ảnh</string>
     <string name="customise_slower">chậm hơn</string>
     <string name="customise_faster">nhanh hơn</string>
+    <string name="customise_bounce_title">Hiệu ứng nảy</string>
+    <string name="customise_bounce_desc">Cuộn nảy đàn hồi kiểu iOS/ColorOS và chạm nảy lò xo trên nút, thẻ và bìa nhạc</string>
+    <string name="customise_bounce_level">Độ nảy</string>
+    <string name="customise_bounce_off">Tắt</string>
+    <string name="customise_bounce_light">Nhẹ</string>
+    <string name="customise_bounce_medium">Vừa</string>
+    <string name="customise_bounce_strong">Mạnh</string>
     <string name="customise_lyrics_animation">Hoạt ảnh\nlời bài hát</string>
     <string name="customise_style_boring">Nhàm chán</string>
     <string name="customise_style_plain">Đơn giản</string>

@@ -48,6 +48,8 @@ import androidx.compose.ui.res.stringResource
 import com.mochyy.mochymusic.constants.BlurQuality
 import com.mochyy.mochymusic.constants.BlurQualityKey
 import com.mochyy.mochymusic.constants.BlurStrengthPxKey
+import com.mochyy.mochymusic.constants.BounceIntensity
+import com.mochyy.mochymusic.constants.BounceIntensityKey
 import com.mochyy.mochymusic.constants.DisableBlurKey
 import com.mochyy.mochymusic.constants.ElementBlurKey
 import com.mochyy.mochymusic.constants.EnableElementBlurAnimatorKey
@@ -220,6 +222,148 @@ internal fun AnimationSection(modifier: Modifier = Modifier) {
             },
             enabled = enabled,
         )
+    }
+}
+
+internal const val BounceHighlightKey = "Bounce effect"
+
+private fun bounceIntensityLabelRes(intensity: BounceIntensity): Int = when (intensity) {
+    BounceIntensity.OFF -> R.string.customise_bounce_off
+    BounceIntensity.LIGHT -> R.string.customise_bounce_light
+    BounceIntensity.MEDIUM -> R.string.customise_bounce_medium
+    BounceIntensity.STRONG -> R.string.customise_bounce_strong
+}
+
+// elastic overscroll bounce & tactile spring press feedback: off, light, medium (default) or strong
+@Composable
+internal fun BounceSection(modifier: Modifier = Modifier) {
+    val (globalAnimEnabled) = rememberPreference(EnableElementBlurAnimatorKey, defaultValue = true)
+    val (intensity, onIntensity) = rememberEnumPreference(BounceIntensityKey, defaultValue = BounceIntensity.MEDIUM)
+    val haptic = LocalHapticFeedback.current
+    var lastEnabled by remember { androidx.compose.runtime.mutableStateOf(if (intensity == BounceIntensity.OFF) BounceIntensity.MEDIUM else intensity) }
+    if (intensity != BounceIntensity.OFF) lastEnabled = intensity
+
+    val effective = if (globalAnimEnabled) intensity else BounceIntensity.OFF
+    val isOn = effective != BounceIntensity.OFF
+    val levels = BounceIntensity.entries
+    val selectedIdx = levels.indexOf(intensity).coerceAtLeast(0)
+    val optionLabels = levels.map { stringResource(bounceIntensityLabelRes(it)) }
+
+    Column(modifier.fillMaxWidth()) {
+        EffectCard(
+            title = stringResource(R.string.customise_bounce_title),
+            checked = isOn,
+            onCheckedChange = { checked ->
+                if (!globalAnimEnabled) return@EffectCard
+                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                onIntensity(if (checked) lastEnabled else BounceIntensity.OFF)
+            },
+            value = stringResource(bounceIntensityLabelRes(effective)),
+            canReset = intensity != BounceIntensity.MEDIUM,
+            onReset = {
+                onIntensity(BounceIntensity.MEDIUM)
+                lastEnabled = BounceIntensity.MEDIUM
+            },
+            preview = { BouncePreview(effective) },
+        ) {
+            Text(
+                text = stringResource(R.string.customise_bounce_desc),
+                style = CaptionStyle,
+                color = Color.White.copy(alpha = 0.5f),
+            )
+        }
+        Spacer(Modifier.height(11.dp))
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(SliderCardShape)
+                .background(LabColors.Card)
+                .graphicsLayer { alpha = if (globalAnimEnabled) 1f else 0.45f }
+                .padding(start = CardTextInset, end = CardTextInset, top = 16.dp, bottom = 14.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = stringResource(R.string.customise_bounce_level),
+                    style = PillTextStyle.copy(fontSize = 13.sp, fontWeight = FontWeight.Bold),
+                    color = Color.White,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = stringResource(bounceIntensityLabelRes(effective)),
+                    style = PillTextStyle.copy(fontSize = 13.sp, fontWeight = FontWeight.Bold),
+                    color = Color.White.copy(alpha = 0.7f),
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            BounceLevelSegmented(
+                options = optionLabels,
+                selectedIndex = selectedIdx,
+                enabled = globalAnimEnabled,
+                onSelect = { idx ->
+                    val next = levels[idx]
+                    if (next != intensity) {
+                        haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                        onIntensity(next)
+                    }
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun BounceLevelSegmented(
+    options: List<String>,
+    selectedIndex: Int,
+    enabled: Boolean,
+    onSelect: (Int) -> Unit,
+) {
+    val count = options.size.coerceAtLeast(1)
+    val slide = animateFloatAsState(
+        targetValue = selectedIndex.toFloat(),
+        animationSpec = spring(dampingRatio = 0.68f, stiffness = 420f),
+        label = "bounceSegment",
+    )
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(34.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(LabColors.Row)
+            .padding(3.dp),
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth(1f / count)
+                .fillMaxHeight()
+                .graphicsLayer { translationX = slide.value * size.width }
+                .clip(RoundedCornerShape(11.dp))
+                .background(Color.White),
+        )
+        Row(Modifier.fillMaxWidth().fillMaxHeight()) {
+            options.forEachIndexed { index, label ->
+                val color by animateColorAsState(
+                    if (index == selectedIndex) Color.Black else Color.White.copy(alpha = 0.85f),
+                    tween(160),
+                    label = "bounceSegmentText",
+                )
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clickable(remember { MutableInteractionSource() }, null, enabled = enabled) {
+                            onSelect(index)
+                        },
+                ) {
+                    Text(
+                        text = label,
+                        style = PillTextStyle.copy(fontSize = 12.sp),
+                        color = color,
+                    )
+                }
+            }
+        }
     }
 }
 

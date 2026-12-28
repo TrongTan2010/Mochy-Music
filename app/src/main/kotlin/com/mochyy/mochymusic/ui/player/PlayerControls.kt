@@ -257,9 +257,13 @@ internal fun AnimatedPressScaleSkipButton(
     var holding by remember { mutableStateOf(false) }
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
+    val bounce = com.mochyy.mochymusic.ui.utils.AppMotion.effectiveBounceIntensity
     val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.86f else 1f,
-        animationSpec = spring(dampingRatio = 0.54f, stiffness = 720f),
+        targetValue = if (isPressed) com.mochyy.mochymusic.ui.utils.AppMotion.effectivePressScale(0.86f, bounce) else 1f,
+        animationSpec = spring(
+            dampingRatio = bounce.pressReleaseDamping.coerceIn(0.42f, 1f),
+            stiffness = if (bounce == com.mochyy.mochymusic.constants.BounceIntensity.OFF) 1600f else bounce.pressReleaseStiffness * 1.45f,
+        ),
         label = "pressScaleIconButton"
     )
     // The arrow keeps playing while held, so the button itself shows it's fast-forwarding.
@@ -378,9 +382,13 @@ internal fun AnimatedPressScalePlayPauseButton(
     val haptics = LocalMochyHaptics.current
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
+    val bounce = com.mochyy.mochymusic.ui.utils.AppMotion.effectiveBounceIntensity
     val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.86f else 1f,
-        animationSpec = spring(dampingRatio = 0.54f, stiffness = 720f),
+        targetValue = if (isPressed) com.mochyy.mochymusic.ui.utils.AppMotion.effectivePressScale(0.86f, bounce) else 1f,
+        animationSpec = spring(
+            dampingRatio = bounce.pressReleaseDamping.coerceIn(0.42f, 1f),
+            stiffness = if (bounce == com.mochyy.mochymusic.constants.BounceIntensity.OFF) 1600f else bounce.pressReleaseStiffness * 1.45f,
+        ),
         label = "pressScaleIconButton"
     )
 

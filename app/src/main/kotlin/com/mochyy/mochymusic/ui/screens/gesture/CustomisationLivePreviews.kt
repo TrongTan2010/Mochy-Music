@@ -253,6 +253,107 @@ internal fun AnimationPreview() {
     }
 }
 
+// miniature card stack that demonstrates live elastic overscroll rebound and spring press squish at the chosen intensity
+@Composable
+internal fun BouncePreview(intensity: com.mochyy.mochymusic.constants.BounceIntensity) {
+    val onScreen = rememberOnScreen()
+    val held = rememberPicturesHeld(onScreen)
+    val pullY = remember { Animatable(0f) }
+    val tapScale = remember { Animatable(1f) }
+
+    LaunchedEffect(held, intensity) {
+        if (intensity == com.mochyy.mochymusic.constants.BounceIntensity.OFF || !AppMotion.enabled) {
+            pullY.snapTo(0f)
+            tapScale.snapTo(1f)
+            return@LaunchedEffect
+        }
+        val pullDp = (intensity.overscrollMaxDp * 0.19f).coerceIn(8f, 26f)
+        val pressedScale = AppMotion.effectivePressScale(0.88f, intensity)
+        val bounceSpec = spring<Float>(
+            dampingRatio = intensity.overscrollDamping,
+            stiffness = intensity.overscrollStiffness,
+        )
+        val pressReleaseSpec = spring<Float>(
+            dampingRatio = intensity.pressReleaseDamping,
+            stiffness = intensity.pressReleaseStiffness,
+        )
+        while (true) {
+            snapshotFlow { held.value }.first { !it }
+            // 1. Elastic overscroll pull down then spring rebound
+            pullY.animateTo(pullDp, tween(340, easing = FastOutSlowInEasing))
+            pullY.animateTo(0f, bounceSpec)
+            delay(420)
+            // 2. Tactile press squish then spring bounce on the top card
+            tapScale.animateTo(pressedScale, tween(110, easing = FastOutSlowInEasing))
+            tapScale.animateTo(1f, pressReleaseSpec)
+            delay(680)
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .trackOnScreen(onScreen)
+            .damageBoundary(),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(7.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp)
+                .offset(y = (-8).dp)
+                .graphicsLayer {
+                    translationY = pullY.value.dp.toPx()
+                },
+        ) {
+            repeat(3) { idx ->
+                val isFirst = idx == 0
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(22.dp)
+                        .graphicsLayer {
+                            if (isFirst) {
+                                val s = tapScale.value
+                                scaleX = s
+                                scaleY = s
+                            }
+                        }
+                        .background(
+                            color = if (isFirst) Color.White.copy(alpha = 0.18f) else Bone,
+                            shape = RoundedCornerShape(7.dp),
+                        )
+                        .padding(horizontal = 6.dp),
+                ) {
+                    Box(
+                        Modifier
+                            .size(12.dp)
+                            .background(
+                                color = if (isFirst) Color.White.copy(alpha = 0.9f) else BoneDim,
+                                shape = RoundedCornerShape(4.dp),
+                            ),
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
+                        Box(
+                            Modifier
+                                .size(width = if (isFirst) 38.dp else 30.dp, height = 3.5.dp)
+                                .background(Ink.copy(alpha = if (isFirst) 0.9f else 0.55f), CircleShape),
+                        )
+                        Box(
+                            Modifier
+                                .size(width = 22.dp, height = 2.5.dp)
+                                .background(BoneDim, CircleShape),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 private const val LyricsLoopMs = 7_400L
 private val LyricsPreviewWidth = 300.dp
 private const val LyricsPreviewScale = 0.42f

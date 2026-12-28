@@ -173,6 +173,13 @@
     <string name="customise_animation_speed">Animation speed</string>
     <string name="customise_slower">slower</string>
     <string name="customise_faster">faster</string>
+    <string name="customise_bounce_title">Bounce effect</string>
+    <string name="customise_bounce_desc">Elastic iOS/ColorOS overscroll bounce &amp; spring press on buttons, cards and covers</string>
+    <string name="customise_bounce_level">Bounce intensity</string>
+    <string name="customise_bounce_off">Off</string>
+    <string name="customise_bounce_light">Light</string>
+    <string name="customise_bounce_medium">Medium</string>
+    <string name="customise_bounce_strong">Strong</string>
     <string name="customise_lyrics_animation">Lyrics\nAnimation</string>
     <string name="customise_style_boring">Boring</string>
     <string name="customise_style_plain">Plain</string>

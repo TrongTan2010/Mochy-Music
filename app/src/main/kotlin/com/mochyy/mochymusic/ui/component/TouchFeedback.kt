@@ -3,6 +3,7 @@
 package com.mochyy.mochymusic.ui.component
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.IndicationNodeFactory
@@ -21,14 +22,19 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.mochyy.mochymusic.constants.BounceIntensity
 import com.mochyy.mochymusic.ui.theme.LookTheme
 import com.mochyy.mochymusic.ui.theme.flickerOf
+import com.mochyy.mochymusic.ui.utils.AppMotion
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /** the pressed row from the Figma: #1E1E1E on the black pages, and the same lift on any darker colour */
@@ -69,25 +75,76 @@ private class RoundedHighlightNode(
     private val color: Color,
 ) : Modifier.Node(), DrawModifierNode {
     private val strength = Animatable(0f)
+    private val bounceScale = Animatable(1f)
+    private var lastWidthDp = 0f
+    private var lastHeightDp = 0f
+    private var strengthJob: Job? = null
+    private var bounceJob: Job? = null
 
     override fun onAttach() {
         coroutineScope.launch {
             val presses = ArrayList<PressInteraction.Press>()
             var focused = false
+            var pendingTargetScale = 1f
             interactionSource.interactions.collect { interaction ->
                 when (interaction) {
-                    is PressInteraction.Press -> presses.add(interaction)
-                    is PressInteraction.Release -> presses.remove(interaction.press)
-                    is PressInteraction.Cancel -> presses.remove(interaction.press)
+                    is PressInteraction.Press -> {
+                        presses.add(interaction)
+                        val intensity = AppMotion.effectiveBounceIntensity
+                        pendingTargetScale = AppMotion.adaptivePressScale(lastWidthDp, lastHeightDp, intensity)
+                        if (intensity != BounceIntensity.OFF && pendingTargetScale < 1f) {
+                            bounceJob?.cancel()
+                            bounceJob = launch {
+                                bounceScale.animateTo(
+                                    pendingTargetScale,
+                                    spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 1500f),
+                                )
+                            }
+                        }
+                    }
+                    is PressInteraction.Release, is PressInteraction.Cancel -> {
+                        val press = when (interaction) {
+                            is PressInteraction.Release -> interaction.press
+                            is PressInteraction.Cancel -> interaction.press
+                            else -> null
+                        }
+                        if (press != null) presses.remove(press)
+                        if (presses.isEmpty()) {
+                            val intensity = AppMotion.effectiveBounceIntensity
+                            if (intensity != BounceIntensity.OFF && pendingTargetScale < 1f) {
+                                val dipTarget = pendingTargetScale
+                                bounceJob?.cancel()
+                                bounceJob = launch {
+                                    // quick taps inside lists report press+release together, so dip briefly before springing back
+                                    if (bounceScale.value > dipTarget + (1f - dipTarget) * 0.45f) {
+                                        bounceScale.animateTo(dipTarget, tween(55))
+                                    }
+                                    bounceScale.animateTo(
+                                        1f,
+                                        spring(
+                                            dampingRatio = intensity.pressReleaseDamping,
+                                            stiffness = intensity.pressReleaseStiffness,
+                                        ),
+                                    )
+                                }
+                            } else if (bounceScale.value != 1f) {
+                                bounceJob?.cancel()
+                                bounceJob = launch { bounceScale.snapTo(1f) }
+                            }
+                            pendingTargetScale = 1f
+                        }
+                    }
                     // the tv remote resting on it keeps the box lit, so people can see where they are
                     is FocusInteraction.Focus -> focused = true
                     is FocusInteraction.Unfocus -> focused = false
                     else -> return@collect
                 }
                 if (presses.isNotEmpty() || focused) {
-                    launch { strength.animateTo(1f, tween(90)) }
+                    strengthJob?.cancel()
+                    strengthJob = launch { strength.animateTo(1f, tween(90)) }
                 } else {
-                    launch {
+                    strengthJob?.cancel()
+                    strengthJob = launch {
                         // a quick tap lets go before the box has shown at all, so flash it first
                         if (strength.value < 1f) strength.animateTo(1f, tween(70))
                         strength.animateTo(0f, tween(340))
@@ -97,29 +154,162 @@ private class RoundedHighlightNode(
         }
     }
 
+    private fun DrawScope.drawHighlight(s: Float) {
+        if (s <= 0f) return
+        val dx = spillX.toPx()
+        val dy = spillY.toPx()
+        val flash = if (LookTheme.flickerPress) LookTheme.press else null
+        if (flash != null) {
+            // a look theme's tap: a square flash in its own colour that catches and drops like an old screen on the way in and out
+            drawRect(
+                color = flash.copy(alpha = FlickerFlashAlpha * flickerOf(s)),
+                topLeft = Offset(-dx, -dy),
+                size = Size(size.width + dx * 2f, size.height + dy * 2f),
+            )
+        } else {
+            drawRoundRect(
+                color = color.copy(alpha = color.alpha * s),
+                topLeft = Offset(-dx, -dy),
+                size = Size(size.width + dx * 2f, size.height + dy * 2f),
+                cornerRadius = CornerRadius(cornerRadius.toPx()),
+            )
+        }
+    }
+
     override fun ContentDrawScope.draw() {
+        lastWidthDp = size.width / density
+        lastHeightDp = size.height / density
+        val sc = bounceScale.value
         val s = strength.value
-        if (s > 0f) {
-            val dx = spillX.toPx()
-            val dy = spillY.toPx()
-            val flash = if (LookTheme.flickerPress) LookTheme.press else null
-            if (flash != null) {
-                // a look theme's tap: a square flash in its own colour that catches and drops like an old screen on the way in and out
-                drawRect(
-                    color = flash.copy(alpha = FlickerFlashAlpha * flickerOf(s)),
-                    topLeft = Offset(-dx, -dy),
-                    size = Size(size.width + dx * 2f, size.height + dy * 2f),
-                )
-            } else {
-                drawRoundRect(
-                    color = color.copy(alpha = color.alpha * s),
-                    topLeft = Offset(-dx, -dy),
-                    size = Size(size.width + dx * 2f, size.height + dy * 2f),
-                    cornerRadius = CornerRadius(cornerRadius.toPx()),
-                )
+        if (sc != 1f) {
+            scale(scaleX = sc, scaleY = sc) {
+                drawHighlight(s)
+                this@draw.drawContent()
+            }
+        } else {
+            drawHighlight(s)
+            drawContent()
+        }
+    }
+}
+
+/**
+ * Default spring-bounce press indication provided via [androidx.compose.foundation.LocalIndication]
+ * when bounce feedback is enabled. Combines size-adaptive tactile spring squish with a soft press highlight,
+ * zero recompositions, and zero allocations during animation frames.
+ */
+object SpringPressIndication : IndicationNodeFactory {
+    override fun create(interactionSource: InteractionSource): DelegatableNode =
+        SpringPressIndicationNode(interactionSource)
+
+    override fun equals(other: Any?): Boolean = other === this
+
+    override fun hashCode(): Int = javaClass.hashCode()
+}
+
+private class SpringPressIndicationNode(
+    private val interactionSource: InteractionSource,
+) : Modifier.Node(), DrawModifierNode {
+    private val highlightAlpha = Animatable(0f)
+    private val bounceScale = Animatable(1f)
+    private var lastWidthDp = 0f
+    private var lastHeightDp = 0f
+    private var highlightJob: Job? = null
+    private var bounceJob: Job? = null
+
+    override fun onAttach() {
+        coroutineScope.launch {
+            val presses = ArrayList<PressInteraction.Press>()
+            var focused = false
+            var pendingTargetScale = 1f
+            interactionSource.interactions.collect { interaction ->
+                when (interaction) {
+                    is PressInteraction.Press -> {
+                        presses.add(interaction)
+                        val intensity = AppMotion.effectiveBounceIntensity
+                        pendingTargetScale = AppMotion.adaptivePressScale(lastWidthDp, lastHeightDp, intensity)
+                        if (intensity != BounceIntensity.OFF && pendingTargetScale < 1f) {
+                            bounceJob?.cancel()
+                            bounceJob = launch {
+                                bounceScale.animateTo(
+                                    pendingTargetScale,
+                                    spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 1500f),
+                                )
+                            }
+                        }
+                    }
+                    is PressInteraction.Release, is PressInteraction.Cancel -> {
+                        val press = when (interaction) {
+                            is PressInteraction.Release -> interaction.press
+                            is PressInteraction.Cancel -> interaction.press
+                            else -> null
+                        }
+                        if (press != null) presses.remove(press)
+                        if (presses.isEmpty()) {
+                            val intensity = AppMotion.effectiveBounceIntensity
+                            if (intensity != BounceIntensity.OFF && pendingTargetScale < 1f) {
+                                val dipTarget = pendingTargetScale
+                                bounceJob?.cancel()
+                                bounceJob = launch {
+                                    if (bounceScale.value > dipTarget + (1f - dipTarget) * 0.45f) {
+                                        bounceScale.animateTo(dipTarget, tween(55))
+                                    }
+                                    bounceScale.animateTo(
+                                        1f,
+                                        spring(
+                                            dampingRatio = intensity.pressReleaseDamping,
+                                            stiffness = intensity.pressReleaseStiffness,
+                                        ),
+                                    )
+                                }
+                            } else if (bounceScale.value != 1f) {
+                                bounceJob?.cancel()
+                                bounceJob = launch { bounceScale.snapTo(1f) }
+                            }
+                            pendingTargetScale = 1f
+                        }
+                    }
+                    is FocusInteraction.Focus -> focused = true
+                    is FocusInteraction.Unfocus -> focused = false
+                    else -> return@collect
+                }
+                if (presses.isNotEmpty() || focused) {
+                    highlightJob?.cancel()
+                    highlightJob = launch { highlightAlpha.animateTo(1f, tween(80)) }
+                } else {
+                    highlightJob?.cancel()
+                    highlightJob = launch {
+                        if (highlightAlpha.value < 1f) highlightAlpha.animateTo(1f, tween(60))
+                        highlightAlpha.animateTo(0f, tween(280))
+                    }
+                }
             }
         }
-        drawContent()
+    }
+
+    private fun DrawScope.drawOverlay(hl: Float) {
+        if (hl <= 0.005f) return
+        val radius = minOf(14.dp.toPx(), size.minDimension / 2f)
+        drawRoundRect(
+            color = Color.White.copy(alpha = 0.11f * hl),
+            cornerRadius = CornerRadius(radius, radius),
+        )
+    }
+
+    override fun ContentDrawScope.draw() {
+        lastWidthDp = size.width / density
+        lastHeightDp = size.height / density
+        val sc = bounceScale.value
+        val hl = highlightAlpha.value
+        if (sc != 1f) {
+            scale(scaleX = sc, scaleY = sc) {
+                this@draw.drawContent()
+                drawOverlay(hl)
+            }
+        } else {
+            drawContent()
+            drawOverlay(hl)
+        }
     }
 }
 
@@ -179,7 +369,7 @@ private val RemoteFocusStroke = 2.dp
 fun Modifier.backdropClick(onClick: () -> Unit = {}): Modifier =
     focusProperties { canFocus = false }.clickable(interactionSource = null, indication = null, onClick = onClick)
 
-// squishes under the finger and springs back with a little overshoot, a quick tap inside a list reports its press and release together so the release plays the squish first when it never showed
+// squishes under the finger and springs back with a little overshoot, scaled dynamically by the user's BounceIntensity setting
 @Composable
 fun Modifier.pressBounce(
     interactionSource: InteractionSource,
@@ -188,18 +378,42 @@ fun Modifier.pressBounce(
     val scale = remember { Animatable(1f) }
     LaunchedEffect(interactionSource, pressedScale) {
         var pressed = 0
+        var activeJob: Job? = null
         interactionSource.interactions.collect { interaction ->
             when (interaction) {
                 is PressInteraction.Press -> {
                     pressed++
-                    launch { scale.animateTo(pressedScale, spring(dampingRatio = 1f, stiffness = 1600f)) }
+                    val intensity = AppMotion.effectiveBounceIntensity
+                    if (intensity != BounceIntensity.OFF) {
+                        val target = AppMotion.effectivePressScale(pressedScale, intensity)
+                        activeJob?.cancel()
+                        activeJob = launch {
+                            scale.animateTo(target, spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 1600f))
+                        }
+                    }
                 }
                 is PressInteraction.Release, is PressInteraction.Cancel -> {
                     pressed = (pressed - 1).coerceAtLeast(0)
                     if (pressed == 0) {
-                        launch {
-                            if (scale.value > pressedScale + 0.03f) scale.animateTo(pressedScale, tween(70))
-                            scale.animateTo(1f, spring(dampingRatio = androidx.compose.animation.core.Spring.DampingRatioMediumBouncy, stiffness = 420f))
+                        val intensity = AppMotion.effectiveBounceIntensity
+                        if (intensity != BounceIntensity.OFF) {
+                            val target = AppMotion.effectivePressScale(pressedScale, intensity)
+                            activeJob?.cancel()
+                            activeJob = launch {
+                                if (scale.value > target + (1f - target) * 0.45f) {
+                                    scale.animateTo(target, tween(60))
+                                }
+                                scale.animateTo(
+                                    1f,
+                                    spring(
+                                        dampingRatio = intensity.pressReleaseDamping,
+                                        stiffness = intensity.pressReleaseStiffness,
+                                    ),
+                                )
+                            }
+                        } else if (scale.value != 1f) {
+                            activeJob?.cancel()
+                            activeJob = launch { scale.snapTo(1f) }
                         }
                     }
                 }
@@ -207,7 +421,8 @@ fun Modifier.pressBounce(
         }
     }
     return graphicsLayer {
-        scaleX = scale.value
-        scaleY = scale.value
+        val s = scale.value
+        scaleX = s
+        scaleY = s
     }
 }

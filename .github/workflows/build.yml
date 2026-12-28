@@ -86,6 +86,7 @@ jobs:
         run: |
           ./gradlew :app:testArm64FossDebugUnitTest \
             --tests "com.mochyy.mochymusic.ui.component.ColorOs17ChromePhysicsTest" \
+            --tests "com.mochyy.mochymusic.ui.component.SpringOverscrollPhysicsTest" \
             --tests "com.mochyy.mochymusic.ui.holiday.HolidayResolverTest" \
             --tests "com.mochyy.mochymusic.backup.GoogleDriveOAuthTest" \
             --tests "com.mochyy.mochymusic.eq.StudioFxAudioProcessorTest" \
@@ -134,19 +135,20 @@ jobs:
           set -euo pipefail
           mkdir -p release-assets
           ARM64_APK=$(ls app/build/outputs/apk/arm64Foss/release/*.apk | head -n 1)
-          cp "$ARM64_APK" release-assets/MochyMusic-v1.8.6_arm64-v8a.apk
+          cp "$ARM64_APK" release-assets/MochyMusic-v1.8.7_arm64-v8a.apk
           cp apk-generated/packs/mochy-spotify.mochypck release-assets/mochy-spotify.mochypck
           cp apk-generated/packs/mochy-soundcloud.mochypck release-assets/mochy-soundcloud.mochypck
-          TAG="v1.8.6"
-          TITLE="Mochy Music v1.8.6 (Fix SoundCloud Random Logout & Auto Token Refresh)"
-          NOTES="Mochy Music v1.8.6 (${GITHUB_SHA::8}) — Sửa triệt để lỗi SoundCloud thỉnh thoảng bị tự động đăng xuất (pack SoundCloud v1.3.5):
+          TAG="v1.8.7"
+          TITLE="Mochy Music v1.8.7 (Elastic Overscroll & Spring Touch Bounce)"
+          NOTES="Mochy Music v1.8.7 (${GITHUB_SHA::8}) — Thêm hệ thống hiệu ứng nảy lò xo toàn app (Cuộn nảy đàn hồi kiểu iOS/ColorOS + Chạm nảy lò xo) kèm tuỳ chỉnh trong Cài đặt → Tuỳ biến:
 
-          • Chặn xoá nhầm phiên đăng nhập khi gặp lỗi tạm thời:
-            - Trước đây SoundCloudModule.verifyAccount() xoá sạch token + hồ sơ ngay khi gặp bất kỳ mã 403 (Cloudflare/đổi mạng 4G↔Wi-Fi), mất mạng tạm thời, hoặc lúc lấy client_id bị lỗi (gọi /me không có client_id dẫn tới 401 giả).
-            - Nay giữ nguyên trạng thái đăng nhập & hồ sơ đã lưu khi gặp 403, 5xx, mất mạng hoặc lỗi lấy client_id tạm thời.
-          • Tự động làm mới token SoundCloud ngầm (SoundCloudWebTokenRefresher):
-            - Khi SoundCloud xoay vòng oauth_token (trả về 401 dù client_id hợp lệ), app tự kiểm tra CookieManager trước (<5ms), sau đó tự làm mới ngầm qua WebView ẩn bằng phiên cookie SoundCloud sẵn có và gọi lại API mượt mà không bắt đăng nhập lại.
-          • Bỏ qua header client-credentials từ api-auth.soundcloud.com khi đăng nhập để tránh ghi đè nhầm token người dùng, đồng thời dọn sạch cookie WebView SoundCloud khi người dùng chủ động bấm Đăng xuất.
+          • Cuộn nảy đàn hồi toàn app (SpringOverscroll / LocalOverscrollFactory):
+            - Áp dụng đồng bộ cho mọi danh sách dọc & ngang (Trang chủ, Tìm kiếm, Thư viện, Playlist, Pager...) bằng biến đổi RenderNode GPU trực tiếp (0 recomposition, không gây lag hay xung đột PullToRefresh/vuốt đóng trình phát).
+            - Đường cong cao su đàn hồi mượt khi kéo quá đầu/cuối và xung lực lò xo tự nhiên khi vuốt nhanh chạm biên.
+          • Chạm nảy lò xo thích ứng kích thước toàn app (SpringPressIndication, RoundedHighlight, pressBounce, press3D):
+            - Nút nhỏ, chip, bìa nhạc, thẻ album/video, hàng bài hát, thanh điều hướng và nút trình phát (Flagship + Apple Music/Spotify/YouTube/SoundCloud/TIDAL) đều phản hồi lún nhẹ và bật nảy lò xo mượt.
+          • Mục Hiệu ứng nảy mới trong Cài đặt → Tuỳ biến (kèm khung xem trước động):
+            - Chọn 4 mức Tắt / Nhẹ / Vừa (mặc định) / Mạnh, áp dụng tức thì không cần khởi động lại app.
           • Ký release keystore cố định (cài đè trực tiếp lên v1.3.2+)."
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \
             --title "$TITLE" \

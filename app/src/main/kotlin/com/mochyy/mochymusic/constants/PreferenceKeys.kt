@@ -158,6 +158,56 @@ enum class AppUiLook(
 val AppUiLookKey = stringPreferencesKey("appUiLook")
 val AppLookAutoLayoutKey = booleanPreferencesKey("appLookAutoLayout")
 
+// App-wide iOS/ColorOS elastic overscroll bounce & spring touch feedback intensity
+enum class BounceIntensity(
+    val overscrollMaxDp: Float,
+    val flingImpulseScale: Float,
+    val overscrollDamping: Float,
+    val overscrollStiffness: Float,
+    val pressDepthMultiplier: Float,
+    val pressReleaseDamping: Float,
+    val pressReleaseStiffness: Float,
+) {
+    OFF(
+        overscrollMaxDp = 0f,
+        flingImpulseScale = 0f,
+        overscrollDamping = 1f,
+        overscrollStiffness = 500f,
+        pressDepthMultiplier = 0f,
+        pressReleaseDamping = 1f,
+        pressReleaseStiffness = 500f,
+    ),
+    LIGHT(
+        overscrollMaxDp = 52f,
+        flingImpulseScale = 0.28f,
+        overscrollDamping = 0.84f,
+        overscrollStiffness = 380f,
+        pressDepthMultiplier = 0.65f,
+        pressReleaseDamping = 0.72f,
+        pressReleaseStiffness = 480f,
+    ),
+    MEDIUM(
+        overscrollMaxDp = 88f,
+        flingImpulseScale = 0.44f,
+        overscrollDamping = 0.72f,
+        overscrollStiffness = 300f,
+        pressDepthMultiplier = 1.0f,
+        pressReleaseDamping = 0.56f,
+        pressReleaseStiffness = 400f,
+    ),
+    STRONG(
+        overscrollMaxDp = 128f,
+        flingImpulseScale = 0.62f,
+        overscrollDamping = 0.56f,
+        overscrollStiffness = 240f,
+        pressDepthMultiplier = 1.38f,
+        pressReleaseDamping = 0.42f,
+        pressReleaseStiffness = 340f,
+    ),
+}
+
+val BounceIntensityKey = stringPreferencesKey("bounceIntensity")
+
 // How the mini player & nav bar collapse when scrolling down
 enum class MiniCollapsedMode {
     /** Classic ColorOS 17: [Left Orb] ( [Centered Capsule] ) [Right Search Orb] */

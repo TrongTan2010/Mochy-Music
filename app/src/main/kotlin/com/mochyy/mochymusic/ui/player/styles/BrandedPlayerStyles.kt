@@ -210,9 +210,13 @@ private fun BrandedIconButton(
     val currentOnClick by rememberUpdatedState(onClick)
     var pressed by remember { mutableStateOf(false) }
 
+    val bounce = com.mochyy.mochymusic.ui.utils.AppMotion.effectiveBounceIntensity
     val pressScale by animateFloatAsState(
-        targetValue = if (pressed) 0.82f else 1f,
-        animationSpec = spring(dampingRatio = 0.56f, stiffness = Spring.StiffnessMediumLow),
+        targetValue = if (pressed) com.mochyy.mochymusic.ui.utils.AppMotion.effectivePressScale(0.82f, bounce) else 1f,
+        animationSpec = spring(
+            dampingRatio = bounce.pressReleaseDamping.coerceIn(0.42f, 1f),
+            stiffness = bounce.pressReleaseStiffness,
+        ),
         label = "brandedBtnScale",
     )
     val pressFlash by animateFloatAsState(
@@ -298,13 +302,17 @@ private fun BrandedPlayButton(
     val currentOnClick by rememberUpdatedState(onClick)
     var pressed by remember { mutableStateOf(false) }
 
+    val bounce = com.mochyy.mochymusic.ui.utils.AppMotion.effectiveBounceIntensity
     val pressScale by animateFloatAsState(
         targetValue = when {
-            pressed -> 0.87f
+            pressed -> com.mochyy.mochymusic.ui.utils.AppMotion.effectivePressScale(0.87f, bounce)
             isPlaying -> 1.03f
             else -> 0.98f
         },
-        animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow),
+        animationSpec = spring(
+            dampingRatio = bounce.pressReleaseDamping.coerceIn(0.42f, 1f),
+            stiffness = bounce.pressReleaseStiffness,
+        ),
         label = "brandedPlayScale",
     )
 
