@@ -230,6 +230,7 @@ class App : Application(), SingletonImageLoader.Factory {
             var lastAuthUser: String? = null
             var lastPageId: String? = null
             var lastUseLoginForBrowse: Boolean? = null
+            var lastPrivateSearch: Boolean? = null
             var lastCookie: String? = null
             var lastPremium: Boolean? = null
             var lastLocaleKey: Pair<String?, String?>? = null
@@ -281,6 +282,12 @@ class App : Application(), SingletonImageLoader.Factory {
                 if (!initialized || useLoginForBrowse != lastUseLoginForBrowse) {
                     lastUseLoginForBrowse = useLoginForBrowse
                     CatalogBackend.useLoginForBrowse = useLoginForBrowse
+                }
+
+                val privateSearch = prefs[YtPrivateSearchKey] ?: true
+                if (!initialized || privateSearch != lastPrivateSearch) {
+                    lastPrivateSearch = privateSearch
+                    CatalogBackend.privateSearch = privateSearch
                 }
 
                 val cookie = prefs[InnerTubeCookieKey]

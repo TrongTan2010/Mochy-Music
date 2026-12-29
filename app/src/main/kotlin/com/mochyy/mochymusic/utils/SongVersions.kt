@@ -23,7 +23,7 @@ object SongVersions {
 
     // video id -> what plays in its place, for the whole session; a miss maps to the video itself
     private val resolved = ConcurrentHashMap<String, SongItem>()
-    private val gate = Semaphore(4)
+    private val gate = Semaphore(2)
 
     // drops cached video-to-song lookups when the ui hides so session maps stay bounded
     fun trimMemory() {

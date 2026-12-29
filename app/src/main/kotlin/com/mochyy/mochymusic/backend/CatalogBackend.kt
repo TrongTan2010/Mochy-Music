@@ -145,6 +145,10 @@ object CatalogBackend {
             pushConfig()
         }
 
+    // when true, YouTube/InnerTube searches run completely cookie-free so Google Search History stays clean
+    @Volatile
+    var privateSearch: Boolean = true
+
     @Volatile
     var offline: Boolean = false
         set(value) {
@@ -258,6 +262,7 @@ object CatalogBackend {
     fun clearGuestSession() {
         visitorData = null
         dataSyncId = null
+        AnonymousYouTubeSearch.clearGuestVisitorData()
         activeModule?.clearGuestSession()
     }
 
@@ -286,17 +291,47 @@ object CatalogBackend {
 
     // ---- search and suggestions ----
 
+    private fun shouldUseAnonymousYouTubeSearch(module: CatalogModule): Boolean {
+        if (!privateSearch) return false
+        val id = module.info.id.lowercase()
+        return "innertube" in id || "youtube" in id
+    }
+
     suspend fun searchSuggestions(query: String): Result<SearchSuggestions> =
-        withBackend { it.searchSuggestions(query) }
+        withBackend { module ->
+            if (shouldUseAnonymousYouTubeSearch(module)) {
+                AnonymousYouTubeSearch.searchSuggestions(query, locale)
+            } else {
+                module.searchSuggestions(query)
+            }
+        }
 
     suspend fun searchSummary(query: String): Result<SearchSummaryPage> =
-        withBackend { it.searchSummary(query) }
+        withBackend { module ->
+            if (shouldUseAnonymousYouTubeSearch(module)) {
+                AnonymousYouTubeSearch.searchSummary(query, locale)
+            } else {
+                module.searchSummary(query)
+            }
+        }
 
     suspend fun search(query: String, filter: SearchFilter): Result<SearchResult> =
-        withBackend { it.search(query, filter) }
+        withBackend { module ->
+            if (shouldUseAnonymousYouTubeSearch(module)) {
+                AnonymousYouTubeSearch.search(query, filter, locale)
+            } else {
+                module.search(query, filter)
+            }
+        }
 
     suspend fun searchContinuation(continuation: String): Result<SearchResult> =
-        withBackend { it.searchContinuation(continuation) }
+        withBackend { module ->
+            if (shouldUseAnonymousYouTubeSearch(module)) {
+                AnonymousYouTubeSearch.searchContinuation(continuation, locale)
+            } else {
+                module.searchContinuation(continuation)
+            }
+        }
 
     // ---- home, explore, charts, browse ----
 

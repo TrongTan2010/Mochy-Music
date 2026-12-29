@@ -56,6 +56,7 @@ import com.mochyy.mochymusic.constants.AccountNameKey
 import com.mochyy.mochymusic.constants.LastFullSyncKey
 import com.mochyy.mochymusic.constants.SelectedYtmPlaylistsKey
 import com.mochyy.mochymusic.constants.UseLoginForBrowse
+import com.mochyy.mochymusic.constants.YtPrivateSearchKey
 import com.mochyy.mochymusic.constants.YtAccountIsPremiumKey
 import com.mochyy.mochymusic.constants.YtExcludeImportsKey
 import com.mochyy.mochymusic.constants.YtPullHistoryKey
@@ -117,6 +118,7 @@ fun YouTubeSyncScreen(
     val (pullHistory, onPullHistoryChange) = rememberPreference(YtPullHistoryKey, true)
     val (reportPlays, onReportPlaysChange) = rememberPreference(YtReportPlaysKey, true)
     val (useLoginForBrowse, onUseLoginForBrowseChange) = rememberPreference(UseLoginForBrowse, true)
+    val (privateSearch, onPrivateSearchChange) = rememberPreference(YtPrivateSearchKey, true)
     val (excludeImports, onExcludeImportsChange) = rememberPreference(YtExcludeImportsKey, false)
 
     val state by viewModel.youTubeState.collectAsState()
@@ -358,6 +360,13 @@ fun YouTubeSyncScreen(
                 checked = useLoginForBrowse,
                 enabled = signedIn,
                 onCheckedChange = onUseLoginForBrowseChange,
+            )
+            DiscordSwitchCard(
+                title = stringResource(R.string.yt_integration_private_search_title),
+                description = stringResource(R.string.yt_integration_private_search_desc),
+                checked = privateSearch,
+                enabled = true,
+                onCheckedChange = onPrivateSearchChange,
             )
             DiscordSwitchCard(
                 title = stringResource(R.string.yt_sync_exclude_title),

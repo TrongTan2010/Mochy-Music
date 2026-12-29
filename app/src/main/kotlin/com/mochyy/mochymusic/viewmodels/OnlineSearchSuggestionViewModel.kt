@@ -166,7 +166,7 @@ constructor(
     }
 
     private fun catalogMatches(query: String): Flow<SearchSuggestionViewState> = flow {
-        delay(120)
+        delay(260)
         val parsedUrl = MediaUrlParser.parse(query)
         val parsedItem = if (parsedUrl != null) fetchParsedUrlItem(parsedUrl) else null
 
@@ -188,7 +188,7 @@ constructor(
         ).copy(suggestions = result?.queries.orEmpty())
 
         // the live suggestions often carry fewer songs than the top matches show, so a real song search fills the rest
-        val needsSongs = parsedUrl == null && rawItems.count { it is SongItem } < TopMatchCount
+        val needsSongs = parsedUrl == null && query.trim().length >= 2 && rawItems.count { it is SongItem } < TopMatchCount
         val extraSongs = if (needsSongs) {
             // what's here already doesn't wait for that second search
             emit(preview(emptyList(), emptyList()).copy(isLoading = true))

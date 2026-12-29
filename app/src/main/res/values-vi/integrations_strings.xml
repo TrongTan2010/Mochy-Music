@@ -37,6 +37,8 @@
     <string name="yt_integration_report_plays_desc">Gửi lượt nghe của bạn trở lại lịch sử và đề xuất của YouTube Music</string>
     <string name="yt_integration_browse_login_title">Cá nhân hóa Trang chủ &amp; Khám phá</string>
     <string name="yt_integration_browse_login_desc">Dùng tài khoản YouTube của bạn cho đề xuất và bản mix</string>
+    <string name="yt_integration_private_search_title">Tìm kiếm ẩn danh (không lưu lịch sử YouTube)</string>
+    <string name="yt_integration_private_search_desc">Mọi tìm kiếm và dò nhạc ngầm không gửi cookie Google để không làm rác Lịch sử tìm kiếm YouTube</string>
     <string name="yt_integration_exclude_imports_desc">Giữ các danh sách phát nhập từ Spotify, Apple Music hoặc Tidal chỉ ở cục bộ</string>
     <string name="yt_integration_filter_active_title">Chỉ các danh sách phát được chọn đang đồng bộ</string>
     <string name="yt_integration_filter_active_desc">Bộ lọc lúc thiết lập ban đầu giới hạn danh sách phát YouTube nào được đồng bộ. Đặt lại để đồng bộ tất cả danh sách phát.</string>

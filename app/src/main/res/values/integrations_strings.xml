@@ -43,6 +43,8 @@
     <string name="yt_integration_report_plays_desc">Send your listens back to YouTube Music history &amp; recommendations</string>
     <string name="yt_integration_browse_login_title">Personalize Home &amp; Explore</string>
     <string name="yt_integration_browse_login_desc">Use your YouTube account for recommendations and mixes</string>
+    <string name="yt_integration_private_search_title">Private search (no YouTube history)</string>
+    <string name="yt_integration_private_search_desc">Run searches and background track matching without your Google cookie so your YouTube search history stays clean</string>
     <string name="yt_integration_exclude_imports_desc">Keep playlists imported from Spotify, Apple Music, or Tidal local-only</string>
     <string name="yt_integration_filter_active_title">Only selected playlists are syncing</string>
     <string name="yt_integration_filter_active_desc">An onboarding filter limits which YouTube playlists sync. Reset to sync all playlists.</string>
