@@ -21,6 +21,7 @@ import com.mochyy.mochymusic.module.catalog.SearchSummaryPage
 import com.mochyy.mochymusic.module.catalog.SongItem
 import com.mochyy.mochymusic.module.catalog.WatchEndpoint
 import com.mochyy.mochymusic.utils.AppProxy
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -90,13 +91,17 @@ internal object AnonymousYouTubeSearch {
         parseFilteredSearch(root, filter)
     }
 
-    suspend fun searchContinuation(continuation: String, locale: CatalogLocale): SearchResult = withContext(Dispatchers.IO) {
+    suspend fun searchContinuation(
+        continuation: String,
+        locale: CatalogLocale,
+        filter: SearchFilter? = null,
+    ): SearchResult = withContext(Dispatchers.IO) {
         val visitor = ensureGuestVisitorData(locale)
         val payload = buildPayload(locale, visitor) {
             put("continuation", continuation)
         }
         val root = postJson("search", payload, locale)
-        parseContinuation(root)
+        parseContinuation(root, filter)
     }
 
     suspend fun searchSummary(query: String, locale: CatalogLocale): SearchSummaryPage = withContext(Dispatchers.IO) {
@@ -127,13 +132,17 @@ internal object AnonymousYouTubeSearch {
         guestVisitorData?.let { return it }
         return visitorMutex.withLock {
             guestVisitorData?.let { return@withLock it }
-            runCatching {
+            try {
                 val payload = buildPayload(locale, visitorData = null) {}
                 val root = postJson("visitor_id", payload, locale)
                 root.obj("responseContext")?.str("visitorData")?.takeIf { it.isNotBlank() }?.also {
                     guestVisitorData = it
                 }
-            }.getOrNull()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                null
+            }
         }
     }
 
@@ -224,10 +233,10 @@ internal object AnonymousYouTubeSearch {
         return SearchResult(items = flatItems, continuation = null)
     }
 
-    internal fun parseContinuation(root: JsonObject): SearchResult {
+    internal fun parseContinuation(root: JsonObject, filter: SearchFilter? = null): SearchResult {
         val shelf = root.obj("continuationContents")?.obj("musicShelfContinuation") ?: return SearchResult()
         val items = shelf.arr("contents").orEmpty().mapNotNull { el ->
-            el.asObj()?.obj("musicResponsiveListItemRenderer")?.let { parseResponsiveItem(it, filterHint = null) }
+            el.asObj()?.obj("musicResponsiveListItemRenderer")?.let { parseResponsiveItem(it, filterHint = filter) }
         }
         val next = extractContinuation(shelf.arr("continuations"))
         return SearchResult(items = items, continuation = next)
@@ -652,7 +661,9 @@ internal object AnonymousYouTubeSearch {
         }
     }
 
-    private fun isSeparator(text: String): Boolean = text == "•" || text == "·" || text == "," || text == "&" || text == "|"
+    private fun isSeparator(text: String): Boolean =
+        text == "•" || text == "·" || text == "," || text == "&" || text == "|" ||
+            text.equals("và", ignoreCase = true) || text.equals("and", ignoreCase = true)
 
     private fun isTypeLabel(text: String): Boolean = text.lowercase() in TypeLabels
 

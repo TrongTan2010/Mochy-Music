@@ -230,7 +230,7 @@ class AnonymousYouTubeSearchTest {
                   "thumbnail": { "musicThumbnailRenderer": { "thumbnail": { "thumbnails": [{"url": "https://img/c.jpg"}] } } },
                   "flexColumns": [
                     { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{"text": "Next Track"}] } } },
-                    { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{"text": "Artist"}, {"text": " • "}, {"text": "3:10"}] } } }
+                    { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{"text": "Artist A"}, {"text": " và "}, {"text": "Artist B"}, {"text": " • "}, {"text": "3:10"}] } } }
                   ]
                 }
               }],
@@ -239,8 +239,37 @@ class AnonymousYouTubeSearchTest {
           }
         }
         """.trimIndent()
-        val res = AnonymousYouTubeSearch.parseContinuation(json.parseToJsonElement(raw).jsonObject)
+        val res = AnonymousYouTubeSearch.parseContinuation(json.parseToJsonElement(raw).jsonObject, SearchFilter.FILTER_VIDEO)
         assertEquals("PAGE_3", res.continuation)
-        assertEquals("VID_CONT", res.items.first().id)
+        val song = res.items.first() as SongItem
+        assertEquals("VID_CONT", song.id)
+        assertEquals(WatchEndpoint.MUSIC_VIDEO_TYPE_OMV, song.musicVideoType)
+        assertEquals(listOf("Artist A", "Artist B"), song.artists.map { it.name })
+    }
+
+    @Test
+    fun `extractArtists ignores Vietnamese and English conjunction runs`() {
+        val raw = """
+        {
+          "continuationContents": {
+            "musicShelfContinuation": {
+              "contents": [{
+                "musicResponsiveListItemRenderer": {
+                  "playlistItemData": { "videoId": "VID_CONJ" },
+                  "thumbnail": { "musicThumbnailRenderer": { "thumbnail": { "thumbnails": [{"url": "https://img/d.jpg"}] } } },
+                  "flexColumns": [
+                    { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{"text": "Collab Track"}] } } },
+                    { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{"text": "Singer One"}, {"text": " AND "}, {"text": "Singer Two"}, {"text": " • "}, {"text": "3:00"}] } } }
+                  ]
+                }
+              }]
+            }
+          }
+        }
+        """.trimIndent()
+        val res = AnonymousYouTubeSearch.parseContinuation(json.parseToJsonElement(raw).jsonObject, SearchFilter.FILTER_SONG)
+        val song = res.items.first() as SongItem
+        assertEquals(WatchEndpoint.MUSIC_VIDEO_TYPE_ATV, song.musicVideoType)
+        assertEquals(listOf("Singer One", "Singer Two"), song.artists.map { it.name })
     }
 }

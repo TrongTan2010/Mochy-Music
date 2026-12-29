@@ -324,10 +324,10 @@ object CatalogBackend {
             }
         }
 
-    suspend fun searchContinuation(continuation: String): Result<SearchResult> =
+    suspend fun searchContinuation(continuation: String, filter: SearchFilter? = null): Result<SearchResult> =
         withBackend { module ->
             if (shouldUseAnonymousYouTubeSearch(module)) {
-                AnonymousYouTubeSearch.searchContinuation(continuation, locale)
+                AnonymousYouTubeSearch.searchContinuation(continuation, locale, filter)
             } else {
                 module.searchContinuation(continuation)
             }

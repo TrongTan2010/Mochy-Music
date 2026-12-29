@@ -209,14 +209,15 @@ constructor(
 
     fun loadMore() {
         if (activeServiceId != null || webProvider != null || pageJob?.isActive == true) return
-        val filter = filter.value?.value
+        val activeFilter = filter.value
+        val filter = activeFilter?.value
         pageJob = viewModelScope.launch {
             if (filter == null) return@launch
             val viewState = viewStateMap[filter] ?: return@launch
             val continuation = viewState.continuation
             if (continuation != null) {
                 val searchResult =
-                    CatalogBackend.searchContinuation(continuation).getOrNull() ?: return@launch
+                    CatalogBackend.searchContinuation(continuation, activeFilter).getOrNull() ?: return@launch
                 val hideExplicit = context.dataStore.get(HideExplicitKey, false)
                 val hideVideoSongs = context.dataStore.get(HideVideoSongsKey, false)
                 val hideYoutubeShorts = context.dataStore.get(HideYoutubeShortsKey, true)

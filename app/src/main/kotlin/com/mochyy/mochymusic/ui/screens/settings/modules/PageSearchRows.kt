@@ -307,8 +307,9 @@ private fun SearchMore(search: PageSearch) {
         modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
         onClick = {
             val from = search.more
+            val activeFilter = search.tab.filter
             if (from != null) scope.launch(Dispatchers.IO) {
-                val next = CatalogBackend.searchContinuation(from).getOrNull() ?: return@launch
+                val next = CatalogBackend.searchContinuation(from, activeFilter).getOrNull() ?: return@launch
                 search.items = (search.items + next.items).distinctBy { it.id }
                 search.more = next.continuation
             }

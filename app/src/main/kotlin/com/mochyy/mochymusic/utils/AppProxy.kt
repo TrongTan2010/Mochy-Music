@@ -41,6 +41,10 @@ object AppProxy {
     var current: ProxyConfig? = null
         private set
 
+    @Volatile
+    private var socksLogin: ProxyConfig? = null
+    private val socksCheckLogins = java.util.concurrent.CopyOnWriteArrayList<ProxyConfig>()
+
     // one pool and dispatcher for every client in the app, so dozens of helpers don't each spin up their own thread pools
     // 12 warm sockets keeps YouTube, Spotify, SoundCloud, and artwork CDN connections alive without TLS re-handshakes
     internal val connectionPool = ConnectionPool(12, 5, TimeUnit.MINUTES)
@@ -113,44 +117,65 @@ object AppProxy {
 
     /** asks youtube for an empty page through config, how many ms it took or why it failed */
     suspend fun check(config: ProxyConfig): Result<Long> = withContext(Dispatchers.IO) {
-        runCatching {
-            useSocksLogin(config)
-            val client = sharedClient.newBuilder()
-                .proxy(Proxy(config.type, config.address))
-                .proxyAuthenticator { _, response ->
-                    if (config.type != Proxy.Type.HTTP || !config.hasLogin || response.request.header(ProxyAuthHeader) != null) {
-                        null
-                    } else {
-                        response.request.newBuilder().header(ProxyAuthHeader, Credentials.basic(config.username, config.password)).build()
-                    }
-                }
-                .connectTimeout(10, TimeUnit.SECONDS)
-                .readTimeout(10, TimeUnit.SECONDS)
-                .build()
-            val started = System.nanoTime()
-            client.newCall(Request.Builder().url("https://connectivitycheck.gstatic.com/generate_204").build()).execute().use { response ->
-                if (!response.isSuccessful) throw ProxyRefusedException(response.code)
+        val tempSocks = config.takeIf { it.type == Proxy.Type.SOCKS && it.hasLogin }
+        if (tempSocks != null) {
+            synchronized(this@AppProxy) {
+                socksCheckLogins.add(tempSocks)
+                refreshSocksAuthenticator()
             }
-            TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
+        }
+        try {
+            runCatching {
+                val client = sharedClient.newBuilder()
+                    .proxy(Proxy(config.type, config.address))
+                    .proxyAuthenticator { _, response ->
+                        if (config.type != Proxy.Type.HTTP || !config.hasLogin || response.request.header(ProxyAuthHeader) != null) {
+                            null
+                        } else {
+                            response.request.newBuilder().header(ProxyAuthHeader, Credentials.basic(config.username, config.password)).build()
+                        }
+                    }
+                    .connectTimeout(10, TimeUnit.SECONDS)
+                    .readTimeout(10, TimeUnit.SECONDS)
+                    .build()
+                val started = System.nanoTime()
+                client.newCall(Request.Builder().url("https://connectivitycheck.gstatic.com/generate_204").build()).execute().use { response ->
+                    if (!response.isSuccessful) throw ProxyRefusedException(response.code)
+                }
+                TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
+            }
+        } finally {
+            if (tempSocks != null) {
+                synchronized(this@AppProxy) {
+                    socksCheckLogins.remove(tempSocks)
+                    refreshSocksAuthenticator()
+                }
+            }
         }
     }
 
-    // socks has no header for a login so java asks this one global authenticator instead, strictly scoped to proxy challenges matching the configured socks host and port so credentials never leak to http 401 servers
-    private fun useSocksLogin(config: ProxyConfig?) {
-        val login = config?.takeIf { it.type == Proxy.Type.SOCKS && it.hasLogin }
+    // socks has no header for a login so java asks this one global authenticator instead, strictly scoped to SOCKS5 challenges matching the configured socks host and port so credentials never leak to http 401 servers
+    private fun useSocksLogin(config: ProxyConfig?) = synchronized(this) {
+        socksLogin = config?.takeIf { it.type == Proxy.Type.SOCKS && it.hasLogin }
+        refreshSocksAuthenticator()
+    }
+
+    private fun refreshSocksAuthenticator() {
+        val hasAny = socksLogin != null || socksCheckLogins.isNotEmpty()
         Authenticator.setDefault(
-            login?.let { cfg ->
-                val expectedHost = cfg.address.hostString
-                val expectedPort = cfg.address.port
-                object : Authenticator() {
-                    override fun getPasswordAuthentication(): PasswordAuthentication? {
-                        if (requestorType != RequestorType.PROXY) return null
-                        if (requestingPort != expectedPort) return null
-                        val hostMatches = requestingHost?.equals(expectedHost, ignoreCase = true) == true ||
+            if (!hasAny) null else object : Authenticator() {
+                override fun getPasswordAuthentication(): PasswordAuthentication? {
+                    if (!requestingProtocol.equals("SOCKS5", ignoreCase = true)) return null
+                    fun matches(cfg: ProxyConfig): Boolean {
+                        if (requestingPort != cfg.address.port) return false
+                        val expectedHost = cfg.address.hostString
+                        return requestingHost?.equals(expectedHost, ignoreCase = true) == true ||
                             requestingSite?.hostAddress?.equals(expectedHost, ignoreCase = true) == true
-                        if (!hostMatches) return null
-                        return PasswordAuthentication(cfg.username, cfg.password.toCharArray())
                     }
+                    val matched = socksCheckLogins.lastOrNull(::matches)
+                        ?: socksLogin?.takeIf(::matches)
+                        ?: return null
+                    return PasswordAuthentication(matched.username, matched.password.toCharArray())
                 }
             },
         )
