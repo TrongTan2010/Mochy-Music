@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -27,12 +28,14 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.mochyy.mochymusic.LocalPlayerConnection
 import com.mochyy.mochymusic.R
+import com.mochyy.mochymusic.di.ModulesEntryPoint
 import com.mochyy.mochymusic.importer.account.AccountService
 import com.mochyy.mochymusic.modules.SourceModules
 import com.mochyy.mochymusic.playback.PlayingFrom
 import com.mochyy.mochymusic.ui.screens.settings.modules.artModel
 import com.mochyy.mochymusic.ui.screens.setup.onboarding.ProviderSquircle
 import com.mochyy.mochymusic.ui.screens.setup.onboarding.SquircleShape
+import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /** a provider's own icon, the same squircle the onboarding uses; a module shows the icon it brought */
@@ -72,8 +75,14 @@ internal fun ProviderLogo(providerId: String, name: String, size: Dp) {
 // a module's own icon from its zip or its link, and its first letter only when it brought none
 @Composable
 internal fun ModuleIcon(providerId: String, name: String, size: Dp) {
+    val context = LocalContext.current
+    val registry = remember(context) {
+        runCatching {
+            EntryPointAccessors.fromApplication(context.applicationContext, ModulesEntryPoint::class.java).moduleRegistry()
+        }.getOrNull()
+    }
     val modules = LocalPlayerConnection.current?.service?.sourceModules
-    val entries by (modules?.entries ?: remember { MutableStateFlow(emptyList()) }).collectAsState()
+    val entries by (registry?.entries ?: modules?.entries ?: remember { MutableStateFlow(emptyList()) }).collectAsState()
     val art = remember(entries, providerId) { artModel(entries.firstOrNull { it.id == providerId }?.icon) }
     Box(
         contentAlignment = Alignment.Center,

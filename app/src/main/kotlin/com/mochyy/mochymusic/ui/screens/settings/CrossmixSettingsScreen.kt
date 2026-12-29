@@ -240,23 +240,34 @@ private fun CrossmixControls() {
     val (alwaysMix, onAlwaysMixChange) = rememberPreference(CrossmixAlwaysMixKey, defaultValue = true)
     val pinned = PinnableStyles.indexOfFirst { it.name == styleName }
     val (engineId, onEngineIdChange) = rememberPreference(CrossmixEngineKey, defaultValue = "")
-    val engines = rememberCrossmixEngines()
+    val engines = rememberCrossmixEngines(includeDisabled = true)
+    val modulesViewModel: ModulesViewModel = hiltViewModel()
 
-    // with no crossmix pack on there's only one engine, so nothing to pick
-    LabCollapsible(engines.size > 1) {
-        Spacer(Modifier.height(16.dp))
-        ControlHeading(stringResource(R.string.crossmix_engine_title))
-        Spacer(Modifier.height(12.dp))
-        LabSelect(
-            options = engines.map { it.name },
-            selectedIndex = engines.indexOfEngine(engineId),
-            onSelect = { onEngineIdChange(engines[it].id) },
-            contentDescription = stringResource(R.string.crossmix_engine_choose),
-            mutedIndex = -1,
-            leading = { index -> engines.getOrNull(index)?.let { CrossmixEngineIcon(it, 24.dp) } },
-        )
-    }
-    DeepMixInstallRow(onInstalled = { onEngineIdChange("deepmix") })
+    // always show the Engine selector right inside CrossMix (auto-enabling an installed engine if picked while off)
+    Spacer(Modifier.height(16.dp))
+    ControlHeading(stringResource(R.string.crossmix_engine_title))
+    Spacer(Modifier.height(12.dp))
+    LabSelect(
+        options = engines.map { it.name },
+        selectedIndex = engines.indexOfEngine(engineId),
+        onSelect = { index ->
+            val picked = engines.getOrNull(index) ?: return@LabSelect
+            if (picked.id.isNotEmpty() && !picked.enabled) {
+                modulesViewModel.setEnabled(picked.id, true)
+            }
+            onEngineIdChange(picked.id)
+        },
+        contentDescription = stringResource(R.string.crossmix_engine_choose),
+        mutedIndex = -1,
+        leading = { index -> engines.getOrNull(index)?.let { CrossmixEngineIcon(it, 24.dp) } },
+    )
+    DeepMixInstallRow(
+        modulesViewModel = modulesViewModel,
+        onInstalled = {
+            modulesViewModel.setEnabled("deepmix", true)
+            onEngineIdChange("deepmix")
+        },
+    )
     Spacer(Modifier.height(16.dp))
     ControlHeading(stringResource(R.string.crossmix_style_title), stringResource(R.string.crossmix_style_desc))
     Spacer(Modifier.height(12.dp))
@@ -313,13 +324,12 @@ private fun DeepMixInstallRow(
     onInstalled: () -> Unit,
     modulesViewModel: ModulesViewModel = hiltViewModel(),
 ) {
-    val installedPacks by modulesViewModel.installedPacks.collectAsState()
     val entries by modulesViewModel.entries.collectAsState()
-    val hasDeepMix = remember(installedPacks, entries) {
-        installedPacks.any {
-            it.packId.equals("com.mochyy.pack.deepmix", ignoreCase = true) ||
-                it.providerIds.any { id -> id.equals("deepmix", ignoreCase = true) }
-        } || entries.any { it.id.equals("deepmix", ignoreCase = true) }
+    val hasDeepMix = remember(entries) {
+        entries.any {
+            it.id.equals("deepmix", ignoreCase = true) ||
+                ((it.module as? com.mochyy.mochymusic.module.bridge.BridgedModule)?.supportsCrossmix == true)
+        }
     }
     if (hasDeepMix) return
 
@@ -366,9 +376,14 @@ private fun DeepMixInstallRow(
                         val result = runCatching {
                             modulesViewModel.check("https://github.com/realidkroo/mochy-deepmix/releases/tag/v1.0.0")
                         }.getOrNull()
+                        var failDetail: String? = null
                         val ok = when (result) {
                             is ModuleRegistry.LinkCheck.ReadyPack -> {
                                 modulesViewModel.installPack(result.prepared, result.prepared.index.modules) != null
+                            }
+                            is ModuleRegistry.LinkCheck.InvalidPack -> {
+                                failDetail = result.reason
+                                false
                             }
                             else -> false
                         }
@@ -377,7 +392,8 @@ private fun DeepMixInstallRow(
                             onInstalled()
                             Toast.makeText(context, doneMsg, Toast.LENGTH_SHORT).show()
                         } else {
-                            Toast.makeText(context, failMsg, Toast.LENGTH_SHORT).show()
+                            val msg = if (!failDetail.isNullOrBlank()) "$failMsg: $failDetail" else failMsg
+                            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                         }
                     }
                 }

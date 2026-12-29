@@ -142,26 +142,21 @@ jobs:
           set -euo pipefail
           mkdir -p release-assets
           ARM64_APK=$(ls app/build/outputs/apk/arm64Foss/release/*.apk | head -n 1)
-          cp "$ARM64_APK" release-assets/MochyMusic-v1.10.0_arm64-v8a.apk
+          cp "$ARM64_APK" release-assets/MochyMusic-v1.10.1_arm64-v8a.apk
           cp apk-generated/packs/mochy-spotify.mochypck release-assets/mochy-spotify.mochypck
           cp apk-generated/packs/mochy-soundcloud.mochypck release-assets/mochy-soundcloud.mochypck
-          TAG="v1.10.0"
-          TITLE="Mochy Music v1.10.0 (Làm lại hệ thống Liquid Glass quang học chuẩn iOS 26 toàn app)"
-          NOTES="Mochy Music v1.10.0 (${GITHUB_SHA::8}) — Thiết kế lại hoàn toàn hệ thống Liquid Glass theo quang học iOS 26 toàn hệ thống:
+          TAG="v1.10.1"
+          TITLE="Mochy Music v1.10.1 (Liquid Glass quang học chuẩn iOS 26 + sửa Bộ máy trộn CrossMix Deep Mix)"
+          NOTES="Mochy Music v1.10.1 (${GITHUB_SHA::8}) — Hệ thống Liquid Glass quang học iOS 26 mới toàn app & sửa triệt để mục chọn Bộ máy trộn (Engine: Mochy / Deep Mix):
 
-          • Engine Liquid Glass quang học thế hệ mới (LiquidGlassEngine):
-            - Shader AGSL vòm kính lồi tính độ dốc thực (khúc xạ Snell hai vùng: phóng nhẹ tâm kính + bẻ cong ôm viền ngoài mượt, kẹp toạ độ sạch không đen mép).
-            - Tán sắc lăng kính 3 kênh R/G/B tập trung đúng ở mép cong và thấu kính tab (giữ tâm kính luôn sắc nét 100%).
-            - Viền phản chiếu Fresnel 2 nguồn sáng (chính trên-trái + phụ dưới-phải) kết hợp ánh sáng tụ caustic nhẹ đáy kính.
-            - Tự cân bằng độ tương phản theo độ sáng ảnh bìa phía sau: vẫn trong sâu trên nền OLED đen nhưng tự làm dịu vùng nền quá sáng để chữ và icon trắng luôn rõ nét.
-            - Hỗ trợ mượt cả Android 13+ (RuntimeShader gốc) và Android 10-12 (GLES 3.0 qua AgslTranspiler).
-          • Phủ đồng bộ toàn hệ thống:
-            - Thanh điều hướng (Dock): bổ sung thấu kính khúc xạ trực tiếp icon tab khi nhấn/kéo pill (throughGlass) + đèn kính theo ngón tay (FingerLamp).
-            - Mini Player nổi: hiệu ứng đèn kính theo ngón tay và khúc xạ quang học đồng bộ.
-            - Nút tròn, Menu giọt kính, Công tắc/Thanh trượt/Phân đoạn thấu kính và Màn hình khoá Kính lỏng (cả thẻ phát nhạc lẫn 2 nút tròn Đèn pin & Mở khoá).
-          • Điều khiển mới trong Tuỳ biến (chuẩn OLED đơn sắc Mochy):
-            - 3 chế độ Preset nhanh: Mờ sương / Cân bằng / Trong suốt.
-            - 2 thanh trượt chính: Độ khúc xạ (0%-100%) và Độ mờ kính (0%-100%), kèm preview quang học trực tiếp."
+          • Sửa lỗi mục Bộ máy trộn (Engine) trong Chuyển bài -> CrossMix không hiện Deep Mix dù đã cài:
+            - CrossmixEngines & ModuleIcon đọc trực tiếp từ ModuleRegistry (Hilt singleton) và chờ awaitStartup() thay vì phụ thuộc MusicService đang kết nối.
+            - Luôn hiển thị menu chọn Bộ máy trộn (Engine) ngay trong thẻ CrossMix giống bản gốc (gồm Mochy + các Crossmix engine đã cài như Deep Mix kèm icon), tự động bật module khi chọn Deep Mix nếu đang tắt.
+            - Hiển thị rõ lý do lỗi nếu tải/cài Deep Mix gặp sự cố.
+          • Engine Liquid Glass quang học chuẩn iOS 26 toàn hệ thống (LiquidGlassEngine):
+            - Shader AGSL vòm kính lồi tính độ dốc thực (khúc xạ Snell hai vùng, tán sắc 3 kênh R/G/B đúng mép cong & thấu kính tab, viền Fresnel 2 nguồn sáng, tự cân bằng tương phản trên nền ảnh bìa sáng/tối).
+            - Phủ đồng bộ: Dock (thêm throughGlass bẻ cong icon tab dưới pill + FingerLamp), Mini Player nổi (FingerLamp), nút tròn kính, Menu giọt kính, công tắc/thanh trượt/phân đoạn thấu kính, và Màn hình khoá Kính lỏng.
+            - Điều khiển mới trong Tuỳ biến (chuẩn OLED đơn sắc Mochy): 3 Preset (Mờ sương / Cân bằng / Trong suốt) + 2 thanh trượt Độ khúc xạ & Độ mờ kính."
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \
             --title "$TITLE" \
             --notes "$NOTES"
