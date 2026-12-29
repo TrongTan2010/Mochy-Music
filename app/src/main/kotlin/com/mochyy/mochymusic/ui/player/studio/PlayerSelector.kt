@@ -75,6 +75,7 @@ import com.mochyy.mochymusic.modules.skin.ActiveSkin
 import com.mochyy.mochymusic.modules.skin.ModuleStyle
 import com.mochyy.mochymusic.ui.motion.tween
 import com.mochyy.mochymusic.ui.player.lockscreen.FlagshipLockScreen
+import com.mochyy.mochymusic.ui.player.lockscreen.GlassLockScreen
 import com.mochyy.mochymusic.ui.player.lockscreen.LockScreenController
 import com.mochyy.mochymusic.ui.player.lockscreen.ModuleLockScreenContent
 import com.mochyy.mochymusic.ui.player.lockscreen.OffLockScreenCard

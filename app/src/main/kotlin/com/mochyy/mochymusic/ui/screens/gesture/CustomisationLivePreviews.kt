@@ -537,14 +537,14 @@ private val NavPreviewIcon = Color(0xFFD9D9D9)
 internal fun LiquidGlassPreview(enabled: Boolean, liquidness: Float) {
     val onScreen = rememberOnScreen()
     val held = rememberPicturesHeld(onScreen)
-    val time = rememberLabTime(active = onScreen.value && !held.value)
+    val time = rememberLabTime(held)
     val liq = if (enabled) liquidness.coerceIn(0f, 1f) else 0f
     Box(Modifier.fillMaxSize().trackOnScreen(onScreen).background(FrameFill)) {
         Canvas(Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
-            val phase = (time.floatValue * 0.55f) % 1f
-            val slide = (kotlin.math.sin(phase * kotlin.math.PI.toFloat() * 2f) * 0.5f + 0.5f)
+            val phase: Float = (time.value * 0.55f) % 1f
+            val slide: Float = kotlin.math.sin(phase * (kotlin.math.PI * 2.0).toFloat()) * 0.5f + 0.5f
             // subtle cover blocks scrolling underneath so the glass pill's translucency reads immediately
             val cardW = w * 0.36f
             val cardH = cardW * 1.05f
@@ -635,13 +635,13 @@ internal fun LiquidGlassPreview(enabled: Boolean, liquidness: Float) {
 internal fun GlassPopupPreview(enabled: Boolean, grow: com.mochyy.mochymusic.modules.skin.PopupGrow) {
     val onScreen = rememberOnScreen()
     val held = rememberPicturesHeld(onScreen)
-    val time = rememberLabTime(active = onScreen.value && !held.value)
+    val time = rememberLabTime(held)
     Box(Modifier.fillMaxSize().trackOnScreen(onScreen).background(FrameFill)) {
         Canvas(Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
             // smooth open-hold-close cycle
-            val cycle = (time.floatValue * 0.45f) % 1f
+            val cycle: Float = (time.value * 0.45f) % 1f
             val openRaw = when {
                 cycle < 0.25f -> cycle / 0.25f
                 cycle < 0.68f -> 1f
