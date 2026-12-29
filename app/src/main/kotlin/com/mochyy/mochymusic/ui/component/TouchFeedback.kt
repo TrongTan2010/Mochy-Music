@@ -4,8 +4,7 @@ package com.mochyy.mochymusic.ui.component
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring as exactSpring
 import androidx.compose.foundation.IndicationNodeFactory
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.FocusInteraction
@@ -28,11 +27,16 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.node.requireLayoutCoordinates
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.mochyy.mochymusic.constants.BounceIntensity
+import com.mochyy.mochymusic.ui.motion.spring
+import com.mochyy.mochymusic.ui.motion.tween
+import com.mochyy.mochymusic.ui.theme.LookShapes
 import com.mochyy.mochymusic.ui.theme.LookTheme
 import com.mochyy.mochymusic.ui.theme.flickerOf
+import com.mochyy.mochymusic.ui.theme.rounded
 import com.mochyy.mochymusic.ui.utils.AppMotion
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -94,6 +98,7 @@ private class RoundedHighlightNode(
                 when (interaction) {
                     is PressInteraction.Press -> {
                         presses.add(interaction)
+                        PopupSource.pressing(requireLayoutCoordinates())
                         if (bounce) {
                             val intensity = AppMotion.effectiveBounceIntensity
                             pendingTargetScale = AppMotion.adaptivePressScale(lastWidthDp, lastHeightDp, intensity)
@@ -102,7 +107,7 @@ private class RoundedHighlightNode(
                                 bounceJob = launch {
                                     bounceScale.animateTo(
                                         pendingTargetScale,
-                                        spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 1500f),
+                                        exactSpring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 1500f),
                                     )
                                 }
                             }
@@ -127,7 +132,7 @@ private class RoundedHighlightNode(
                                     }
                                     bounceScale.animateTo(
                                         1f,
-                                        spring(
+                                        exactSpring(
                                             dampingRatio = intensity.pressReleaseDamping,
                                             stiffness = intensity.pressReleaseStiffness,
                                         ),
@@ -177,7 +182,7 @@ private class RoundedHighlightNode(
                 color = color.copy(alpha = color.alpha * s),
                 topLeft = Offset(-dx, -dy),
                 size = Size(size.width + dx * 2f, size.height + dy * 2f),
-                cornerRadius = CornerRadius(cornerRadius.toPx()),
+                cornerRadius = CornerRadius(cornerRadius.rounded().toPx().coerceAtMost(LookShapes.pill(size.height + dy * 2f))),
             )
         }
     }
@@ -232,6 +237,7 @@ private class SpringPressIndicationNode(
                 when (interaction) {
                     is PressInteraction.Press -> {
                         presses.add(interaction)
+                        PopupSource.pressing(requireLayoutCoordinates())
                         val intensity = AppMotion.effectiveBounceIntensity
                         pendingTargetScale = AppMotion.adaptivePressScale(lastWidthDp, lastHeightDp, intensity)
                         if (intensity != BounceIntensity.OFF && pendingTargetScale < 1f) {
@@ -239,7 +245,7 @@ private class SpringPressIndicationNode(
                             bounceJob = launch {
                                 bounceScale.animateTo(
                                     pendingTargetScale,
-                                    spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 1500f),
+                                    exactSpring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 1500f),
                                 )
                             }
                         }
@@ -262,7 +268,7 @@ private class SpringPressIndicationNode(
                                     }
                                     bounceScale.animateTo(
                                         1f,
-                                        spring(
+                                        exactSpring(
                                             dampingRatio = intensity.pressReleaseDamping,
                                             stiffness = intensity.pressReleaseStiffness,
                                         ),
@@ -343,6 +349,10 @@ private class RemoteFocusNode(private val interactionSource: InteractionSource) 
                 val target = when (interaction) {
                     is FocusInteraction.Focus -> 1f
                     is FocusInteraction.Unfocus -> 0f
+                    is PressInteraction.Press -> {
+                        PopupSource.pressing(requireLayoutCoordinates())
+                        return@collect
+                    }
                     else -> return@collect
                 }
                 launch { strength.animateTo(target, tween(if (target > 0f) 120 else 200)) }

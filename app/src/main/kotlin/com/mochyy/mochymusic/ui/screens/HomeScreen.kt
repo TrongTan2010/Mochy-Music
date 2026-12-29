@@ -2,8 +2,10 @@
 
 package com.mochyy.mochymusic.ui.screens
 
+import com.mochyy.mochymusic.ui.component.BarGlass
 import com.mochyy.mochymusic.ui.component.lookCover
 import com.mochyy.mochymusic.ui.theme.CircleShape
+import com.mochyy.mochymusic.ui.theme.ExactCornerShape
 import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
 import com.mochyy.mochymusic.ui.theme.squarable
 import com.mochyy.mochymusic.ui.utils.stableSystemBars
@@ -38,8 +40,6 @@ import androidx.compose.foundation.layout.wrapContentSize
 import com.mochyy.mochymusic.ui.component.GlassState
 import com.mochyy.mochymusic.ui.component.glassRoot
 import com.mochyy.mochymusic.ui.component.GlassPillBackground
-import com.mochyy.mochymusic.ui.component.ProgressiveGlassBackground
-import com.mochyy.mochymusic.ui.component.BlurDirection
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.ui.geometry.Rect
@@ -61,6 +61,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberOverscrollEffect
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
@@ -198,6 +199,7 @@ import com.mochyy.mochymusic.ui.menu.PlaylistMenu
 import com.mochyy.mochymusic.ui.menu.YouTubePlaylistMenu
 import com.mochyy.mochymusic.ui.menu.YouTubeSongMenu
 import com.mochyy.mochymusic.ui.utils.SnapLayoutInfoProvider
+import com.mochyy.mochymusic.ui.utils.pulledDown
 import com.mochyy.mochymusic.ui.utils.resize
 import com.mochyy.mochymusic.utils.joinByBullet
 import com.mochyy.mochymusic.utils.rememberPreference
@@ -350,7 +352,7 @@ private fun HomeCompactTop(
     }
 }
 
-private val HomeCardShape by squarable { RoundedCornerShape(HomeCardCornerRadius) }
+private val HomeCardShape by squarable { ExactCornerShape(HomeCardCornerRadius) }
 private val CommunityThumbShape by squarable { RoundedCornerShape(12.dp) }
 private val CommunityCardScrim = Brush.verticalGradient(
     colors = listOf(
@@ -489,7 +491,7 @@ fun AllTimeHitsCard(
     Box(
         modifier = modifier
             .height(160.dp)
-            .clip(RoundedCornerShape(HomeCardCornerRadius))
+            .clip(ExactCornerShape(HomeCardCornerRadius))
     ) {
         val context = LocalContext.current
         val request = remember(context, item.thumbnail) {
@@ -935,13 +937,13 @@ fun HomeScreen(
             cover = when {
                 playlist == null -> null
                 playlist.id == "liked" -> { size ->
-                    LikedSongsThumbnail(size = size, shape = RoundedCornerShape(HomeCardCornerRadius))
+                    LikedSongsThumbnail(size = size, shape = ExactCornerShape(HomeCardCornerRadius))
                 }
                 else -> { size ->
                     PlaylistThumbnail(
                         thumbnails = playlist.thumbnails,
                         size = size,
-                        shape = RoundedCornerShape(HomeCardCornerRadius),
+                        shape = ExactCornerShape(HomeCardCornerRadius),
                         placeHolder = {
                             Icon(
                                 painter = painterResource(R.drawable.queue_music),
@@ -1459,6 +1461,8 @@ fun HomeScreen(
             }
 
             val homeGlassState = remember { GlassState() }
+            val edge = rememberOverscrollEffect()
+            val pulledDown = remember(edge) { { edge.pulledDown() } }
 
             Box(
                 modifier = Modifier
@@ -1476,7 +1480,8 @@ fun HomeScreen(
                         state = lazylistState,
                         contentPadding = PaddingValues(
                             bottom = LocalPlayerAwareWindowInsets.current.asPaddingValues().calculateBottomPadding()
-                        )
+                        ),
+                        overscrollEffect = edge,
                     ) {
                 if (showSourceSwitcher) {
                     item(key = "quick_source_switcher", contentType = "sourceSwitcher") {
@@ -1955,6 +1960,7 @@ fun HomeScreen(
                                 playerConnection = playerConnection,
                                 navController = navController,
                                 heroScrollProgressProvider = heroScrollProgressProvider,
+                                pulled = pulledDown,
                                 isLoading = isFirstLoad || starterSongs == null,
                                 hold = launchHold,
                                 gachaPool = gachaPool,
@@ -2218,7 +2224,7 @@ fun HomeScreen(
                                                             if (category.kind == HomeCategory.Kind.MoreLikeArtist) {
                                                                 CircleShape
                                                             } else {
-                                                                RoundedCornerShape(ThumbnailCornerRadius)
+                                                                ExactCornerShape(ThumbnailCornerRadius)
                                                             }
                                                         )
                                                 )
@@ -2374,7 +2380,7 @@ fun HomeScreen(
                                                 val shape = if (sectionData.endpoint?.isArtistEndpoint == true) {
                                                     CircleShape
                                                 } else {
-                                                    RoundedCornerShape(ThumbnailCornerRadius)
+                                                    ExactCornerShape(ThumbnailCornerRadius)
                                                 }
                                                 val iconRequest = remember(context, thumbnailUrl) {
                                                     val resized = thumbnailUrl.resize(96, 96)
@@ -2467,22 +2473,13 @@ fun HomeScreen(
                 com.mochyy.mochymusic.ui.utils.OwnScope {
                 val showHeroOverlay by remember(heroScrollProgressProvider) { derivedStateOf { heroScrollProgressProvider() > 0.01f } }
                 if (showHeroOverlay) {
-                    Box(
-                        modifier = Modifier
-                            .matchParentSize()
-                            .graphicsLayer {
-                                alpha = heroScrollProgressProvider().coerceIn(0f, 1f)
-                            }
-                    ) {
-                        ProgressiveGlassBackground(
-                            state = homeGlassState,
-                            maxBlurRadius = { 50f },
-                            foundationColor = backgroundColor,
-                            direction = BlurDirection.BottomToTop,
-                            steps = 3,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
+                    BarGlass(
+                        state = homeGlassState,
+                        progress = heroScrollProgressProvider,
+                        maxBlurRadius = 50f,
+                        page = backgroundColor,
+                        modifier = Modifier.matchParentSize(),
+                    )
 
                     val progressiveBar = com.mochyy.mochymusic.ui.component.rememberProgressiveBlur()
                     Box(

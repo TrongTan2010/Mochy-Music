@@ -5,7 +5,6 @@ package com.mochyy.mochymusic.ui.screens.settings
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -70,6 +69,7 @@ import com.mochyy.mochymusic.modules.browser.ModuleFeed
 import com.mochyy.mochymusic.ui.component.SettingsHighlight
 import com.mochyy.mochymusic.ui.component.containerTransformSource
 import com.mochyy.mochymusic.ui.component.rememberResourcePainter
+import com.mochyy.mochymusic.ui.motion.spring
 import com.mochyy.mochymusic.ui.screens.devices.DeviceIntegrationRoute
 import com.mochyy.mochymusic.ui.screens.settings.appmanager.AppManagerRoute
 import com.mochyy.mochymusic.ui.screens.settings.integrations.IntegrationsRoute
@@ -78,6 +78,7 @@ import com.mochyy.mochymusic.ui.screens.settings.modules.ModuleSettingsGridPages
 import com.mochyy.mochymusic.ui.screens.settings.modules.ModulesRoute
 import com.mochyy.mochymusic.ui.screens.settings.storage.StorageRoute
 import com.mochyy.mochymusic.ui.theme.InterFontFamily
+import com.mochyy.mochymusic.ui.theme.LookShapes
 import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
 import com.mochyy.mochymusic.ui.theme.squarable
 import kotlin.math.PI
@@ -212,15 +213,29 @@ internal fun LazyListScope.settingsGridItems(
             SettingsGridSectionTitle(
                 text = stringResource(R.string.settings_grid_section_behaviour_looks),
             )
-            SettingsGridCard(
-                title = stringResource(R.string.settings_customisation_category),
-                iconRes = R.drawable.palette,
-                selected = selected == "customisation_settings",
-                transformKey = if (enableExpandTransform) settingsCardTransformKey("customisation_settings") else null,
-                onClick = { openFromGridCard("customisation_settings") },
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                artwork = { CustomisationsCardArtwork() },
-            )
+                horizontalArrangement = Arrangement.spacedBy(SettingsGridGap),
+            ) {
+                SettingsGridCard(
+                    title = stringResource(R.string.settings_customisation_category),
+                    iconRes = R.drawable.palette,
+                    selected = selected == "customisation_settings",
+                    transformKey = if (enableExpandTransform) settingsCardTransformKey("customisation_settings") else null,
+                    onClick = { openFromGridCard("customisation_settings") },
+                    modifier = Modifier.weight(1f),
+                    artwork = { CustomisationsCardArtwork() },
+                )
+                SettingsGridCard(
+                    title = stringResource(R.string.settings_studio_1067_category),
+                    iconRes = R.drawable.sparks,
+                    selected = selected == com.mochyy.mochymusic.ui.screens.gesture.Studio1067Route,
+                    transformKey = if (enableExpandTransform) settingsCardTransformKey(com.mochyy.mochymusic.ui.screens.gesture.Studio1067Route) else null,
+                    onClick = { openFromGridCard(com.mochyy.mochymusic.ui.screens.gesture.Studio1067Route) },
+                    modifier = Modifier.weight(1f),
+                    artwork = { CustomisationsCardArtwork() },
+                )
+            }
         }
     }
 
@@ -431,15 +446,29 @@ internal fun SettingsGridContent(
             text = stringResource(R.string.settings_grid_section_behaviour_looks),
         )
         Column(verticalArrangement = Arrangement.spacedBy(SettingsGridGap)) {
-            SettingsGridCard(
-                title = stringResource(R.string.settings_customisation_category),
-                iconRes = R.drawable.palette,
-                selected = selected == "customisation_settings",
-                transformKey = if (enableExpandTransform) settingsCardTransformKey("customisation_settings") else null,
-                onClick = { openFromGridCard("customisation_settings") },
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                artwork = { CustomisationsCardArtwork() },
-            )
+                horizontalArrangement = Arrangement.spacedBy(SettingsGridGap),
+            ) {
+                SettingsGridCard(
+                    title = stringResource(R.string.settings_customisation_category),
+                    iconRes = R.drawable.palette,
+                    selected = selected == "customisation_settings",
+                    transformKey = if (enableExpandTransform) settingsCardTransformKey("customisation_settings") else null,
+                    onClick = { openFromGridCard("customisation_settings") },
+                    modifier = Modifier.weight(1f),
+                    artwork = { CustomisationsCardArtwork() },
+                )
+                SettingsGridCard(
+                    title = stringResource(R.string.settings_studio_1067_category),
+                    iconRes = R.drawable.sparks,
+                    selected = selected == com.mochyy.mochymusic.ui.screens.gesture.Studio1067Route,
+                    transformKey = if (enableExpandTransform) settingsCardTransformKey(com.mochyy.mochymusic.ui.screens.gesture.Studio1067Route) else null,
+                    onClick = { openFromGridCard(com.mochyy.mochymusic.ui.screens.gesture.Studio1067Route) },
+                    modifier = Modifier.weight(1f),
+                    artwork = { CustomisationsCardArtwork() },
+                )
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(SettingsGridGap),
@@ -732,8 +761,8 @@ internal fun SettingsViewSwitcher(
     val pillHeight = 42.dp
     val innerPad = 4.dp
     val segmentWidth = (pillWidth - innerPad * 2) / 2
-    val pillShape = remember { RoundedCornerShape(21.dp) }
-    val thumbShape = remember { RoundedCornerShape(17.dp) }
+    val pillShape = remember(LookShapes.roundness) { RoundedCornerShape(21.dp) }
+    val thumbShape = remember(LookShapes.roundness) { RoundedCornerShape(17.dp) }
 
     // keep the state object so sliding only invalidates the draw layer
     val slideFraction = animateFloatAsState(

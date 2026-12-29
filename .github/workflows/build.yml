@@ -69,7 +69,7 @@ jobs:
 
       - name: Test Pack Modules
         run: |
-          ./gradlew :modules:spotify:test :modules:soundcloud:test --no-configuration-cache --console=plain --warning-mode summary
+          ./gradlew :modules:api:test :modules:bridge:test :modules:spotify:test :modules:soundcloud:test --no-configuration-cache --console=plain --warning-mode summary
 
       - name: Compile Spotify & SoundCloud .mochypck Packs
         env:
@@ -94,6 +94,10 @@ jobs:
             --tests "com.mochyy.mochymusic.playback.ProviderSwitchTest" \
             --tests "com.mochyy.mochymusic.playback.QualityAutoUpgradeTest" \
             --tests "com.mochyy.mochymusic.playback.custom.WidevinePsshExtractorsFactoryTest" \
+            --tests "com.mochyy.mochymusic.modules.skin.SkinBarParserTest" \
+            --tests "com.mochyy.mochymusic.modules.skin.SkinOverlayParserTest" \
+            --tests "com.mochyy.mochymusic.ui.player.customize.CoverPlaceTest" \
+            --tests "com.mochyy.mochymusic.modules.graph.SignalChainTest" \
             --tests "com.mochyy.mochymusic.i18n.LanguageResourcesTest" \
             --tests "com.mochyy.mochymusic.security.AppSecurityHardeningTest" \
             --no-configuration-cache --console=plain --warning-mode summary
@@ -136,20 +140,20 @@ jobs:
           set -euo pipefail
           mkdir -p release-assets
           ARM64_APK=$(ls app/build/outputs/apk/arm64Foss/release/*.apk | head -n 1)
-          cp "$ARM64_APK" release-assets/MochyMusic-v1.8.11_arm64-v8a.apk
+          cp "$ARM64_APK" release-assets/MochyMusic-v1.9.0_arm64-v8a.apk
           cp apk-generated/packs/mochy-spotify.mochypck release-assets/mochy-spotify.mochypck
           cp apk-generated/packs/mochy-soundcloud.mochypck release-assets/mochy-soundcloud.mochypck
-          TAG="v1.8.11"
-          TITLE="Mochy Music v1.8.11 (Fix SoundCloud API v2 404 Endpoints, System Playlists & Streaming CDN)"
-          NOTES="Mochy Music v1.8.11 (${GITHUB_SHA::8}) — Khắc phục triệt để lỗi SoundCloud api-v2.soundcloud.com bắn 404 hàng loạt (mochy-soundcloud v1.3.6):
+          TAG="v1.9.0"
+          TITLE="Mochy Music v1.9.0 (Mochy 10.6.7 Base + Menu Tuỳ biến 10.6.7 + 1-Tap Pearmochy 2.3.2 & Deep Mix 1.0.0)"
+          NOTES="Mochy Music v1.9.0 (${GITHUB_SHA::8}) — Hợp nhất đầy đủ nền Mochy 10.6.7 stable mới nhất + Menu Tuỳ biến 10.6.7 riêng + hỗ trợ 1 chạm Pearmochy 2.3.2 & Deep Mix 1.0.0:
 
-          • Thay toàn bộ endpoint SoundCloud API v2 đã bị SoundCloud khai tử (404):
-            - /me/likes/tracks (404) -> /users/{userId}/track_likes (tự lấy & cache userId từ /me).
-            - /me/playlists (404) -> /me/library/all kèm fallback /users/{userId}/playlists (lấy đủ cả playlist tự tạo, playlist đã thích và system-playlist).
-            - 5 mục /charts theo thể loại đã chết (404) -> /system-playlists/soundcloud:system-playlists:trending-by-genre:* (all-genres, electronic, pop, hip-hop, trap) kèm /charts/selections chính chủ.
-          • Hỗ trợ parse system-playlist trong /mixed-selections (Trending by genre) & resolveLink thay vì bị rớt do ID dạng chuỗi.
-          • Bỏ qua transcoding abr_sq (audio/mpegurl) đang trả 404 khi bài có sẵn HLS AAC / MP3 hoạt động, và bổ sung domain streaming CDN mới playback.media-streaming.soundcloud.cloud vào mochy-domains.txt.
-          • Ký release keystore cố định (cài đè trực tiếp lên v1.3.2+)."
+          • Nền Mochy 10.6.7 stable chính thức (4109d849):
+            - Animation Curves (đồ thị Spring/Curve riêng cho Sheets, Player, Pages, Bars, Tabs, Taps, Fades), Bo góc toàn hệ thống (0px–45px), Bìa tràn viền Full edge to edge (Adaptive / Always full + tay kéo dọc), Medium Blur + Live Blur sau thanh điều khiển, Menu bung kiểu giọt kính lỏng, nút tròn morph từ mini player, vuốt đóng trang theo ngón tay, BeatNet Crossmix & CrossmixModule API, vuốt bài hát Full swipe + nút thứ hai, App Nodes signal path, tối ưu vẽ lại khung hình và sửa lời bài hát v8.
+          • Menu Tuỳ biến 10.6.7 riêng (Mochy 10.6.7 Studio):
+            - Mở trực tiếp từ Cài đặt hoặc banner đầu trang Tuỳ biến, gom gọn toàn bộ hiệu ứng & cài đặt mới của 10.6.7 vào một nơi duy nhất.
+            - Hỗ trợ cài đặt 1 chạm trực tiếp từ GitHub Releases chính chủ cho Pearmochy 2.3.2 (Liquid Glass UI & Lock Screen) và Deep Mix 1.0.0 (Engine Crossmix AI) kèm công tắc bật/tắt & chọn Engine ngay trong menu.
+          • Giữ nguyên 100% tính năng riêng của bản fork:
+            - Pack Spotify v3.6.3 (Widevine MP4 Free/Premium) & SoundCloud v1.3.6 (đã sửa sạch 404 api-v2 & CDN mới), bộ chọn nguồn trang chủ, kiểu Mini Player/Home/Player, hiệu ứng nảy lò xo, chủ đề ngày lễ & ký release keystore cố định (cài đè trực tiếp)."
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \
             --title "$TITLE" \
             --notes "$NOTES"

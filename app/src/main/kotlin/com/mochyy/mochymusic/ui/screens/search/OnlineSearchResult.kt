@@ -1807,7 +1807,7 @@ internal fun SearchStatusMessage(
                     ),
                     color = SearchColors.Primary,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(100.dp))
+                        .clip(RoundedCornerShape(50))
                         .background(Color.White.copy(alpha = 0.10f))
                         .clickable(onClick = onAction)
                         .padding(horizontal = 18.dp, vertical = 8.dp),

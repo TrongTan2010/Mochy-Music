@@ -4,8 +4,7 @@ package com.mochyy.mochymusic.ui.component
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring as exactSpring
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.Composable
@@ -29,6 +28,10 @@ import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.mochyy.mochymusic.constants.BounceIntensity
+import com.mochyy.mochymusic.ui.motion.MotionGroup
+import com.mochyy.mochymusic.ui.motion.curved
+import com.mochyy.mochymusic.ui.motion.spring
+import com.mochyy.mochymusic.ui.motion.tween
 import com.mochyy.mochymusic.ui.theme.LookShapes
 import com.mochyy.mochymusic.ui.theme.LookTheme
 import com.mochyy.mochymusic.ui.utils.AppMotion
@@ -53,29 +56,29 @@ internal val NavRowPadding = NavHighlightInset - NavHighlightGap / 2
 private fun navHighlightLead(): androidx.compose.animation.core.SpringSpec<Float> {
     val b = AppMotion.effectiveBounceIntensity
     return when (b) {
-        BounceIntensity.OFF -> spring(dampingRatio = 1f, stiffness = 540f)
-        BounceIntensity.LIGHT -> spring(dampingRatio = 0.76f, stiffness = 460f)
-        BounceIntensity.MEDIUM -> spring(dampingRatio = 0.56f, stiffness = 400f)
-        BounceIntensity.STRONG -> spring(dampingRatio = 0.44f, stiffness = 350f)
+        BounceIntensity.OFF -> exactSpring(dampingRatio = 1f, stiffness = 540f)
+        BounceIntensity.LIGHT -> exactSpring(dampingRatio = 0.76f, stiffness = 460f)
+        BounceIntensity.MEDIUM -> exactSpring(dampingRatio = 0.56f, stiffness = 400f)
+        BounceIntensity.STRONG -> exactSpring(dampingRatio = 0.44f, stiffness = 350f)
     }
 }
 
 private fun navHighlightTrail(): androidx.compose.animation.core.SpringSpec<Float> {
     val b = AppMotion.effectiveBounceIntensity
     return when (b) {
-        BounceIntensity.OFF -> spring(dampingRatio = 1f, stiffness = 420f)
-        BounceIntensity.LIGHT -> spring(dampingRatio = 0.78f, stiffness = 240f)
-        BounceIntensity.MEDIUM -> spring(dampingRatio = 0.58f, stiffness = 190f)
-        BounceIntensity.STRONG -> spring(dampingRatio = 0.46f, stiffness = 165f)
+        BounceIntensity.OFF -> exactSpring(dampingRatio = 1f, stiffness = 420f)
+        BounceIntensity.LIGHT -> exactSpring(dampingRatio = 0.78f, stiffness = 240f)
+        BounceIntensity.MEDIUM -> exactSpring(dampingRatio = 0.58f, stiffness = 190f)
+        BounceIntensity.STRONG -> exactSpring(dampingRatio = 0.46f, stiffness = 165f)
     }
 }
 
-private val NavDragFollowSpring = spring<Float>(dampingRatio = 0.75f, stiffness = 620f)
+private val NavDragFollowSpring = exactSpring<Float>(dampingRatio = 0.75f, stiffness = 620f)
 
 // rising under a finger overshoots gently; settling back uses the active bounce spring
 private fun pillRise(): androidx.compose.animation.core.SpringSpec<Float> {
     val b = AppMotion.effectiveBounceIntensity
-    return spring(
+    return exactSpring(
         dampingRatio = b.pressReleaseDamping.coerceIn(0.44f, 1f),
         stiffness = if (b == BounceIntensity.OFF) 520f else 360f,
     )
@@ -83,7 +86,7 @@ private fun pillRise(): androidx.compose.animation.core.SpringSpec<Float> {
 
 private fun pillSettle(): androidx.compose.animation.core.SpringSpec<Float> {
     val b = AppMotion.effectiveBounceIntensity
-    return spring(
+    return exactSpring(
         dampingRatio = b.pressReleaseDamping.coerceIn(0.42f, 1f),
         stiffness = if (b == BounceIntensity.OFF) 460f else b.overscrollStiffness * 0.85f,
     )
@@ -105,11 +108,24 @@ internal fun rubberBandTabPosition(rawPos: Float, tabCount: Int, maxOvershoot: F
     }
 }
 
+private val NavHighlightLead by curved(MotionGroup.TABS) { MotionGroup.TABS.spring<Float>(dampingRatio = 0.93f, stiffness = 560f) }
+private val NavHighlightTrail by curved(MotionGroup.TABS) { MotionGroup.TABS.spring<Float>(dampingRatio = 0.95f, stiffness = 270f) }
+private val PillRise by curved(MotionGroup.TABS) { MotionGroup.TABS.spring<Float>(dampingRatio = 0.74f, stiffness = 420f) }
+private val PillSettle by curved(MotionGroup.TABS) { MotionGroup.TABS.spring<Float>(dampingRatio = 0.88f, stiffness = 260f) }
+
 // after a plain tap the tab's own click picks the page; if nothing changes by then, the pill goes back to the lit tab
 private const val TapSettleMs = 450L
 
 /** what a look's glass hears about the pill, in the bar's own pixels, read while drawing */
-class ChromePill(val rect: Rect, val shown: Float, val lift: Float)
+class ChromePill(
+    val rect: Rect,
+    val shown: Float,
+    val lift: Float,
+    val tabs: Int = 0,
+    /** the middle of the first tab, and how far the next one is from it */
+    val firstTab: Float = 0f,
+    val tabStep: Float = 0f,
+)
 
 /** where the pill is, in tabs: its back and front edges, how shown it is, and how lifted by a finger */
 @Stable
@@ -131,7 +147,8 @@ internal class NavPillState(initial: Int) {
     /** the pill as a bar's glass sees it, for a row sitting [rowPadding] in from both of the bar's ends */
     fun forGlass(barSize: Size, rowPadding: Float, tabCount: Int, density: Density): ChromePill? {
         val rect = rect(Size(barSize.width - rowPadding * 2f, barSize.height), tabCount, density) ?: return null
-        return ChromePill(rect.translate(rowPadding, 0f), shown.value, lift.value)
+        val step = (barSize.width - rowPadding * 2f) / tabCount
+        return ChromePill(rect.translate(rowPadding, 0f), shown.value, lift.value, tabCount, rowPadding + step / 2f, step)
     }
 
     /** how much the lifted lens sits over tab [index], 0 to 1, for a tab that lights up under it; read while drawing */
@@ -165,7 +182,7 @@ internal fun rememberNavPill(selectedIndex: Int): NavPillState {
     val pill = remember { NavPillState(selectedIndex) }
     LaunchedEffect(selectedIndex) {
         if (selectedIndex < 0) {
-            smoothFrames { pill.shown.animateTo(0f, tween(200)) }
+            smoothFrames { pill.shown.animateTo(0f, MotionGroup.TABS.tween(200)) }
             return@LaunchedEffect
         }
         val target = selectedIndex.toFloat()
@@ -174,7 +191,7 @@ internal fun rememberNavPill(selectedIndex: Int): NavPillState {
             pill.start.snapTo(target)
             pill.end.snapTo(target)
         }
-        launch { smoothFrames { pill.shown.animateTo(1f, tween(200)) } }
+        launch { smoothFrames { pill.shown.animateTo(1f, MotionGroup.TABS.tween(200)) } }
         pill.moveTo(target)
     }
     return pill
@@ -187,7 +204,7 @@ internal fun Modifier.navHighlight(pill: NavPillState, tabCount: Int, drawn: () 
     val lift = pill.lift.value
     // lifted, it swells a little past its slot and brightens, as if it rose off the bar
     val grow = lift * 3.dp.toPx()
-    val corner = if (LookShapes.square) 0f else rect.height / 2f + grow
+    val corner = LookShapes.pill(rect.height + grow * 2f)
     val line = LookTheme.line
     val width = LookTheme.outline.toPx()
     if (line != null && width > 0f) {

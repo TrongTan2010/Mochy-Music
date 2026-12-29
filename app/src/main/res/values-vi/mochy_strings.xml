@@ -1162,4 +1162,7 @@
     <string name="floating_lyrics_never">Không hiện lại</string>
     <string name="floating_lyrics_turned_off">Lời bài hát nổi đã tắt. Bạn có thể bật lại trong Cài đặt.</string>
     <string name="floating_lyrics_permission">Cho phép Mochy hiển thị trên các ứng dụng khác để lời bài hát có thể nổi</string>
+    <string name="crossmix_engine_title">Bộ máy trộn (Engine)</string>
+    <string name="crossmix_engine_choose">Chọn bộ máy Crossmix</string>
+    <string name="crossmix_engine_mochy">Mochy</string>
 </resources>

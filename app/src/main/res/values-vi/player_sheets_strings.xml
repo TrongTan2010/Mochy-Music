@@ -378,4 +378,8 @@
     <string name="ps_translate_mode_romanized">La-tinh hóa (chữ La-tinh)</string>
     <string name="ps_translate_wishes">Yêu cầu của bạn cho AI</string>
     <string name="ps_translate_wishes_hint">vd: giọng thân mật, giữ nhịp hát được, để nguyên tên riêng</string>
+    <string name="ps_cover_mode">Chế độ bìa</string>
+    <string name="ps_cover_mode_adaptive">Thích ứng</string>
+    <string name="ps_cover_mode_full">Luôn tràn viền</string>
+    <string name="ps_cover_pull">Kéo để hạ ảnh bìa xuống</string>
 </resources>
