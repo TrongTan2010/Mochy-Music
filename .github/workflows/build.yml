@@ -86,6 +86,7 @@ jobs:
         run: |
           ./gradlew :app:testArm64FossDebugUnitTest \
             --tests "com.mochyy.mochymusic.ui.component.ColorOs17ChromePhysicsTest" \
+            --tests "com.mochyy.mochymusic.ui.component.LiquidGlassEngineTest" \
             --tests "com.mochyy.mochymusic.ui.component.SpringOverscrollPhysicsTest" \
             --tests "com.mochyy.mochymusic.ui.holiday.HolidayResolverTest" \
             --tests "com.mochyy.mochymusic.backup.GoogleDriveOAuthTest" \
@@ -141,20 +142,26 @@ jobs:
           set -euo pipefail
           mkdir -p release-assets
           ARM64_APK=$(ls app/build/outputs/apk/arm64Foss/release/*.apk | head -n 1)
-          cp "$ARM64_APK" release-assets/MochyMusic-v1.9.2_arm64-v8a.apk
+          cp "$ARM64_APK" release-assets/MochyMusic-v1.10.0_arm64-v8a.apk
           cp apk-generated/packs/mochy-spotify.mochypck release-assets/mochy-spotify.mochypck
           cp apk-generated/packs/mochy-soundcloud.mochypck release-assets/mochy-soundcloud.mochypck
-          TAG="v1.9.2"
-          TITLE="Mochy Music v1.9.2 (Tìm kiếm YouTube ẩn danh 100% — Không còn spam Lịch sử tìm kiếm YouTube)"
-          NOTES="Mochy Music v1.9.2 (${GITHUB_SHA::8}) — Sửa triệt để tình trạng spam Lịch sử tìm kiếm nhạc trên tài khoản YouTube Google:
+          TAG="v1.10.0"
+          TITLE="Mochy Music v1.10.0 (Làm lại hệ thống Liquid Glass quang học chuẩn iOS 26 toàn app)"
+          NOTES="Mochy Music v1.10.0 (${GITHUB_SHA::8}) — Thiết kế lại hoàn toàn hệ thống Liquid Glass theo quang học iOS 26 toàn hệ thống:
 
-          • Tìm kiếm YouTube ẩn danh hoàn toàn không cookie (AnonymousYouTubeSearch):
-            - Toàn bộ truy vấn tìm kiếm YouTube (tìm trực tiếp, gợi ý khi gõ, tự đổi MV sang bài hát trên Trang chủ, dò MV nền, đồng bộ lời, chuyển nguồn/radio từ Spotify & SoundCloud sang YouTube) chạy qua client InnerTube không cookie (CookieJar.NO_COOKIES), tuyệt đối không gửi Cookie, Authorization, X-Goog-AuthUser, X-Goog-PageId hay visitorData tài khoản Google.
-            - Vẫn giữ nguyên 100% đăng nhập cho cá nhân hoá Trang chủ, bài hát đã thích, đồng bộ Playlist/Thư viện và phát nhạc Premium.
-            - Thêm công tắc \"Tìm kiếm ẩn danh (không lưu lịch sử YouTube)\" (bật sẵn) trong Cài đặt → Nhập & đồng bộ → YouTube.
-          • Giảm tải truy vấn ngầm thừa:
-            - Tăng nhẹ độ trễ gợi ý khi gõ (120ms → 260ms, tối thiểu 2 ký tự) và giới hạn luồng dò bản nhạc song song trên Trang chủ để tiết kiệm mạng & pin hơn.
-          • Giữ đầy đủ mọi tính năng từ v1.9.1 (1 menu Tuỳ biến duy nhất, Kính lỏng, Menu giọt kính, Nút thấu kính, Màn hình khoá Kính lỏng, Deep Mix 1.0 trong Crossmix, Spotify v3.6.3 & SoundCloud v1.3.6)."
+          • Engine Liquid Glass quang học thế hệ mới (LiquidGlassEngine):
+            - Shader AGSL vòm kính lồi tính độ dốc thực (khúc xạ Snell hai vùng: phóng nhẹ tâm kính + bẻ cong ôm viền ngoài mượt, kẹp toạ độ sạch không đen mép).
+            - Tán sắc lăng kính 3 kênh R/G/B tập trung đúng ở mép cong và thấu kính tab (giữ tâm kính luôn sắc nét 100%).
+            - Viền phản chiếu Fresnel 2 nguồn sáng (chính trên-trái + phụ dưới-phải) kết hợp ánh sáng tụ caustic nhẹ đáy kính.
+            - Tự cân bằng độ tương phản theo độ sáng ảnh bìa phía sau: vẫn trong sâu trên nền OLED đen nhưng tự làm dịu vùng nền quá sáng để chữ và icon trắng luôn rõ nét.
+            - Hỗ trợ mượt cả Android 13+ (RuntimeShader gốc) và Android 10-12 (GLES 3.0 qua AgslTranspiler).
+          • Phủ đồng bộ toàn hệ thống:
+            - Thanh điều hướng (Dock): bổ sung thấu kính khúc xạ trực tiếp icon tab khi nhấn/kéo pill (throughGlass) + đèn kính theo ngón tay (FingerLamp).
+            - Mini Player nổi: hiệu ứng đèn kính theo ngón tay và khúc xạ quang học đồng bộ.
+            - Nút tròn, Menu giọt kính, Công tắc/Thanh trượt/Phân đoạn thấu kính và Màn hình khoá Kính lỏng (cả thẻ phát nhạc lẫn 2 nút tròn Đèn pin & Mở khoá).
+          • Điều khiển mới trong Tuỳ biến (chuẩn OLED đơn sắc Mochy):
+            - 3 chế độ Preset nhanh: Mờ sương / Cân bằng / Trong suốt.
+            - 2 thanh trượt chính: Độ khúc xạ (0%-100%) và Độ mờ kính (0%-100%), kèm preview quang học trực tiếp."
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \
             --title "$TITLE" \
             --notes "$NOTES"

@@ -532,72 +532,102 @@ private val NavPreviewScreen = Brush.verticalGradient(0f to FrameFill, 0.13f to 
 private val NavPreviewLip = Color(0xFF414143)
 private val NavPreviewIcon = Color(0xFFD9D9D9)
 
-// live monochrome preview of liquid glass refraction on floating buttons and bottom nav pill
+// live optical preview of iOS 26 liquid glass refraction, prism rim glint, blur diffusion and sliding lens pill
 @Composable
-internal fun LiquidGlassPreview(enabled: Boolean, liquidness: Float) {
+internal fun LiquidGlassPreview(enabled: Boolean, refraction: Float, blur: Float) {
     val onScreen = rememberOnScreen()
     val held = rememberPicturesHeld(onScreen)
     val time = rememberLabTime(held)
-    val liq = if (enabled) liquidness.coerceIn(0f, 1f) else 0f
+    val ref = if (enabled) refraction.coerceIn(0f, 1f) else 0f
+    val fr = if (enabled) blur.coerceIn(0f, 1f) else 0.85f
     Box(Modifier.fillMaxSize().trackOnScreen(onScreen).background(FrameFill)) {
         Canvas(Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
             val phase: Float = (time.value * 0.55f) % 1f
             val slide: Float = kotlin.math.sin(phase * (kotlin.math.PI * 2.0).toFloat()) * 0.5f + 0.5f
-            // subtle cover blocks scrolling underneath so the glass pill's translucency reads immediately
             val cardW = w * 0.36f
             val cardH = cardW * 1.05f
             val pad = w * 0.10f
+            // vibrant cover tiles behind the glass so optical blur & refraction difference reads at a glance
             drawRoundRect(
-                color = Color(0xFF3E3E42),
+                brush = PreviewArt,
                 topLeft = Offset(pad, h * 0.12f),
                 size = Size(cardW, cardH),
                 cornerRadius = CornerRadius(7.dp.toPx()),
+                alpha = 0.72f,
             )
             drawRoundRect(
-                color = Color(0xFF525258),
+                brush = PreviewTile,
                 topLeft = Offset(pad + cardW + 6.dp.toPx(), h * 0.12f),
                 size = Size(cardW, cardH),
                 cornerRadius = CornerRadius(7.dp.toPx()),
+                alpha = 0.72f,
             )
             drawRoundRect(
-                color = Color(0xFF343438),
+                brush = PreviewArt,
                 topLeft = Offset(pad, h * 0.12f + cardH + 6.dp.toPx()),
-                size = Size(w - pad * 2f, h * 0.24f),
+                size = Size(w - pad * 2f, h * 0.34f),
                 cornerRadius = CornerRadius(8.dp.toPx()),
+                alpha = 0.55f,
             )
-            // floating circular glass button at top-right with soft rim + specular sheen
+            // floating circular optical glass button with dual-angle Fresnel rim
             val btnR = 11.dp.toPx()
             val btnC = Offset(w - pad - btnR, h * 0.22f)
             drawCircle(
-                color = Color.White.copy(alpha = 0.10f + 0.08f * liq),
+                color = Color(0xFF141416).copy(alpha = 0.32f + 0.44f * fr),
                 radius = btnR,
                 center = btnC,
             )
             drawCircle(
-                color = Color.White.copy(alpha = 0.22f + 0.46f * liq),
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.28f + 0.54f * ref),
+                        Color.White.copy(alpha = 0.08f + 0.12f * ref),
+                        Color.White.copy(alpha = 0.22f + 0.36f * ref),
+                    ),
+                    start = Offset(btnC.x - btnR, btnC.y - btnR),
+                    end = Offset(btnC.x + btnR, btnC.y + btnR),
+                ),
                 radius = btnR - 0.6.dp.toPx(),
                 center = btnC,
-                style = Stroke(1.1.dp.toPx()),
+                style = Stroke(1.15.dp.toPx()),
             )
-            // bottom floating glass capsule + moving lit tab lens pill
-            val pillH = 22.dp.toPx()
+            // bottom floating glass capsule + optical refracted tab lens pill
+            val pillH = 23.dp.toPx()
             val pillTop = h - pillH - 10.dp.toPx()
             val pillLeft = 7.dp.toPx()
             val pillW = w - pillLeft * 2f
             drawRoundRect(
-                color = Color(0xFF18181A).copy(alpha = 0.86f - 0.26f * liq),
+                color = Color(0xFF141416).copy(alpha = 0.28f + 0.58f * fr),
                 topLeft = Offset(pillLeft, pillTop),
                 size = Size(pillW, pillH),
                 cornerRadius = CornerRadius(pillH / 2f),
             )
+            // subtle chromatic bevel sheen scaled by refraction
+            if (enabled && ref > 0.12f) {
+                drawRoundRect(
+                    brush = Brush.linearGradient(
+                        colors = listOf(
+                            Color(0xFF9CD4FF).copy(alpha = 0.26f * ref),
+                            Color.White.copy(alpha = 0.12f * ref),
+                            Color(0xFFFFB5D6).copy(alpha = 0.22f * ref),
+                        ),
+                        start = Offset(pillLeft, pillTop),
+                        end = Offset(pillLeft + pillW, pillTop + pillH),
+                    ),
+                    topLeft = Offset(pillLeft + 1.2.dp.toPx(), pillTop + 1.2.dp.toPx()),
+                    size = Size(pillW - 2.4.dp.toPx(), pillH - 2.4.dp.toPx()),
+                    cornerRadius = CornerRadius(pillH / 2f),
+                    style = Stroke(1.4.dp.toPx()),
+                )
+            }
             drawRoundRect(
                 brush = Brush.linearGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = 0.24f + 0.48f * liq),
-                        Color.White.copy(alpha = 0.10f + 0.14f * liq),
-                        Color.White.copy(alpha = 0.20f + 0.34f * liq),
+                        Color.White.copy(alpha = 0.24f + 0.58f * ref),
+                        Color.White.copy(alpha = 0.08f + 0.12f * ref),
+                        Color.White.copy(alpha = 0.20f + 0.36f * ref),
                     ),
                     start = Offset(pillLeft, pillTop),
                     end = Offset(pillLeft + pillW, pillTop + pillH),
@@ -607,23 +637,23 @@ internal fun LiquidGlassPreview(enabled: Boolean, liquidness: Float) {
                 cornerRadius = CornerRadius(pillH / 2f),
                 style = Stroke(1.1.dp.toPx()),
             )
-            val lensW = pillW * 0.42f
+            val lensW = pillW * (0.40f + 0.05f * ref)
             val lensH = pillH - 5.dp.toPx()
             val lensX = pillLeft + 2.5.dp.toPx() + (pillW - lensW - 5.dp.toPx()) * slide
             val lensY = pillTop + 2.5.dp.toPx()
             drawRoundRect(
-                color = Color.White.copy(alpha = 0.18f + 0.14f * liq),
+                color = Color.White.copy(alpha = 0.15f + 0.14f * ref),
                 topLeft = Offset(lensX, lensY),
                 size = Size(lensW, lensH),
                 cornerRadius = CornerRadius(lensH / 2f),
             )
             if (enabled) {
                 drawRoundRect(
-                    color = Color.White.copy(alpha = 0.35f + 0.45f * liq),
+                    color = Color.White.copy(alpha = 0.32f + 0.52f * ref),
                     topLeft = Offset(lensX + 0.5.dp.toPx(), lensY + 0.5.dp.toPx()),
                     size = Size(lensW - 1.dp.toPx(), lensH - 1.dp.toPx()),
                     cornerRadius = CornerRadius(lensH / 2f),
-                    style = Stroke(0.9.dp.toPx()),
+                    style = Stroke(0.95.dp.toPx()),
                 )
             }
         }

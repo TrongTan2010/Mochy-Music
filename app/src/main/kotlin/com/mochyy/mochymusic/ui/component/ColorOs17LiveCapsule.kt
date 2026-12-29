@@ -802,6 +802,8 @@ private fun ColorOs17LiveCapsule(
         }
     }
 
+    val capsuleLamp = rememberFingerLamp()
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -822,6 +824,11 @@ private fun ColorOs17LiveCapsule(
                 }
             }
             .press3D(maxTilt = 3.5f, pressedScale = 0.95f)
+            .carriesLamp(capsuleLamp) {
+                miniStyle != MiniPlayerStyle.MINIMAL_OLED &&
+                    miniStyle != MiniPlayerStyle.DYNAMIC_ISLAND &&
+                    miniStyle != MiniPlayerStyle.YOUTUBE_MUSIC_BAR
+            }
             .then(if (drawShadow) Modifier.dropShadow(capsuleShape, ChromeShadow) else Modifier)
             .clip(capsuleShape)
             .drawWithContent {
@@ -974,6 +981,9 @@ private fun ColorOs17LiveCapsule(
                     fallbackBlur = true,
                     obscured = obscured,
                 )
+                if (capsuleLamp != null) {
+                    Spacer(Modifier.fillMaxSize().litBy(capsuleLamp))
+                }
                 com.mochyy.mochymusic.ui.holiday.HolidayDockOverlay(
                     obscured = obscured,
                     modifier = Modifier.fillMaxSize(),

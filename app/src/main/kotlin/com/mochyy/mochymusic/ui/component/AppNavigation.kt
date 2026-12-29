@@ -263,6 +263,8 @@ fun AppNavigationBar(
     val pill = rememberNavPill(selectedIndex)
     // a look's glass can draw its own edge and its own pill, and then mochy leaves its hairline, shadow or highlight out
     val moduleGlass = rememberChromeModuleGlass()
+    val dockLamp = rememberFingerLamp()
+    val tabsLensGlass = moduleGlass?.takeIf { it.isNative && it.shader != null && it.onTabs && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU }
     val density = LocalDensity.current
     val glassPill = remember(pill, tabCount, density) {
         { bar: Size -> pill.forGlass(bar, with(density) { NavRowPadding.toPx() }, tabCount, density) }
@@ -394,6 +396,7 @@ fun AppNavigationBar(
                             }
                         }
                         .press3D(maxTilt = 3.5f, pressedScale = 0.95f)
+                        .carriesLamp(dockLamp) { !mergesMini || compactFold() < 0.05f }
                         .then(if (moduleGlass?.shadow == false) Modifier else Modifier.dropShadow(NavBarShape, ChromeShadow))
                         .overlayEdge(NavBarShape, deepest = 6.dp, isTabBar = true)
                         .clip(NavBarShape)
@@ -432,6 +435,9 @@ fun AppNavigationBar(
                         pill = liveGlassPill,
                         obscured = obscured,
                     )
+                    if (dockLamp != null) {
+                        Spacer(Modifier.fillMaxSize().litBy(dockLamp))
+                    }
 
                     com.mochyy.mochymusic.ui.holiday.HolidayDockOverlay(
                         obscured = { obscured() || (mergesMini && !hasCollapsedLeftOrb && compactFold() > 0.7f) },
@@ -440,6 +446,11 @@ fun AppNavigationBar(
 
                     Row(
                         modifier = Modifier
+                            .then(
+                                if (tabsLensGlass != null && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                                    Modifier.throughGlass(tabsLensGlass, liveGlassPill, Color.White)
+                                } else Modifier
+                            )
                             .then(
                                 if (mergesMini) {
                                     Modifier.keepBuiltInTabsCentered(

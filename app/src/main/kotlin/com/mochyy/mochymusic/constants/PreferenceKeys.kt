@@ -162,9 +162,11 @@ enum class AppUiLook(
 val AppUiLookKey = stringPreferencesKey("appUiLook")
 val AppLookAutoLayoutKey = booleanPreferencesKey("appLookAutoLayout")
 
-// Built-in Pearmochy-inspired liquid glass, drop-of-glass popups, and glass-lens controls (styled in Mochy monochrome)
+// Built-in iOS 26-inspired optical liquid glass, drop-of-glass popups, and glass-lens controls (styled in Mochy monochrome)
 val NativeLiquidGlassKey = booleanPreferencesKey("nativeLiquidGlass")
 val NativeLiquidnessKey = floatPreferencesKey("nativeLiquidness")
+val NativeGlassRefractionKey = floatPreferencesKey("nativeGlassRefraction")
+val NativeGlassBlurKey = floatPreferencesKey("nativeGlassBlur")
 val NativeGlassButtonsKey = booleanPreferencesKey("nativeGlassButtons")
 val NativeGlassPopupsKey = booleanPreferencesKey("nativeGlassPopups")
 val NativePopupGrowKey = stringPreferencesKey("nativePopupGrow")

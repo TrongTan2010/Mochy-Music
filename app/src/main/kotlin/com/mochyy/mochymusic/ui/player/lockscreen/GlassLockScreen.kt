@@ -88,8 +88,12 @@ import com.mochyy.mochymusic.ui.component.GlassState
 import com.mochyy.mochymusic.ui.component.LiquidSurface
 import com.mochyy.mochymusic.ui.component.LocalBlurQuality
 import com.mochyy.mochymusic.ui.component.glassRoot
+import com.mochyy.mochymusic.ui.component.liquidPress
 import com.mochyy.mochymusic.ui.component.rememberGlassBlurAvailable
+import com.mochyy.mochymusic.ui.component.rememberLiquidTouch
 import com.mochyy.mochymusic.ui.component.rememberSurfaceGlass
+import com.mochyy.mochymusic.ui.component.touchLight
+import com.mochyy.mochymusic.modules.skin.ActiveSkin
 import com.mochyy.mochymusic.ui.motion.spring
 import com.mochyy.mochymusic.ui.motion.tween
 import com.mochyy.mochymusic.ui.player.flagship.BlurredCoverPicture
@@ -333,32 +337,36 @@ fun GlassLockScreen(
             val cardCornerPx = with(density) { GlassCardCorner.toPx() }
             val cardBlurPx = with(density) { 24.dp.toPx() }
             val cardShape = RoundedCornerShape(GlassCardCorner)
+            val cardUsesOpticalGlass = blurAvailable && lookGlass != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
 
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(cardShape)
-                    .background(Color(0x46141416))
-                    .border(
-                        width = 0.8.dp,
-                        brush = Brush.linearGradient(
-                            colors = listOf(
-                                Color.White.copy(alpha = 0.34f),
-                                Color.White.copy(alpha = 0.12f),
-                                Color.White.copy(alpha = 0.22f),
+                    .then(
+                        if (cardUsesOpticalGlass) Modifier else Modifier
+                            .background(Color(0x46141416))
+                            .border(
+                                width = 0.8.dp,
+                                brush = Brush.linearGradient(
+                                    colors = listOf(
+                                        Color.White.copy(alpha = 0.34f),
+                                        Color.White.copy(alpha = 0.12f),
+                                        Color.White.copy(alpha = 0.22f),
+                                    ),
+                                ),
+                                shape = cardShape,
                             ),
-                        ),
-                        shape = cardShape,
                     ),
             ) {
                 if (blurAvailable) {
-                    if (lookGlass != null) {
+                    if (cardUsesOpticalGlass && lookGlass != null) {
                         LiquidSurface(
                             state = glassState,
                             glass = lookGlass,
                             surface = ChromeSurface.Popup,
                             corner = { cardCornerPx },
-                            blurDp = 20f,
+                            blurDp = lookGlass.blurDp.coerceIn(6f, 24f),
                             modifier = Modifier.matchParentSize(),
                         )
                     } else {
@@ -667,21 +675,41 @@ private fun GlassActionCircle(
     )
     val density = LocalDensity.current
     val blurPx = with(density) { 18.dp.toPx() }
+    val buttonGlass = if (blurAvailable && !active) rememberSurfaceGlass(ChromeSurface.Button) else null
+    val touch = if (buttonGlass != null && enabled) rememberLiquidTouch() else null
+    val usesOptical = buttonGlass != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
 
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .size(46.dp)
-            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .then(
+                if (touch != null) Modifier.liquidPress(touch)
+                else Modifier.graphicsLayer { scaleX = scale; scaleY = scale },
+            )
             .clip(CircleShape)
-            .background(bg)
-            .border(0.75.dp, Color.White.copy(alpha = if (active) 0.85f else 0.24f), CircleShape)
+            .then(
+                if (usesOptical) Modifier else Modifier
+                    .background(bg)
+                    .border(0.75.dp, Color.White.copy(alpha = if (active) 0.85f else 0.24f), CircleShape),
+            )
             .then(
                 if (enabled) Modifier.clickable(interactionSource = interaction, indication = null, onClick = onClick)
                 else Modifier,
             ),
     ) {
-        if (blurAvailable && !active) {
+        if (usesOptical && buttonGlass != null) {
+            LiquidSurface(
+                state = glassState,
+                glass = buttonGlass,
+                surface = ChromeSurface.Button,
+                touch = touch,
+                modifier = Modifier.matchParentSize(),
+            )
+            if (touch != null) {
+                Spacer(Modifier.matchParentSize().touchLight(touch, ActiveSkin.press?.light ?: 0.42f))
+            }
+        } else if (blurAvailable && !active) {
             GlassPillBackground(
                 state = glassState,
                 blurRadius = { blurPx },

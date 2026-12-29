@@ -55,11 +55,12 @@ import com.mochyy.mochymusic.constants.EnableElementBlurAnimatorKey
 import com.mochyy.mochymusic.constants.EnableProgressiveBlurKey
 import com.mochyy.mochymusic.constants.LyricsMotionStyle
 import com.mochyy.mochymusic.constants.LyricsMotionStyleKey
+import com.mochyy.mochymusic.constants.NativeGlassBlurKey
 import com.mochyy.mochymusic.constants.NativeGlassButtonsKey
 import com.mochyy.mochymusic.constants.NativeGlassControlsKey
 import com.mochyy.mochymusic.constants.NativeGlassPopupsKey
+import com.mochyy.mochymusic.constants.NativeGlassRefractionKey
 import com.mochyy.mochymusic.constants.NativeLiquidGlassKey
-import com.mochyy.mochymusic.constants.NativeLiquidnessKey
 import com.mochyy.mochymusic.constants.NativePopupGrowKey
 import com.mochyy.mochymusic.constants.PlayerNavBarDefault
 import com.mochyy.mochymusic.constants.PlayerNavBarKey
@@ -67,6 +68,7 @@ import com.mochyy.mochymusic.constants.PlayerStatusBarDefault
 import com.mochyy.mochymusic.constants.PlayerStatusBarKey
 import com.mochyy.mochymusic.modules.skin.NativePearLook
 import com.mochyy.mochymusic.modules.skin.PopupGrow
+import com.mochyy.mochymusic.ui.component.LiquidGlassPreset
 import com.mochyy.mochymusic.ui.component.AppSwitch
 import com.mochyy.mochymusic.ui.motion.MotionGroup
 import com.mochyy.mochymusic.ui.motion.spring
@@ -178,12 +180,13 @@ internal const val LiquidGlassHighlightKey = "Liquid glass"
 internal const val GlassPopupsHighlightKey = "Drop-of-glass popups"
 internal const val GlassControlsHighlightKey = "Glass lens controls"
 
-// built-in Pearmochy-inspired liquid glass, glass buttons, lens controls and drop-of-glass popups in native Mochy monochrome
+// built-in iOS 26-inspired optical liquid glass, presets, refraction/blur sliders, lens controls & drop-of-glass popups
 @Composable
 internal fun LiquidGlassSection(modifier: Modifier = Modifier) {
     val (disableBlur) = rememberPreference(DisableBlurKey, defaultValue = false)
     val (liquidOn, setLiquidOn) = rememberPreference(NativeLiquidGlassKey, defaultValue = NativePearLook.DefaultLiquidGlass)
-    val (liquidness, setLiquidness) = rememberPreference(NativeLiquidnessKey, defaultValue = NativePearLook.DefaultLiquidness)
+    val (refraction, setRefraction) = rememberPreference(NativeGlassRefractionKey, defaultValue = NativePearLook.DefaultRefraction)
+    val (glassBlur, setGlassBlur) = rememberPreference(NativeGlassBlurKey, defaultValue = NativePearLook.DefaultBlur)
     val (glassButtons, setGlassButtons) = rememberPreference(NativeGlassButtonsKey, defaultValue = NativePearLook.DefaultGlassButtons)
     val (glassControls, setGlassControls) = rememberPreference(NativeGlassControlsKey, defaultValue = NativePearLook.DefaultGlassControls)
     val (glassPopups, setGlassPopups) = rememberPreference(NativeGlassPopupsKey, defaultValue = NativePearLook.DefaultGlassPopups)
@@ -192,13 +195,16 @@ internal fun LiquidGlassSection(modifier: Modifier = Modifier) {
     val popupGrow = remember(popupGrowRaw) { NativePearLook.parsePopupGrow(popupGrowRaw) }
     val growOptions = listOf("source", "scale", "fade")
     val growSelectedIndex = growOptions.indexOf(popupGrowRaw.lowercase()).coerceAtLeast(0)
+    val matchedPreset = remember(refraction, glassBlur) { LiquidGlassPreset.matching(refraction, glassBlur) }
     val haptic = LocalHapticFeedback.current
-    var lastTick by remember { mutableIntStateOf((liquidness * 20f).roundToInt()) }
+    var lastRefTick by remember { mutableIntStateOf((refraction * 20f).roundToInt()) }
+    var lastBlurTick by remember { mutableIntStateOf((glassBlur * 20f).roundToInt()) }
 
     val glassChanged = liquidOn != NativePearLook.DefaultLiquidGlass ||
         glassButtons != NativePearLook.DefaultGlassButtons ||
         glassControls != NativePearLook.DefaultGlassControls ||
-        kotlin.math.abs(liquidness - NativePearLook.DefaultLiquidness) >= 0.02f
+        kotlin.math.abs(refraction - NativePearLook.DefaultRefraction) >= 0.02f ||
+        kotlin.math.abs(glassBlur - NativePearLook.DefaultBlur) >= 0.02f
     val popupsChanged = glassPopups != NativePearLook.DefaultGlassPopups || popupGrow != NativePearLook.DefaultPopupGrow
     val glassActive = liquidOn && !disableBlur
 
@@ -210,12 +216,14 @@ internal fun LiquidGlassSection(modifier: Modifier = Modifier) {
             canReset = glassChanged,
             onReset = {
                 setLiquidOn(NativePearLook.DefaultLiquidGlass)
-                setLiquidness(NativePearLook.DefaultLiquidness)
+                setRefraction(NativePearLook.DefaultRefraction)
+                setGlassBlur(NativePearLook.DefaultBlur)
                 setGlassButtons(NativePearLook.DefaultGlassButtons)
                 setGlassControls(NativePearLook.DefaultGlassControls)
-                lastTick = (NativePearLook.DefaultLiquidness * 20f).roundToInt()
+                lastRefTick = (NativePearLook.DefaultRefraction * 20f).roundToInt()
+                lastBlurTick = (NativePearLook.DefaultBlur * 20f).roundToInt()
             },
-            preview = { LiquidGlassPreview(enabled = glassActive, liquidness = liquidness) },
+            preview = { LiquidGlassPreview(enabled = glassActive, refraction = refraction, blur = glassBlur) },
             previewWidth = BlurPreviewWidth,
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -236,20 +244,79 @@ internal fun LiquidGlassSection(modifier: Modifier = Modifier) {
             }
         }
         Spacer(Modifier.height(11.dp))
+        // quick optical presets: Frosted / Balanced / Crystal
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer { alpha = if (glassActive) 1f else 0.45f }
+                .clip(SliderCardShape)
+                .background(LabColors.Card)
+                .padding(horizontal = 16.dp, vertical = 13.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = stringResource(R.string.customise_glass_preset),
+                    style = PillTextStyle.copy(fontSize = 12.sp),
+                    color = Color.White,
+                    modifier = Modifier.weight(1f),
+                )
+                if (matchedPreset == null) {
+                    Text(
+                        text = stringResource(R.string.customise_glass_preset_custom),
+                        style = PillTextStyle,
+                        color = Color.White.copy(alpha = 0.50f),
+                    )
+                }
+            }
+            Spacer(Modifier.height(9.dp))
+            GlassPresetRow(
+                selected = matchedPreset,
+                enabled = glassActive,
+                onSelect = { preset ->
+                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    setRefraction(preset.refraction)
+                    setGlassBlur(preset.blur)
+                    lastRefTick = (preset.refraction * 20f).roundToInt()
+                    lastBlurTick = (preset.blur * 20f).roundToInt()
+                },
+            )
+        }
+        Spacer(Modifier.height(11.dp))
         CustomiseSliderCard(
-            title = stringResource(R.string.customise_liquidness),
-            valueText = "${(liquidness * 100f).roundToInt()}%",
-            startLabel = stringResource(R.string.customise_frosted),
-            endLabel = stringResource(R.string.customise_crystal),
-            fraction = liquidness.coerceIn(0f, 1f),
+            title = stringResource(R.string.customise_glass_refraction),
+            valueText = "${(refraction * 100f).roundToInt()}%",
+            startLabel = stringResource(R.string.customise_glass_flat),
+            endLabel = stringResource(R.string.customise_glass_lens),
+            fraction = refraction.coerceIn(0f, 1f),
             onFractionChange = { f ->
                 val clamped = f.coerceIn(0f, 1f)
                 val tick = (clamped * 20f).roundToInt()
-                if (tick != lastTick) {
-                    lastTick = tick
+                if (tick != lastRefTick) {
+                    lastRefTick = tick
                     haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
                 }
-                setLiquidness(clamped)
+                setRefraction(clamped)
+            },
+            enabled = glassActive,
+        )
+        Spacer(Modifier.height(11.dp))
+        CustomiseSliderCard(
+            title = stringResource(R.string.customise_glass_blur),
+            valueText = "${(glassBlur * 100f).roundToInt()}%",
+            startLabel = stringResource(R.string.customise_crystal),
+            endLabel = stringResource(R.string.customise_frosted),
+            fraction = glassBlur.coerceIn(0f, 1f),
+            onFractionChange = { f ->
+                val clamped = f.coerceIn(0f, 1f)
+                val tick = (clamped * 20f).roundToInt()
+                if (tick != lastBlurTick) {
+                    lastBlurTick = tick
+                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                }
+                setGlassBlur(clamped)
             },
             enabled = glassActive,
         )
@@ -286,6 +353,55 @@ internal fun LiquidGlassSection(modifier: Modifier = Modifier) {
                     onSelect = { setPopupGrowRaw(growOptions[it]) },
                     enabled = glassPopups,
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun GlassPresetRow(
+    selected: LiquidGlassPreset?,
+    enabled: Boolean,
+    onSelect: (LiquidGlassPreset) -> Unit,
+) {
+    val labels = listOf(
+        LiquidGlassPreset.FROSTED to stringResource(R.string.customise_glass_preset_frosted),
+        LiquidGlassPreset.BALANCED to stringResource(R.string.customise_glass_preset_balanced),
+        LiquidGlassPreset.CRYSTAL to stringResource(R.string.customise_glass_preset_crystal),
+    )
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(34.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(LabColors.Row)
+            .padding(3.dp),
+    ) {
+        labels.forEach { (preset, label) ->
+            val active = selected == preset
+            val bg by animateColorAsState(
+                if (active) Color.White else Color.Transparent,
+                MotionGroup.TABS.tween(180),
+                label = "glassPresetBg",
+            )
+            val ink by animateColorAsState(
+                if (active) Color.Black else Color.White.copy(alpha = 0.85f),
+                MotionGroup.TABS.tween(180),
+                label = "glassPresetInk",
+            )
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(bg)
+                    .clickable(remember { MutableInteractionSource() }, null, enabled = enabled) {
+                        onSelect(preset)
+                    },
+            ) {
+                Text(label, style = PillTextStyle.copy(fontSize = 11.5.sp), color = ink, maxLines = 1, softWrap = false)
             }
         }
     }

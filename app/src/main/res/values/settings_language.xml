@@ -211,6 +211,15 @@
     <string name="customise_liquid_glass">Liquid glass</string>
     <string name="customise_glass_buttons">Glass buttons</string>
     <string name="customise_glass_controls">Glass lens controls</string>
+    <string name="customise_glass_preset">Glass preset</string>
+    <string name="customise_glass_preset_frosted">Frosted</string>
+    <string name="customise_glass_preset_balanced">Balanced</string>
+    <string name="customise_glass_preset_crystal">Crystal</string>
+    <string name="customise_glass_preset_custom">Custom</string>
+    <string name="customise_glass_refraction">Optical refraction</string>
+    <string name="customise_glass_blur">Glass blur</string>
+    <string name="customise_glass_flat">flat</string>
+    <string name="customise_glass_lens">lens</string>
     <string name="customise_liquidness">Liquid glass depth</string>
     <string name="customise_frosted">frosted</string>
     <string name="customise_crystal">crystal</string>
