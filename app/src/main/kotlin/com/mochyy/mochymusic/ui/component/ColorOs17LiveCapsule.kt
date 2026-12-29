@@ -31,6 +31,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -782,6 +783,9 @@ private fun ColorOs17LiveCapsule(
 
     val uiLook = LocalAppUiLook.current
     val lookAccent = if (uiLook == AppUiLook.MOCHY) null else uiLook.accentColor()
+    val capsuleGlowState = remember { mutableStateOf(DockThresholdGlowState()) }
+    val liveGlowIntensity = remember { mutableFloatStateOf(0f) }
+    val releaseGlowDecay = remember { Animatable(0f) }
     val isRectangularBar = miniStyle == MiniPlayerStyle.APPLE_MUSIC ||
         miniStyle == MiniPlayerStyle.SPOTIFY_BAR ||
         miniStyle == MiniPlayerStyle.YOUTUBE_MUSIC_BAR
@@ -822,7 +826,16 @@ private fun ColorOs17LiveCapsule(
             .clip(capsuleShape)
             .drawWithContent {
                 drawContent()
-                if (drawOutline && !isRectangularBar) drawChromeOutline(Offset.Zero, size, cornerRadius = size.height / 2f)
+                val cr = if (miniStyle.collapsedCornerDp >= 50f) size.height / 2f else miniStyle.collapsedCornerDp.dp.toPx()
+                if (drawOutline && !isRectangularBar) drawChromeOutline(Offset.Zero, size, cornerRadius = cr)
+                val activeGlow = maxOf(liveGlowIntensity.floatValue, releaseGlowDecay.value)
+                if (activeGlow > 0.004f && com.mochyy.mochymusic.ui.utils.AppMotion.enabled) {
+                    drawDockThresholdGlow(
+                        state = capsuleGlowState.value.copy(intensity = activeGlow),
+                        glowColor = resolveDockGlowColor(uiLook, accentWash),
+                        cornerRadius = cr,
+                    )
+                }
             }
             .pointerInput(Unit) {
                 val limitXPx = 22.dp.toPx()
@@ -833,16 +846,29 @@ private fun ColorOs17LiveCapsule(
                 var totalDx = 0f
                 var totalDy = 0f
                 var axis = 0 // 0 = undecided, 1 = horizontal, 2 = vertical
+                var thresholdTicked = false
                 detectDragGestures(
                     onDragStart = {
                         totalDx = 0f
                         totalDy = 0f
                         axis = 0
+                        thresholdTicked = false
+                        liveGlowIntensity.floatValue = 0f
+                        scope.launch { releaseGlowDecay.snapTo(0f) }
                     },
                     onDragCancel = {
                         totalDx = 0f
                         totalDy = 0f
                         axis = 0
+                        thresholdTicked = false
+                        val startGlow = liveGlowIntensity.floatValue
+                        liveGlowIntensity.floatValue = 0f
+                        if (startGlow > 0.01f) {
+                            scope.launch {
+                                releaseGlowDecay.snapTo(startGlow)
+                                releaseGlowDecay.animateTo(0f, tween(240))
+                            }
+                        }
                         val spec = liveCapsuleSpring()
                         scope.launch { dragRubberX.animateTo(0f, spec) }
                         scope.launch { dragRubberY.animateTo(0f, spec) }
@@ -872,6 +898,15 @@ private fun ColorOs17LiveCapsule(
                         totalDx = 0f
                         totalDy = 0f
                         axis = 0
+                        thresholdTicked = false
+                        val startGlow = liveGlowIntensity.floatValue
+                        liveGlowIntensity.floatValue = 0f
+                        if (startGlow > 0.01f) {
+                            scope.launch {
+                                releaseGlowDecay.snapTo(startGlow)
+                                releaseGlowDecay.animateTo(0f, tween(260))
+                            }
+                        }
                         val spec = liveCapsuleSpring()
                         scope.launch { dragRubberX.animateTo(0f, spec) }
                         scope.launch { dragRubberY.animateTo(0f, spec) }
@@ -887,6 +922,22 @@ private fun ColorOs17LiveCapsule(
                             1 -> scope.launch { dragRubberX.snapTo(rubberBandDisplacement(totalDx, limitXPx)) }
                             2 -> scope.launch { dragRubberY.snapTo(rubberBandDisplacement(totalDy, limitYPx)) }
                         }
+                        val nextGlow = computeCapsuleDragThresholdGlow(
+                            axis = axis,
+                            totalDx = totalDx,
+                            totalDy = totalDy,
+                            skipThresholdPx = skipThresholdPx,
+                            openThresholdPx = openThresholdPx,
+                            expandThresholdPx = expandThresholdPx,
+                        )
+                        if (nextGlow.crossed && !thresholdTicked) {
+                            thresholdTicked = true
+                            currentHaptics?.play(HapticCue.TICK)
+                        } else if (!nextGlow.crossed) {
+                            thresholdTicked = false
+                        }
+                        capsuleGlowState.value = nextGlow
+                        liveGlowIntensity.floatValue = nextGlow.intensity
                     },
                 )
             }

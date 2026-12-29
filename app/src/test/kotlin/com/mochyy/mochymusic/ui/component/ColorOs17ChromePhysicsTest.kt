@@ -267,4 +267,124 @@ class ColorOs17ChromePhysicsTest {
         assertEquals(orbInset + orb + gap, closed.capsuleLeft, 0.001f)
         assertEquals(rowWidth - (orbInset + orb + gap) * 2f, closed.capsuleWidth, 0.001f)
     }
+
+    @Test
+    fun dockDragGlowStaysSilentAtRestAndFollowsDraggedTab() {
+        val rest = computeDockDragThresholdGlow(rawTabPos = 1f, tabCount = 4, dragGlow = 0f, thresholdPulse = 0f)
+        assertEquals(0f, rest.intensity, 0.0001f)
+        assertFalse(rest.crossed)
+
+        val midDrag = computeDockDragThresholdGlow(rawTabPos = 2f, tabCount = 4, dragGlow = 1f, thresholdPulse = 0f)
+        assertTrue(midDrag.intensity > 0.4f && midDrag.intensity < 0.6f)
+        assertEquals(2.5f / 4f, midDrag.focusX, 0.0001f)
+        assertFalse(midDrag.crossed)
+
+        val pulsed = computeDockDragThresholdGlow(rawTabPos = 2f, tabCount = 4, dragGlow = 1f, thresholdPulse = 1f)
+        assertEquals(1f, pulsed.intensity, 0.0001f)
+        assertTrue(pulsed.crossed)
+    }
+
+    @Test
+    fun dockDragGlowPinsToLeftOrRightEdgePastOvershootThreshold() {
+        val leftEdge = computeDockDragThresholdGlow(rawTabPos = -0.30f, tabCount = 4, dragGlow = 1f, thresholdPulse = 0f)
+        assertTrue(leftEdge.intensity > 0.6f)
+        assertTrue(leftEdge.focusX < 0.05f)
+        assertTrue(leftEdge.crossed)
+
+        val rightEdge = computeDockDragThresholdGlow(rawTabPos = 3.35f, tabCount = 4, dragGlow = 1f, thresholdPulse = 0f)
+        assertTrue(rightEdge.intensity > 0.6f)
+        assertTrue(rightEdge.focusX > 0.95f)
+        assertTrue(rightEdge.crossed)
+
+        val empty = computeDockDragThresholdGlow(rawTabPos = 0f, tabCount = 0, dragGlow = 1f, thresholdPulse = 1f)
+        assertEquals(0f, empty.intensity, 0.0001f)
+    }
+
+    @Test
+    fun dockScrollAndOverscrollGlowActivateOnlyPastThresholds() {
+        val belowBoth = computeDockScrollThresholdGlow(squeeze = 0.25f, overscrollY = 10f, maxOverscrollPx = 100f)
+        assertEquals(0f, belowBoth.intensity, 0.0001f)
+        assertFalse(belowBoth.crossed)
+
+        val collapseApproach = computeDockScrollThresholdGlow(squeeze = 0.80f, overscrollY = 0f, maxOverscrollPx = 100f)
+        assertTrue(collapseApproach.intensity > 0.3f)
+        assertTrue(collapseApproach.focusY < 0.1f)
+        assertFalse(collapseApproach.crossed)
+
+        val collapseCrossed = computeDockScrollThresholdGlow(squeeze = 1f, overscrollY = 0f, maxOverscrollPx = 100f)
+        assertTrue(collapseCrossed.intensity > 0.8f)
+        assertTrue(collapseCrossed.crossed)
+
+        val overscrollDown = computeDockScrollThresholdGlow(squeeze = 0f, overscrollY = 75f, maxOverscrollPx = 100f)
+        assertTrue(overscrollDown.intensity > 0.85f)
+        assertTrue(overscrollDown.focusY < 0.1f)
+        assertTrue(overscrollDown.crossed)
+
+        val overscrollUp = computeDockScrollThresholdGlow(squeeze = 0f, overscrollY = -75f, maxOverscrollPx = 100f)
+        assertTrue(overscrollUp.intensity > 0.85f)
+        assertTrue(overscrollUp.focusY > 0.9f)
+        assertTrue(overscrollUp.crossed)
+    }
+
+    @Test
+    fun capsuleDragGlowRespondsToDirectionalThresholds() {
+        val below = computeCapsuleDragThresholdGlow(
+            axis = 1,
+            totalDx = 10f,
+            totalDy = 0f,
+            skipThresholdPx = 48f,
+            openThresholdPx = 28f,
+            expandThresholdPx = 36f,
+        )
+        assertEquals(0f, below.intensity, 0.0001f)
+        assertFalse(below.crossed)
+
+        val leftCrossed = computeCapsuleDragThresholdGlow(
+            axis = 1,
+            totalDx = -52f,
+            totalDy = 0f,
+            skipThresholdPx = 48f,
+            openThresholdPx = 28f,
+            expandThresholdPx = 36f,
+        )
+        assertEquals(1f, leftCrossed.intensity, 0.0001f)
+        assertTrue(leftCrossed.focusX < 0.05f)
+        assertTrue(leftCrossed.crossed)
+
+        val rightApproaching = computeCapsuleDragThresholdGlow(
+            axis = 1,
+            totalDx = 36f,
+            totalDy = 0f,
+            skipThresholdPx = 48f,
+            openThresholdPx = 28f,
+            expandThresholdPx = 36f,
+        )
+        assertTrue(rightApproaching.intensity > 0.2f && rightApproaching.intensity < 0.7f)
+        assertTrue(rightApproaching.focusX > 0.95f)
+        assertFalse(rightApproaching.crossed)
+
+        val upCrossed = computeCapsuleDragThresholdGlow(
+            axis = 2,
+            totalDx = 0f,
+            totalDy = -30f,
+            skipThresholdPx = 48f,
+            openThresholdPx = 28f,
+            expandThresholdPx = 36f,
+        )
+        assertEquals(1f, upCrossed.intensity, 0.0001f)
+        assertTrue(upCrossed.focusY < 0.1f)
+        assertTrue(upCrossed.crossed)
+
+        val downCrossed = computeCapsuleDragThresholdGlow(
+            axis = 2,
+            totalDx = 0f,
+            totalDy = 40f,
+            skipThresholdPx = 48f,
+            openThresholdPx = 28f,
+            expandThresholdPx = 36f,
+        )
+        assertEquals(1f, downCrossed.intensity, 0.0001f)
+        assertTrue(downCrossed.focusY > 0.9f)
+        assertTrue(downCrossed.crossed)
+    }
 }

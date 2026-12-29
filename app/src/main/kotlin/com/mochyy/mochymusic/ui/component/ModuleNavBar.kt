@@ -47,6 +47,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.Density
 import com.mochyy.mochymusic.modules.skin.ActiveSkin
 import com.mochyy.mochymusic.ui.theme.ExactCornerShape
+import com.mochyy.mochymusic.ui.theme.LocalAppUiLook
 import com.mochyy.mochymusic.ui.theme.LookShapes
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -180,6 +181,7 @@ internal fun ModuleNavBar(
     val side = bar.sideIn(chromeRoom.width)
     val glassState = LocalGlassState.current ?: remember { GlassState() }
     val accentWash = rememberChromeAccentWash()
+    val uiLook = LocalAppUiLook.current
     val accent = MaterialTheme.colorScheme.primary
     val density = LocalDensity.current
 
@@ -399,7 +401,30 @@ internal fun ModuleNavBar(
                             .carriesLamp(lamp)
                             .drawWithContent {
                                 drawContent()
-                                if (bar.outline && (!overflowGlass || bar.overflow)) drawChromeOutline(Offset.Zero, size, cornerRadius = bar.corner?.toPx()?.times(factor) ?: LookShapes.pill(size.height))
+                                val outlineCornerPx = bar.corner?.toPx()?.times(factor) ?: LookShapes.pill(size.height)
+                                if (bar.outline && (!overflowGlass || bar.overflow)) drawChromeOutline(Offset.Zero, size, cornerRadius = outlineCornerPx)
+                                if (com.mochyy.mochymusic.ui.utils.AppMotion.enabled) {
+                                    val dragState = computeDockDragThresholdGlow(
+                                        rawTabPos = pill.dragRawPos,
+                                        tabCount = mainSlots.size,
+                                        dragGlow = pill.dragGlow.value,
+                                        thresholdPulse = pill.thresholdPulse.value,
+                                    )
+                                    val scrollState = computeDockScrollThresholdGlow(
+                                        squeeze = (scrollCollapse?.squeeze ?: 0f) * (1f - foldProgress().coerceIn(0f, 1f)),
+                                        overscrollY = ChromeOverscrollBridge.verticalOffsetPx,
+                                        maxOverscrollPx = ChromeOverscrollBridge.maxOffsetPx,
+                                    )
+                                    val glow = mergeDockGlows(dragState, scrollState)
+                                    if (glow.intensity > 0.004f) {
+                                        val glowCornerPx = if (bar.edge) (bar.corner?.toPx()?.times(factor) ?: 0f) else outlineCornerPx
+                                        drawDockThresholdGlow(
+                                            state = glow,
+                                            glowColor = resolveDockGlowColor(uiLook, accentWash),
+                                            cornerRadius = glowCornerPx,
+                                        )
+                                    }
+                                }
                             },
                     ) {
                         // a bar whose tabs stick out can't be clipped as a whole, so its glass is on its own

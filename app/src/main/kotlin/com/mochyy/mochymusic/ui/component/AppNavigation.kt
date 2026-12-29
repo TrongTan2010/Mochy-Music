@@ -257,6 +257,7 @@ fun AppNavigationBar(
     }
     val glassState = LocalGlassState.current ?: remember { GlassState() }
     val accentWash = rememberChromeAccentWash()
+    val uiLook = LocalAppUiLook.current
     val selectedIndex = navigationItems.indexOfFirst { it.route == selectedTabRoute }
     val tabCount = navigationItems.size
     val pill = rememberNavPill(selectedIndex)
@@ -398,7 +399,29 @@ fun AppNavigationBar(
                         .clip(NavBarShape)
                         .drawWithContent {
                             drawContent()
-                            if (moduleGlass?.outline != false) drawChromeOutline(Offset.Zero, size, cornerRadius = LookShapes.pill(size.height))
+                            val cornerPx = LookShapes.pill(size.height)
+                            if (moduleGlass?.outline != false) drawChromeOutline(Offset.Zero, size, cornerRadius = cornerPx)
+                            if (com.mochyy.mochymusic.ui.utils.AppMotion.enabled) {
+                                val dragState = computeDockDragThresholdGlow(
+                                    rawTabPos = pill.dragRawPos,
+                                    tabCount = tabCount,
+                                    dragGlow = pill.dragGlow.value,
+                                    thresholdPulse = pill.thresholdPulse.value,
+                                )
+                                val scrollState = computeDockScrollThresholdGlow(
+                                    squeeze = scrollSqueeze() * (1f - compactFold().coerceIn(0f, 1f)),
+                                    overscrollY = ChromeOverscrollBridge.verticalOffsetPx,
+                                    maxOverscrollPx = ChromeOverscrollBridge.maxOffsetPx,
+                                )
+                                val glow = mergeDockGlows(dragState, scrollState)
+                                if (glow.intensity > 0.004f) {
+                                    drawDockThresholdGlow(
+                                        state = glow,
+                                        glowColor = resolveDockGlowColor(uiLook, accentWash),
+                                        cornerRadius = cornerPx,
+                                    )
+                                }
+                            }
                         }
                 ) {
                     FrostedChromeGlass(

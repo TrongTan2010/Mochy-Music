@@ -11,8 +11,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
@@ -134,6 +136,17 @@ internal class NavPillState(initial: Int) {
     val end = Animatable(initial.coerceAtLeast(0).toFloat())
     val shown = Animatable(if (initial >= 0) 1f else 0f)
     val lift = Animatable(0f)
+    /** unclamped tab position during drag so edge overshoot (< 0 or > tabCount - 1) can drive dock edge glow */
+    var dragRawPos by mutableFloatStateOf(initial.coerceAtLeast(0).toFloat())
+    /** 0f..1f smooth glow ramp while dragging across the dock */
+    val dragGlow = Animatable(0f)
+    /** 0f..1f luminous pulse triggered when a drag crosses a tab threshold or edge boundary */
+    val thresholdPulse = Animatable(0f)
+
+    suspend fun pulseThreshold() {
+        thresholdPulse.snapTo(1f)
+        thresholdPulse.animateTo(0f, MotionGroup.TABS.tween(320))
+    }
 
     /** the pill in the tab row's own pixels, null while hidden */
     fun rect(rowSize: Size, tabCount: Int, density: Density): Rect? {
@@ -269,9 +282,11 @@ private fun Modifier.navPillGesture(
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                 val slot = size.width.toFloat() / tabCount
                 fun rawTabAt(x: Float) = x / slot - 0.5f
+                pill.dragRawPos = rawTabAt(down.position.x)
                 launch { smoothFrames { pill.lift.animateTo(1f, pillRise()) } }
                 launch { pill.moveTo(rubberBandTabPosition(rawTabAt(down.position.x), tabCount)) }
                 var dragging = false
+                var edgeBumped = false
                 var travel = 0f
                 var x = down.position.x
                 var lastX = x
@@ -287,21 +302,33 @@ private fun Modifier.navPillGesture(
                     if (!dragging && abs(travel) > viewConfiguration.touchSlop) {
                         dragging = true
                         haptics.play(HapticCue.TICK)
+                        launch { pill.dragGlow.animateTo(1f, MotionGroup.TABS.tween(140)) }
                     }
                     if (dragging) {
                         // taking the moves here cancels the tab's own press, so a drag never also taps the tab it started on
                         change.consume()
                         val rawPos = rawTabAt(x)
+                        pill.dragRawPos = rawPos
+                        val isEdgeOver = rawPos < -DockDragEdgeCrossed || rawPos > (tabCount - 1) + DockDragEdgeCrossed
+                        if (isEdgeOver && !edgeBumped) {
+                            edgeBumped = true
+                            haptics.play(HapticCue.EDGE_BUMP)
+                            launch { pill.pulseThreshold() }
+                        } else if (!isEdgeOver) {
+                            edgeBumped = false
+                        }
                         val pos = rubberBandTabPosition(rawPos, tabCount)
                         val over = rawPos.roundToInt().coerceIn(0, tabCount - 1)
                         if (over != hoveredTab) {
                             hoveredTab = over
                             haptics.play(HapticCue.TICK)
+                            launch { pill.pulseThreshold() }
                         }
                         launch { pill.dragFollow(pos, dx / slot) }
                     }
                 }
                 launch { smoothFrames { pill.lift.animateTo(0f, pillSettle()) } }
+                launch { pill.dragGlow.animateTo(0f, MotionGroup.TABS.tween(260)) }
                 val target = rawTabAt(x).roundToInt().coerceIn(0, tabCount - 1)
                 launch { pill.moveTo(target.toFloat()) }
                 if (dragging) {
