@@ -599,6 +599,7 @@ class MainActivity : ComponentActivity() {
                 com.mochyy.mochymusic.ui.component.MochyHapticsConfig.strength =
                     prefs[com.mochyy.mochymusic.constants.HapticStrengthKey]
                         .toEnum(defaultValue = com.mochyy.mochymusic.constants.HapticStrength.GENTLE)
+                com.mochyy.mochymusic.modules.skin.NativePearLook.sync(prefs)
             }
         }
         DisposableEffect(keepScreenOn) {

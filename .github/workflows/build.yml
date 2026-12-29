@@ -140,20 +140,22 @@ jobs:
           set -euo pipefail
           mkdir -p release-assets
           ARM64_APK=$(ls app/build/outputs/apk/arm64Foss/release/*.apk | head -n 1)
-          cp "$ARM64_APK" release-assets/MochyMusic-v1.9.0_arm64-v8a.apk
+          cp "$ARM64_APK" release-assets/MochyMusic-v1.9.1_arm64-v8a.apk
           cp apk-generated/packs/mochy-spotify.mochypck release-assets/mochy-spotify.mochypck
           cp apk-generated/packs/mochy-soundcloud.mochypck release-assets/mochy-soundcloud.mochypck
-          TAG="v1.9.0"
-          TITLE="Mochy Music v1.9.0 (Mochy 10.6.7 Base + Menu Tuỳ biến 10.6.7 + 1-Tap Pearmochy 2.3.2 & Deep Mix 1.0.0)"
-          NOTES="Mochy Music v1.9.0 (${GITHUB_SHA::8}) — Hợp nhất đầy đủ nền Mochy 10.6.7 stable mới nhất + Menu Tuỳ biến 10.6.7 riêng + hỗ trợ 1 chạm Pearmochy 2.3.2 & Deep Mix 1.0.0:
+          TAG="v1.9.1"
+          TITLE="Mochy Music v1.9.1 (Gộp 1 Menu Tuỳ biến + Tích hợp tính năng Pearmochy chuẩn phong cách Mochy)"
+          NOTES="Mochy Music v1.9.1 (${GITHUB_SHA::8}) — Gộp gọn về đúng 1 mục Tuỳ biến duy nhất & đưa các tính năng đặc trưng của Pearmochy vào thẳng ứng dụng theo chuẩn phong cách OLED đơn sắc của Mochy:
 
-          • Nền Mochy 10.6.7 stable chính thức (4109d849):
-            - Animation Curves (đồ thị Spring/Curve riêng cho Sheets, Player, Pages, Bars, Tabs, Taps, Fades), Bo góc toàn hệ thống (0px–45px), Bìa tràn viền Full edge to edge (Adaptive / Always full + tay kéo dọc), Medium Blur + Live Blur sau thanh điều khiển, Menu bung kiểu giọt kính lỏng, nút tròn morph từ mini player, vuốt đóng trang theo ngón tay, BeatNet Crossmix & CrossmixModule API, vuốt bài hát Full swipe + nút thứ hai, App Nodes signal path, tối ưu vẽ lại khung hình và sửa lời bài hát v8.
-          • Menu Tuỳ biến 10.6.7 riêng (Mochy 10.6.7 Studio):
-            - Mở trực tiếp từ Cài đặt hoặc banner đầu trang Tuỳ biến, gom gọn toàn bộ hiệu ứng & cài đặt mới của 10.6.7 vào một nơi duy nhất.
-            - Hỗ trợ cài đặt 1 chạm trực tiếp từ GitHub Releases chính chủ cho Pearmochy 2.3.2 (Liquid Glass UI & Lock Screen) và Deep Mix 1.0.0 (Engine Crossmix AI) kèm công tắc bật/tắt & chọn Engine ngay trong menu.
-          • Giữ nguyên 100% tính năng riêng của bản fork:
-            - Pack Spotify v3.6.3 (Widevine MP4 Free/Premium) & SoundCloud v1.3.6 (đã sửa sạch 404 api-v2 & CDN mới), bộ chọn nguồn trang chủ, kiểu Mini Player/Home/Player, hiệu ứng nảy lò xo, chủ đề ngày lễ & ký release keystore cố định (cài đè trực tiếp)."
+          • Gộp 2 mục Tuỳ biến thành 1:
+            - Xoá hoàn toàn mục Tuỳ biến 10.6.7 trùng lặp và banner xanh lạc tông; khôi phục thẻ Tuỳ biến duy nhất toàn chiều rộng trong Cài đặt.
+            - Đưa cài đặt 1 chạm Deep Mix 1.0 về đúng vị trí trong Cài đặt Crossmix (ngay dưới mục chọn Engine, theo chuẩn giao diện đơn sắc).
+          • Tích hợp sẵn tính năng Pearmochy chuẩn phong cách Mochy (không phá giao diện gốc, tự nhường ưu tiên nếu người dùng bật Look Module rời):
+            - Kính lỏng (Liquid Glass): nâng cấp shader AGSL hỗ trợ độ kính lỏng 0%–100% (mờ sương → trong suốt khúc xạ), nút kính lỏng (nút tròn phồng & đèn sáng theo ngón tay) và thanh tab kính lỏng.
+            - Menu giọt kính (Drop-of-glass popups): menu tuỳ chọn bung trực tiếp từ nút chạm kèm hiệu ứng kính lỏng, 3 kiểu mở (Từ nút / Phóng to / Mờ dần), thẻ xem trước khi nhấn giữ & kéo trượt chọn dòng.
+            - Nút thấu kính (Glass lens controls): hiệu ứng giọt kính trong suốt phóng đại khi nhấn/kéo trên công tắc, thanh trượt và thanh phân đoạn (giữ nguyên bảng màu chuẩn Mochy).
+            - Màn hình khoá Kính lỏng (Glass Lock Screen): ảnh bìa tràn viền hoà mờ 2 đầu, đồng hồ khoá phía trên, thẻ phát nhạc kính mờ bo tròn nổi phía dưới (tua nhạc + tim + điều khiển) và 2 nút tròn kính mờ (Đèn pin + Mở khoá).
+            - Bìa tràn viền (Thích ứng / Luôn tràn) & chọn nhanh Màn hình khoá ngay dưới mục Kiểu trình phát trong Tuỳ biến."
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \
             --title "$TITLE" \
             --notes "$NOTES"

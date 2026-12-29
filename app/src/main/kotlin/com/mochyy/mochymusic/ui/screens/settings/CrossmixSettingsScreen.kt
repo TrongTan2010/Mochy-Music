@@ -1,20 +1,41 @@
 package com.mochyy.mochymusic.ui.screens.settings
 
+import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
+import com.mochyy.mochymusic.modules.ModuleRegistry
+import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
+import com.mochyy.mochymusic.viewmodels.ModulesViewModel
+import kotlinx.coroutines.launch
 import com.mochyy.mochymusic.R
 import com.mochyy.mochymusic.constants.CrossfadeDurationKey
 import com.mochyy.mochymusic.constants.CrossfadeEnabledKey
@@ -235,6 +256,7 @@ private fun CrossmixControls() {
             leading = { index -> engines.getOrNull(index)?.let { CrossmixEngineIcon(it, 24.dp) } },
         )
     }
+    DeepMixInstallRow(onInstalled = { onEngineIdChange("deepmix") })
     Spacer(Modifier.height(16.dp))
     ControlHeading(stringResource(R.string.crossmix_style_title), stringResource(R.string.crossmix_style_desc))
     Spacer(Modifier.height(12.dp))
@@ -284,6 +306,112 @@ private fun CrossmixControls() {
         checked = stunts,
         onCheckedChange = onStuntsChange,
     )
+}
+
+@Composable
+private fun DeepMixInstallRow(
+    onInstalled: () -> Unit,
+    modulesViewModel: ModulesViewModel = hiltViewModel(),
+) {
+    val installedPacks by modulesViewModel.installedPacks.collectAsState()
+    val entries by modulesViewModel.entries.collectAsState()
+    val hasDeepMix = remember(installedPacks, entries) {
+        installedPacks.any {
+            it.packId.equals("com.mochyy.pack.deepmix", ignoreCase = true) ||
+                it.providerIds.any { id -> id.equals("deepmix", ignoreCase = true) }
+        } || entries.any { it.id.equals("deepmix", ignoreCase = true) }
+    }
+    if (hasDeepMix) return
+
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    val doneMsg = stringResource(R.string.crossmix_deepmix_done)
+    val failMsg = stringResource(R.string.crossmix_deepmix_failed)
+
+    Spacer(Modifier.height(14.dp))
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(LabColors.Row)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = stringResource(R.string.crossmix_deepmix_title),
+                fontFamily = InterFontFamily,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 14.sp,
+                color = LabColors.Primary,
+            )
+            Text(
+                text = stringResource(R.string.crossmix_deepmix_desc),
+                fontFamily = InterFontFamily,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                color = LabColors.Secondary,
+            )
+        }
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .clip(RoundedCornerShape(50))
+                .background(if (busy) Color.White.copy(alpha = 0.14f) else Color.White)
+                .clickable(enabled = !busy) {
+                    busy = true
+                    scope.launch {
+                        val result = runCatching {
+                            modulesViewModel.check("https://github.com/realidkroo/mochy-deepmix/releases/tag/v1.0.0")
+                        }.getOrNull()
+                        val ok = when (result) {
+                            is ModuleRegistry.LinkCheck.ReadyPack -> {
+                                modulesViewModel.installPack(result.prepared, result.prepared.index.modules) != null
+                            }
+                            else -> false
+                        }
+                        busy = false
+                        if (ok) {
+                            onInstalled()
+                            Toast.makeText(context, doneMsg, Toast.LENGTH_SHORT).show()
+                        } else {
+                            Toast.makeText(context, failMsg, Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+        ) {
+            if (busy) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    CircularProgressIndicator(
+                        color = Color.White,
+                        strokeWidth = 1.8.dp,
+                        modifier = Modifier.size(13.dp),
+                    )
+                    Text(
+                        text = stringResource(R.string.crossmix_deepmix_installing),
+                        fontFamily = InterFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 12.sp,
+                        color = Color.White,
+                    )
+                }
+            } else {
+                Text(
+                    text = stringResource(R.string.crossmix_deepmix_install),
+                    fontFamily = InterFontFamily,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 12.sp,
+                    color = Color.Black,
+                )
+            }
+        }
+    }
 }
 
 @Composable

@@ -866,10 +866,6 @@ fun NavGraphBuilder.navigationBuilder(
         com.mochyy.mochymusic.ui.screens.gesture.CustomisationScreen(navController = navController)
     }
 
-    settingsGridComposable(com.mochyy.mochymusic.ui.screens.gesture.Studio1067Route) {
-        com.mochyy.mochymusic.ui.screens.gesture.Studio1067Screen(navController = navController)
-    }
-
     composable(com.mochyy.mochymusic.ui.screens.gesture.MotionCurvesRoute) {
         com.mochyy.mochymusic.ui.screens.gesture.MotionCurvesScreen(navController = navController)
     }

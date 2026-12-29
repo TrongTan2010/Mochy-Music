@@ -40,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -530,3 +531,244 @@ internal fun NavBarPreview(shown: Boolean) {
 private val NavPreviewScreen = Brush.verticalGradient(0f to FrameFill, 0.13f to Color(0xFF545456))
 private val NavPreviewLip = Color(0xFF414143)
 private val NavPreviewIcon = Color(0xFFD9D9D9)
+
+// live monochrome preview of liquid glass refraction on floating buttons and bottom nav pill
+@Composable
+internal fun LiquidGlassPreview(enabled: Boolean, liquidness: Float) {
+    val onScreen = rememberOnScreen()
+    val held = rememberPicturesHeld(onScreen)
+    val time = rememberLabTime(active = onScreen.value && !held.value)
+    val liq = if (enabled) liquidness.coerceIn(0f, 1f) else 0f
+    Box(Modifier.fillMaxSize().trackOnScreen(onScreen).background(FrameFill)) {
+        Canvas(Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            val phase = (time.floatValue * 0.55f) % 1f
+            val slide = (kotlin.math.sin(phase * kotlin.math.PI.toFloat() * 2f) * 0.5f + 0.5f)
+            // subtle cover blocks scrolling underneath so the glass pill's translucency reads immediately
+            val cardW = w * 0.36f
+            val cardH = cardW * 1.05f
+            val pad = w * 0.10f
+            drawRoundRect(
+                color = Color(0xFF3E3E42),
+                topLeft = Offset(pad, h * 0.12f),
+                size = Size(cardW, cardH),
+                cornerRadius = CornerRadius(7.dp.toPx()),
+            )
+            drawRoundRect(
+                color = Color(0xFF525258),
+                topLeft = Offset(pad + cardW + 6.dp.toPx(), h * 0.12f),
+                size = Size(cardW, cardH),
+                cornerRadius = CornerRadius(7.dp.toPx()),
+            )
+            drawRoundRect(
+                color = Color(0xFF343438),
+                topLeft = Offset(pad, h * 0.12f + cardH + 6.dp.toPx()),
+                size = Size(w - pad * 2f, h * 0.24f),
+                cornerRadius = CornerRadius(8.dp.toPx()),
+            )
+            // floating circular glass button at top-right with soft rim + specular sheen
+            val btnR = 11.dp.toPx()
+            val btnC = Offset(w - pad - btnR, h * 0.22f)
+            drawCircle(
+                color = Color.White.copy(alpha = 0.10f + 0.08f * liq),
+                radius = btnR,
+                center = btnC,
+            )
+            drawCircle(
+                color = Color.White.copy(alpha = 0.22f + 0.46f * liq),
+                radius = btnR - 0.6.dp.toPx(),
+                center = btnC,
+                style = Stroke(1.1.dp.toPx()),
+            )
+            // bottom floating glass capsule + moving lit tab lens pill
+            val pillH = 22.dp.toPx()
+            val pillTop = h - pillH - 10.dp.toPx()
+            val pillLeft = 7.dp.toPx()
+            val pillW = w - pillLeft * 2f
+            drawRoundRect(
+                color = Color(0xFF18181A).copy(alpha = 0.86f - 0.26f * liq),
+                topLeft = Offset(pillLeft, pillTop),
+                size = Size(pillW, pillH),
+                cornerRadius = CornerRadius(pillH / 2f),
+            )
+            drawRoundRect(
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.24f + 0.48f * liq),
+                        Color.White.copy(alpha = 0.10f + 0.14f * liq),
+                        Color.White.copy(alpha = 0.20f + 0.34f * liq),
+                    ),
+                    start = Offset(pillLeft, pillTop),
+                    end = Offset(pillLeft + pillW, pillTop + pillH),
+                ),
+                topLeft = Offset(pillLeft + 0.6.dp.toPx(), pillTop + 0.6.dp.toPx()),
+                size = Size(pillW - 1.2.dp.toPx(), pillH - 1.2.dp.toPx()),
+                cornerRadius = CornerRadius(pillH / 2f),
+                style = Stroke(1.1.dp.toPx()),
+            )
+            val lensW = pillW * 0.42f
+            val lensH = pillH - 5.dp.toPx()
+            val lensX = pillLeft + 2.5.dp.toPx() + (pillW - lensW - 5.dp.toPx()) * slide
+            val lensY = pillTop + 2.5.dp.toPx()
+            drawRoundRect(
+                color = Color.White.copy(alpha = 0.18f + 0.14f * liq),
+                topLeft = Offset(lensX, lensY),
+                size = Size(lensW, lensH),
+                cornerRadius = CornerRadius(lensH / 2f),
+            )
+            if (enabled) {
+                drawRoundRect(
+                    color = Color.White.copy(alpha = 0.35f + 0.45f * liq),
+                    topLeft = Offset(lensX + 0.5.dp.toPx(), lensY + 0.5.dp.toPx()),
+                    size = Size(lensW - 1.dp.toPx(), lensH - 1.dp.toPx()),
+                    cornerRadius = CornerRadius(lensH / 2f),
+                    style = Stroke(0.9.dp.toPx()),
+                )
+            }
+        }
+    }
+}
+
+// live monochrome preview showing a button morphing into a drop-of-glass popup menu (or classic bottom sheet when off)
+@Composable
+internal fun GlassPopupPreview(enabled: Boolean, grow: com.mochyy.mochymusic.modules.skin.PopupGrow) {
+    val onScreen = rememberOnScreen()
+    val held = rememberPicturesHeld(onScreen)
+    val time = rememberLabTime(active = onScreen.value && !held.value)
+    Box(Modifier.fillMaxSize().trackOnScreen(onScreen).background(FrameFill)) {
+        Canvas(Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            // smooth open-hold-close cycle
+            val cycle = (time.floatValue * 0.45f) % 1f
+            val openRaw = when {
+                cycle < 0.25f -> cycle / 0.25f
+                cycle < 0.68f -> 1f
+                cycle < 0.88f -> 1f - (cycle - 0.68f) / 0.20f
+                else -> 0f
+            }
+            val open = openRaw * openRaw * (3f - 2f * openRaw)
+
+            // quiet background rows
+            val pad = 9.dp.toPx()
+            for (i in 0..2) {
+                val y = 26.dp.toPx() + i * 24.dp.toPx()
+                drawRoundRect(
+                    color = Color(0xFF3E3E42),
+                    topLeft = Offset(pad, y),
+                    size = Size(16.dp.toPx(), 16.dp.toPx()),
+                    cornerRadius = CornerRadius(4.dp.toPx()),
+                )
+                drawRoundRect(
+                    color = Color(0xFF4A4A4F),
+                    topLeft = Offset(pad + 21.dp.toPx(), y + 3.dp.toPx()),
+                    size = Size(w * 0.42f, 4.dp.toPx()),
+                    cornerRadius = CornerRadius(2.dp.toPx()),
+                )
+                drawRoundRect(
+                    color = Color(0xFF3B3B40),
+                    topLeft = Offset(pad + 21.dp.toPx(), y + 10.dp.toPx()),
+                    size = Size(w * 0.28f, 3.dp.toPx()),
+                    cornerRadius = CornerRadius(1.5.dp.toPx()),
+                )
+            }
+
+            // source trigger pill at top-right
+            val srcSize = 15.dp.toPx()
+            val srcLeft = w - pad - srcSize
+            val srcTop = 9.dp.toPx()
+            drawCircle(
+                color = Color.White.copy(alpha = 0.22f),
+                radius = srcSize / 2f,
+                center = Offset(srcLeft + srcSize / 2f, srcTop + srcSize / 2f),
+            )
+
+            if (!enabled) {
+                // classic bottom sheet rising from bottom
+                val sheetH = h * 0.56f
+                val top = h - sheetH * open
+                if (open > 0.01f) {
+                    drawRoundRect(
+                        color = Color(0xFF141416),
+                        topLeft = Offset(0f, top),
+                        size = Size(w, sheetH + 14.dp.toPx()),
+                        cornerRadius = CornerRadius(12.dp.toPx()),
+                    )
+                    drawRoundRect(
+                        color = Color.White.copy(alpha = 0.30f),
+                        topLeft = Offset(w * 0.36f, top + 5.dp.toPx()),
+                        size = Size(w * 0.28f, 2.5.dp.toPx()),
+                        cornerRadius = CornerRadius(1.5.dp.toPx()),
+                    )
+                }
+                return@Canvas
+            }
+
+            if (open <= 0.01f) return@Canvas
+            val targetW = w * 0.72f
+            val targetH = h * 0.56f
+            val targetLeft = w - pad - targetW
+            val targetTop = srcTop + 2.dp.toPx()
+
+            val curLeft: Float
+            val curTop: Float
+            val curW: Float
+            val curH: Float
+            val panelAlpha: Float
+            when (grow) {
+                com.mochyy.mochymusic.modules.skin.PopupGrow.Source -> {
+                    curW = srcSize + (targetW - srcSize) * open
+                    curH = srcSize + (targetH - srcSize) * open
+                    curLeft = srcLeft + (targetLeft - srcLeft) * open
+                    curTop = srcTop + (targetTop - srcTop) * open
+                    panelAlpha = (open * 1.4f).coerceIn(0f, 1f)
+                }
+                com.mochyy.mochymusic.modules.skin.PopupGrow.Scale -> {
+                    val s = 0.72f + 0.28f * open
+                    curW = targetW * s
+                    curH = targetH * s
+                    curLeft = targetLeft + (targetW - curW) * 0.5f
+                    curTop = targetTop + (targetH - curH) * 0.5f
+                    panelAlpha = open
+                }
+                com.mochyy.mochymusic.modules.skin.PopupGrow.Fade -> {
+                    curW = targetW
+                    curH = targetH
+                    curLeft = targetLeft
+                    curTop = targetTop
+                    panelAlpha = open
+                }
+            }
+            val cr = (11.dp.toPx()).coerceAtMost(minOf(curW, curH) / 2f)
+            drawRoundRect(
+                color = Color(0xFF1A1A1E).copy(alpha = 0.90f * panelAlpha),
+                topLeft = Offset(curLeft, curTop),
+                size = Size(curW, curH),
+                cornerRadius = CornerRadius(cr),
+            )
+            drawRoundRect(
+                color = Color.White.copy(alpha = 0.34f * panelAlpha),
+                topLeft = Offset(curLeft + 0.6.dp.toPx(), curTop + 0.6.dp.toPx()),
+                size = Size((curW - 1.2.dp.toPx()).coerceAtLeast(1f), (curH - 1.2.dp.toPx()).coerceAtLeast(1f)),
+                cornerRadius = CornerRadius(cr),
+                style = Stroke(1.dp.toPx()),
+            )
+            // menu rows fading into the glass panel
+            val rowAlpha = ((open - 0.35f) / 0.65f).coerceIn(0f, 1f)
+            if (rowAlpha > 0.01f) {
+                for (r in 0..2) {
+                    val ry = curTop + 10.dp.toPx() + r * 14.dp.toPx()
+                    if (ry + 6.dp.toPx() < curTop + curH - 6.dp.toPx()) {
+                        drawRoundRect(
+                            color = Color.White.copy(alpha = (if (r == 0) 0.78f else 0.38f) * rowAlpha),
+                            topLeft = Offset(curLeft + 9.dp.toPx(), ry),
+                            size = Size((curW - 22.dp.toPx()).coerceAtLeast(4.dp.toPx()) * (if (r == 1) 0.72f else 0.9f), 4.dp.toPx()),
+                            cornerRadius = CornerRadius(2.dp.toPx()),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

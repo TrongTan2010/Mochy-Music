@@ -57,8 +57,12 @@ import com.mochyy.mochymusic.constants.AppLookAutoLayoutKey
 import com.mochyy.mochymusic.constants.AppRoundingKey
 import com.mochyy.mochymusic.constants.AppUiLook
 import com.mochyy.mochymusic.constants.AppUiLookKey
+import com.mochyy.mochymusic.constants.FullCoverMode
+import com.mochyy.mochymusic.constants.FullCoverModeKey
 import com.mochyy.mochymusic.constants.HomeStyle
 import com.mochyy.mochymusic.constants.HomeStyleKey
+import com.mochyy.mochymusic.constants.LockScreenStyle
+import com.mochyy.mochymusic.constants.LockScreenStyleKey
 import com.mochyy.mochymusic.constants.MiniPlayerStyle
 import com.mochyy.mochymusic.constants.MiniPlayerStyleKey
 import com.mochyy.mochymusic.constants.PlayerStyle
@@ -66,6 +70,7 @@ import com.mochyy.mochymusic.constants.PlayerStyleKey
 import com.mochyy.mochymusic.constants.PlaylistStyle
 import com.mochyy.mochymusic.constants.PlaylistStyleKey
 import com.mochyy.mochymusic.constants.ThumbnailCornerRadiusKey
+import com.mochyy.mochymusic.ui.player.lockscreen.LockScreenController
 import com.mochyy.mochymusic.ui.component.HomeCardCornerRadius
 import com.mochyy.mochymusic.ui.component.LocalPlayerBottomSheetState
 import com.mochyy.mochymusic.ui.component.bleedHorizontally
@@ -133,10 +138,11 @@ private enum class CustomiseSection(@StringRes val titleRes: Int, val keys: List
     FONT(R.string.customise_font, listOf(FontHighlightKey), "font typeface ttf otf import system heading subheading global bold italic light customizer 폰트 글꼴"),
     ROUNDING(R.string.customise_rounding, listOf("Cover rounding"), "cover rounding corner radius square rounded art corners bottom bar search sheets cards buttons"),
     PLAYLIST(R.string.customise_playlist_styles, listOf("Playlist styles"), "playlist styles flow classic minimal header"),
-    PLAYER(R.string.customise_player_styles, listOf("Player styles"), "player styles flagship turntable ipod poster timeline lyrics editor customize"),
+    PLAYER(R.string.customise_player_styles, listOf("Player styles"), "player styles flagship turntable ipod poster timeline lyrics editor customize full cover adaptive lock screen glass"),
     MINI_PLAYER(R.string.customise_player_styles, listOf(com.mochyy.mochymusic.ui.screens.settings.MiniPlayerHighlightKey), "mini player styles apple music spotify bar youtube music dynamic island capsule coloros 17 vinyl disc progress fill oled size glass arcs heart next"),
     HOME(R.string.customise_home_styles, listOf("Home styles", com.mochyy.mochymusic.ui.screens.settings.AppLookHighlightKey), "home styles mochyy listen now hop in hero theme look ui skin apple music spotify youtube music soundcloud tidal hifi rewrap source accent switcher giao dien"),
     BLUR(R.string.appearance_blur, listOf("Blur", "Progressive blur", "Blur quality", "Blur strength"), "blur glass frosted progressive flat quality low high strength px"),
+    LIQUID_GLASS(R.string.customise_liquid_glass, listOf(LiquidGlassHighlightKey, GlassPopupsHighlightKey, GlassControlsHighlightKey), "liquid glass pearmochy popup drop menu buttons lens switch slider segments frosted crystal kinh long giot kinh thau kinh"),
     ELEMENT_BLUR(R.string.customise_element_blur, listOf("Element blur"), "element blur lyrics lines cover zoom titles menus page swipes"),
     ANIMATION(R.string.appearance_animation, listOf("Animation", "Animation speed"), "animation speed motion transitions off faster slower curves spring bounce easing smooth"),
     BOUNCE(R.string.customise_bounce_title, listOf(BounceHighlightKey, "Bounce intensity"), "bounce spring overscroll elastic touch press ios coloros nay dan hoi lo xo cuon cham"),
@@ -242,10 +248,6 @@ fun CustomisationScreen(navController: NavController) {
                                 SubSettingsSearchBar(query = query, onQueryChange = { query = it })
                             }
                         }
-                        if (query.isBlank()) {
-                            Spacer(Modifier.height(12.dp))
-                            Studio1067BannerCard(onOpen = { navController.navigate(Studio1067Route) })
-                        }
                         Spacer(Modifier.height(16.dp))
                     } else {
                         Column(Modifier.fillMaxWidth()) {
@@ -254,13 +256,7 @@ fun CustomisationScreen(navController: NavController) {
                             Text(text = stringResource(R.string.customise_title), style = PageTitleStyle, color = Color.White)
                             Spacer(Modifier.height(16.dp))
                             SubSettingsSearchBar(query = query, onQueryChange = { query = it })
-                            Spacer(Modifier.height(14.dp))
-                            if (query.isBlank()) {
-                                Studio1067BannerCard(onOpen = { navController.navigate(Studio1067Route) })
-                                Spacer(Modifier.height(18.dp))
-                            } else {
-                                Spacer(Modifier.height(4.dp))
-                            }
+                            Spacer(Modifier.height(20.dp))
                         }
                     }
                 }
@@ -437,6 +433,7 @@ private fun CustomiseSectionContent(
             }
         }
         CustomiseSection.BLUR -> BlurSection()
+        CustomiseSection.LIQUID_GLASS -> LiquidGlassSection()
         CustomiseSection.ELEMENT_BLUR -> ElementBlurSection()
         CustomiseSection.ANIMATION -> AnimationSection(onOpenCurves = onOpenCurves)
         CustomiseSection.BOUNCE -> BounceSection()
@@ -449,26 +446,82 @@ private fun CustomiseSectionContent(
     }
 }
 
-// the player has its own editor (covering both portrait and landscape cover styles), so this card opens it directly
+// the player has its own editor (covering both portrait and landscape cover styles), plus clean native framing & lock screen controls
 @Composable
 private fun PlayerSection() {
     val context = LocalContext.current
     val playerConnection = LocalPlayerConnection.current
     val playerSheetState = LocalPlayerBottomSheetState.current
     val playerStyle by rememberEnumPreference(PlayerStyleKey, defaultValue = PlayerStyle.FLAGSHIP)
+    val (fullCoverMode, setFullCoverMode) = rememberEnumPreference(FullCoverModeKey, defaultValue = FullCoverMode.ALWAYS_FULL)
+    val (lockStyle, setLockStyle) = rememberEnumPreference(LockScreenStyleKey, defaultValue = LockScreenStyle.OFF)
     val playFirst = stringResource(R.string.customise_play_first)
-    PlayerStyleCard(
-        selected = playerStyle,
-        onOpenEditor = {
-            val hasMedia = playerConnection?.player?.currentMediaItem != null
-            if (hasMedia) {
-                playerSheetState?.expandSoft()
-                playerConnection?.requestPlayerStudio()
-            } else {
-                Toast.makeText(context, playFirst, Toast.LENGTH_SHORT).show()
-            }
-        },
-    )
+    val lockOptions = remember { listOf(LockScreenStyle.OFF, LockScreenStyle.FLAGSHIP, LockScreenStyle.GLASS, LockScreenStyle.TURNTABLE) }
+    val lockIndex = lockOptions.indexOf(lockStyle).coerceAtLeast(0)
+
+    Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
+        PlayerStyleCard(
+            selected = playerStyle,
+            onOpenEditor = {
+                val hasMedia = playerConnection?.player?.currentMediaItem != null
+                if (hasMedia) {
+                    playerSheetState?.expandSoft()
+                    playerConnection?.requestPlayerStudio()
+                } else {
+                    Toast.makeText(context, playFirst, Toast.LENGTH_SHORT).show()
+                }
+            },
+        )
+        LabCard(padding = CardPadding) {
+            Text(
+                text = stringResource(R.string.customise_full_cover_mode),
+                fontFamily = InterFontFamily,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 14.sp,
+                color = LabColors.Primary,
+            )
+            Spacer(Modifier.height(10.dp))
+            MiniSegmented(
+                options = listOf(
+                    stringResource(R.string.customise_full_cover_adaptive),
+                    stringResource(R.string.customise_full_cover_always),
+                ),
+                selectedIndex = if (fullCoverMode == FullCoverMode.ADAPTIVE) 0 else 1,
+                onSelect = { setFullCoverMode(if (it == 0) FullCoverMode.ADAPTIVE else FullCoverMode.ALWAYS_FULL) },
+                enabled = true,
+                height = 32.dp,
+                track = LabColors.Row,
+            )
+            Spacer(Modifier.height(14.dp))
+            Text(
+                text = stringResource(R.string.customise_lock_screen_quick),
+                fontFamily = InterFontFamily,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 14.sp,
+                color = LabColors.Primary,
+            )
+            Spacer(Modifier.height(10.dp))
+            MiniSegmented(
+                options = listOf(
+                    stringResource(R.string.link_transition_off),
+                    stringResource(R.string.final_player_style_flagship),
+                    stringResource(R.string.lock_style_glass),
+                    stringResource(R.string.ps_cover_turntable),
+                ),
+                selectedIndex = lockIndex,
+                onSelect = { idx ->
+                    val picked = lockOptions[idx]
+                    setLockStyle(picked)
+                    if (picked != LockScreenStyle.OFF && LockScreenController.needsLockScreenPermission(context)) {
+                        LockScreenController.openNeededPermission(context)
+                    }
+                },
+                enabled = true,
+                height = 32.dp,
+                track = LabColors.Row,
+            )
+        }
+    }
 }
 
 @Composable

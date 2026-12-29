@@ -162,6 +162,14 @@ enum class AppUiLook(
 val AppUiLookKey = stringPreferencesKey("appUiLook")
 val AppLookAutoLayoutKey = booleanPreferencesKey("appLookAutoLayout")
 
+// Built-in Pearmochy-inspired liquid glass, drop-of-glass popups, and glass-lens controls (styled in Mochy monochrome)
+val NativeLiquidGlassKey = booleanPreferencesKey("nativeLiquidGlass")
+val NativeLiquidnessKey = floatPreferencesKey("nativeLiquidness")
+val NativeGlassButtonsKey = booleanPreferencesKey("nativeGlassButtons")
+val NativeGlassPopupsKey = booleanPreferencesKey("nativeGlassPopups")
+val NativePopupGrowKey = stringPreferencesKey("nativePopupGrow")
+val NativeGlassControlsKey = booleanPreferencesKey("nativeGlassControls")
+
 // App-wide iOS/ColorOS elastic overscroll bounce & spring touch feedback intensity
 enum class BounceIntensity(
     val overscrollMaxDp: Float,
@@ -1070,13 +1078,15 @@ val PlayerStyleKey = stringPreferencesKey("playerStyle")
 enum class LockScreenStyle(@StringRes val displayNameRes: Int, @StringRes val selectorNameRes: Int) {
     OFF(R.string.link_transition_off, R.string.link_transition_off),
     FLAGSHIP(R.string.final_player_style_flagship, R.string.final_player_style_flagship),
+    GLASS(R.string.lock_style_glass, R.string.lock_style_glass),
     TURNTABLE(R.string.ps_cover_turntable, R.string.ps_cover_turntable),
     MODULE(R.string.final_player_style_module, R.string.final_player_style_module);
 
     companion object {
-        // built-in lock screen cards in the selector, Flagship and Turntable first and Off at the end
+        // built-in lock screen cards in the selector, Flagship, Glass and Turntable first and Off at the end
         val selectorColumns: List<List<LockScreenStyle>> = listOf(
             listOf(FLAGSHIP),
+            listOf(GLASS),
             listOf(TURNTABLE),
             listOf(OFF),
         )

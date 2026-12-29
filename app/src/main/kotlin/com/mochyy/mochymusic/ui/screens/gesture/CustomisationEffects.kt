@@ -55,10 +55,18 @@ import com.mochyy.mochymusic.constants.EnableElementBlurAnimatorKey
 import com.mochyy.mochymusic.constants.EnableProgressiveBlurKey
 import com.mochyy.mochymusic.constants.LyricsMotionStyle
 import com.mochyy.mochymusic.constants.LyricsMotionStyleKey
+import com.mochyy.mochymusic.constants.NativeGlassButtonsKey
+import com.mochyy.mochymusic.constants.NativeGlassControlsKey
+import com.mochyy.mochymusic.constants.NativeGlassPopupsKey
+import com.mochyy.mochymusic.constants.NativeLiquidGlassKey
+import com.mochyy.mochymusic.constants.NativeLiquidnessKey
+import com.mochyy.mochymusic.constants.NativePopupGrowKey
 import com.mochyy.mochymusic.constants.PlayerNavBarDefault
 import com.mochyy.mochymusic.constants.PlayerNavBarKey
 import com.mochyy.mochymusic.constants.PlayerStatusBarDefault
 import com.mochyy.mochymusic.constants.PlayerStatusBarKey
+import com.mochyy.mochymusic.modules.skin.NativePearLook
+import com.mochyy.mochymusic.modules.skin.PopupGrow
 import com.mochyy.mochymusic.ui.component.AppSwitch
 import com.mochyy.mochymusic.ui.motion.MotionGroup
 import com.mochyy.mochymusic.ui.motion.spring
@@ -163,6 +171,123 @@ internal fun BlurSection(modifier: Modifier = Modifier) {
             },
             enabled = blurOn,
         )
+    }
+}
+
+internal const val LiquidGlassHighlightKey = "Liquid glass"
+internal const val GlassPopupsHighlightKey = "Drop-of-glass popups"
+internal const val GlassControlsHighlightKey = "Glass lens controls"
+
+// built-in Pearmochy-inspired liquid glass, glass buttons, lens controls and drop-of-glass popups in native Mochy monochrome
+@Composable
+internal fun LiquidGlassSection(modifier: Modifier = Modifier) {
+    val (disableBlur) = rememberPreference(DisableBlurKey, defaultValue = false)
+    val (liquidOn, setLiquidOn) = rememberPreference(NativeLiquidGlassKey, defaultValue = NativePearLook.DefaultLiquidGlass)
+    val (liquidness, setLiquidness) = rememberPreference(NativeLiquidnessKey, defaultValue = NativePearLook.DefaultLiquidness)
+    val (glassButtons, setGlassButtons) = rememberPreference(NativeGlassButtonsKey, defaultValue = NativePearLook.DefaultGlassButtons)
+    val (glassControls, setGlassControls) = rememberPreference(NativeGlassControlsKey, defaultValue = NativePearLook.DefaultGlassControls)
+    val (glassPopups, setGlassPopups) = rememberPreference(NativeGlassPopupsKey, defaultValue = NativePearLook.DefaultGlassPopups)
+    val (popupGrowRaw, setPopupGrowRaw) = rememberPreference(NativePopupGrowKey, defaultValue = "source")
+
+    val popupGrow = remember(popupGrowRaw) { NativePearLook.parsePopupGrow(popupGrowRaw) }
+    val growOptions = listOf("source", "scale", "fade")
+    val growSelectedIndex = growOptions.indexOf(popupGrowRaw.lowercase()).coerceAtLeast(0)
+    val haptic = LocalHapticFeedback.current
+    var lastTick by remember { mutableIntStateOf((liquidness * 20f).roundToInt()) }
+
+    val glassChanged = liquidOn != NativePearLook.DefaultLiquidGlass ||
+        glassButtons != NativePearLook.DefaultGlassButtons ||
+        glassControls != NativePearLook.DefaultGlassControls ||
+        kotlin.math.abs(liquidness - NativePearLook.DefaultLiquidness) >= 0.02f
+    val popupsChanged = glassPopups != NativePearLook.DefaultGlassPopups || popupGrow != NativePearLook.DefaultPopupGrow
+    val glassActive = liquidOn && !disableBlur
+
+    Column(modifier.fillMaxWidth()) {
+        EffectCard(
+            title = stringResource(R.string.customise_liquid_glass),
+            checked = liquidOn,
+            onCheckedChange = setLiquidOn,
+            canReset = glassChanged,
+            onReset = {
+                setLiquidOn(NativePearLook.DefaultLiquidGlass)
+                setLiquidness(NativePearLook.DefaultLiquidness)
+                setGlassButtons(NativePearLook.DefaultGlassButtons)
+                setGlassControls(NativePearLook.DefaultGlassControls)
+                lastTick = (NativePearLook.DefaultLiquidness * 20f).roundToInt()
+            },
+            preview = { LiquidGlassPreview(enabled = glassActive, liquidness = liquidness) },
+            previewWidth = BlurPreviewWidth,
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.graphicsLayer { alpha = if (glassActive) 1f else 0.45f }) {
+                    PillSwitchRow(
+                        title = stringResource(R.string.customise_glass_buttons),
+                        checked = glassButtons,
+                        onCheckedChange = setGlassButtons,
+                        enabled = glassActive,
+                    )
+                }
+                PillSwitchRow(
+                    title = stringResource(R.string.customise_glass_controls),
+                    checked = glassControls,
+                    onCheckedChange = setGlassControls,
+                    enabled = true,
+                )
+            }
+        }
+        Spacer(Modifier.height(11.dp))
+        CustomiseSliderCard(
+            title = stringResource(R.string.customise_liquidness),
+            valueText = "${(liquidness * 100f).roundToInt()}%",
+            startLabel = stringResource(R.string.customise_frosted),
+            endLabel = stringResource(R.string.customise_crystal),
+            fraction = liquidness.coerceIn(0f, 1f),
+            onFractionChange = { f ->
+                val clamped = f.coerceIn(0f, 1f)
+                val tick = (clamped * 20f).roundToInt()
+                if (tick != lastTick) {
+                    lastTick = tick
+                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                }
+                setLiquidness(clamped)
+            },
+            enabled = glassActive,
+        )
+        Spacer(Modifier.height(11.dp))
+        EffectCard(
+            title = stringResource(R.string.customise_glass_popups),
+            checked = glassPopups,
+            onCheckedChange = setGlassPopups,
+            canReset = popupsChanged,
+            onReset = {
+                setGlassPopups(NativePearLook.DefaultGlassPopups)
+                setPopupGrowRaw("source")
+            },
+            preview = { GlassPopupPreview(enabled = glassPopups, grow = popupGrow) },
+            previewWidth = BlurPreviewWidth,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer { alpha = if (glassPopups) 1f else 0.45f }
+                    .clip(PillShape)
+                    .background(LabColors.Row)
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+            ) {
+                Text(stringResource(R.string.customise_popup_anim), style = PillTextStyle, color = Color.White)
+                Spacer(Modifier.height(7.dp))
+                MiniSegmented(
+                    options = listOf(
+                        stringResource(R.string.customise_popup_source),
+                        stringResource(R.string.customise_popup_scale),
+                        stringResource(R.string.customise_popup_fade),
+                    ),
+                    selectedIndex = growSelectedIndex,
+                    onSelect = { setPopupGrowRaw(growOptions[it]) },
+                    enabled = glassPopups,
+                )
+            }
+        }
     }
 }
 

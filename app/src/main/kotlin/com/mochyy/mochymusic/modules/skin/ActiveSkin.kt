@@ -113,9 +113,14 @@ data class ActiveFloating(val skin: ModuleSkin, val floating: SkinFloating, val 
 
 /** active sheet style with its module's values */
 @Immutable
-data class ActiveSheet(val skin: ModuleSkin, val sheet: SkinSheetStyle, val values: Map<String, String>) {
+data class ActiveSheet(
+    val skin: ModuleSkin,
+    val sheet: SkinSheetStyle,
+    val values: Map<String, String>,
+    private val directPopup: SkinPopup? = null,
+) {
     /** the look's popups with its settings worked in, null while its sheets stay sheets */
-    val popup: SkinPopup? by lazy { sheet.popup?.boundTo(values)?.let(SkinControlsParser::popup) }
+    val popup: SkinPopup? by lazy { directPopup ?: sheet.popup?.boundTo(values)?.let(SkinControlsParser::popup) }
 }
 
 /** active app-wide background with its module's values */
@@ -255,8 +260,8 @@ object ActiveSkin {
         private set
 
     /** how the look's buttons take a finger, there even where its glass can't run */
-    var press: GlassPress? by mutableStateOf(null)
-        private set
+    private var modulePress: GlassPress? by mutableStateOf(null)
+    val press: GlassPress? get() = modulePress ?: NativePearLook.press
 
     /** the highest look's own nav bar, null to keep mochy's */
     var bar: ActiveBar? by mutableStateOf(null)
@@ -278,9 +283,9 @@ object ActiveSkin {
     var floating: ActiveFloating? by mutableStateOf(null)
         private set
 
-    /** the highest look's bottom sheet style, null to keep mochy's */
-    var sheet: ActiveSheet? by mutableStateOf(null)
-        private set
+    /** the highest look's bottom sheet style, falling back to native drop-of-glass popups when enabled */
+    private var moduleSheet: ActiveSheet? by mutableStateOf(null)
+    val sheet: ActiveSheet? get() = moduleSheet ?: NativePearLook.sheet
 
     /** the highest look's app-wide background, null to keep mochy's */
     var appBackground: ActiveAppBackground? by mutableStateOf(null)
@@ -407,7 +412,7 @@ object ActiveSkin {
                 if (!sameLocks) lockStyles = nextLockStyles
                 LookFont.family = loaded.appFonts
                 if (playerFonts != loaded.playerFonts) playerFonts = loaded.playerFonts
-                press = parts.glass?.press?.takeIf { it.condition?.holdsFor(parts.glassValues) != false }
+                modulePress = parts.glass?.press?.takeIf { it.condition?.holdsFor(parts.glassValues) != false }
                 glass = if (glassSkin != null && parts.glass != null && (loaded.compiled.shader != null || parts.glass.fallback != null)) {
                     ActiveGlass(
                         glassSkin.moduleId,
@@ -435,7 +440,7 @@ object ActiveSkin {
                 if (nextMini != mini) mini = nextMini
                 val nextFloating = parts.floating?.let { (skin, values) -> skin.floating?.let { ActiveFloating(skin, it, values) } }
                 if (nextFloating != floating) floating = nextFloating
-                if (loaded.sheet != sheet) sheet = loaded.sheet
+                if (loaded.sheet != moduleSheet) moduleSheet = loaded.sheet
                 val nextAppBg = parts.appBackground?.let { (skin, values) -> skin.appBackground?.let { ActiveAppBackground(skin, it, values) } }
                 if (nextAppBg != appBackground) appBackground = nextAppBg
                 val nextMenuStyle = parts.menuStyle?.let { (skin, values) -> skin.menuStyle?.let { ActiveMenuStyle(skin, it, values) } }

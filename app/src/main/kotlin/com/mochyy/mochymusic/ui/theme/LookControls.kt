@@ -27,9 +27,9 @@ import com.mochyy.mochymusic.modules.skin.SkinSwitch
 import com.mochyy.mochymusic.ui.component.onChrome
 
 internal object LookControls {
-    val switch: SkinSwitch? get() = ActiveSkin.theme?.controls?.switch
-    val slider: SkinSlider? get() = ActiveSkin.theme?.controls?.slider
-    val segments: SkinSegments? get() = ActiveSkin.theme?.controls?.segments
+    val switch: SkinSwitch? get() = ActiveSkin.theme?.controls?.switch ?: com.mochyy.mochymusic.modules.skin.NativePearLook.switch
+    val slider: SkinSlider? get() = ActiveSkin.theme?.controls?.slider ?: com.mochyy.mochymusic.modules.skin.NativePearLook.slider
+    val segments: SkinSegments? get() = ActiveSkin.theme?.controls?.segments ?: com.mochyy.mochymusic.modules.skin.NativePearLook.segments
     val select: SkinSelect? get() = ActiveSkin.theme?.controls?.select
     val chips: SkinChips? get() = ActiveSkin.theme?.controls?.chips
     val dialog: SkinDialog? get() = ActiveSkin.theme?.controls?.dialog

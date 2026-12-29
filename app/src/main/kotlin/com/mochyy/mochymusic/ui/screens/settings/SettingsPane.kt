@@ -50,7 +50,6 @@ val SettingsPaneRoutes = setOf(
     PlaybackSettingsRoute,
     NowPlayingSettingsRoute,
     "customisation_settings",
-    com.mochyy.mochymusic.ui.screens.gesture.Studio1067Route,
     "gesture_settings",
     com.mochyy.mochymusic.ui.screens.gesture.MotionCurvesRoute,
     StorageRoute,

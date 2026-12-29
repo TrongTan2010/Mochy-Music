@@ -42,7 +42,6 @@ private val SettingsFrontGroups: List<List<SettingsCategory>> = listOf(
     listOf(
         SettingsCategory("general_settings", R.string.settings_app_behaviour, R.drawable.settings),
         SettingsCategory("customisation_settings", R.string.settings_customisation_category, R.drawable.palette),
-        SettingsCategory(com.mochyy.mochymusic.ui.screens.gesture.Studio1067Route, R.string.settings_studio_1067_category, R.drawable.sparks),
         SettingsCategory("storage_settings", R.string.storage, R.drawable.storage),
         SettingsCategory(SecuritySettingsRoute, R.string.security_settings, R.drawable.security),
     ),

@@ -217,7 +217,7 @@ fun PlayerSelectorOverlay(
     // ---- lock screen selector state, columns & focus (exact mirror of player selector) ----
     val (currentLockStyle, onLockStyleChange) = rememberEnumPreference(LockScreenStyleKey, LockScreenStyle.OFF)
     val moduleLockStyles = if (onTv) emptyList() else ActiveSkin.lockStyles
-    val ownLockStyles = remember { listOf(LockScreenStyle.FLAGSHIP, LockScreenStyle.TURNTABLE, LockScreenStyle.OFF) }
+    val ownLockStyles = remember { listOf(LockScreenStyle.FLAGSHIP, LockScreenStyle.GLASS, LockScreenStyle.TURNTABLE, LockScreenStyle.OFF) }
     val firstModuleLockStyle = ownLockStyles.size
     val lockStyles = remember(ownLockStyles, moduleLockStyles.size) {
         ownLockStyles + List(moduleLockStyles.size) { LockScreenStyle.MODULE }
@@ -658,6 +658,7 @@ fun PlayerSelectorOverlay(
                         ) {
                             when (style) {
                                 LockScreenStyle.FLAGSHIP -> FlagshipLockScreen(preview = true, modifier = Modifier.fillMaxSize())
+                                LockScreenStyle.GLASS -> GlassLockScreen(preview = true, modifier = Modifier.fillMaxSize())
                                 LockScreenStyle.TURNTABLE -> TurntableLockScreen(preview = true, modifier = Modifier.fillMaxSize())
                                 LockScreenStyle.MODULE -> ModuleLockScreenContent(style = modStyle, preview = true, modifier = Modifier.fillMaxSize())
                                 LockScreenStyle.OFF -> OffLockScreenCard(modifier = Modifier.fillMaxSize())

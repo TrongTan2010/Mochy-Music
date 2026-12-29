@@ -213,29 +213,15 @@ internal fun LazyListScope.settingsGridItems(
             SettingsGridSectionTitle(
                 text = stringResource(R.string.settings_grid_section_behaviour_looks),
             )
-            Row(
+            SettingsGridCard(
+                title = stringResource(R.string.settings_customisation_category),
+                iconRes = R.drawable.palette,
+                selected = selected == "customisation_settings",
+                transformKey = if (enableExpandTransform) settingsCardTransformKey("customisation_settings") else null,
+                onClick = { openFromGridCard("customisation_settings") },
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(SettingsGridGap),
-            ) {
-                SettingsGridCard(
-                    title = stringResource(R.string.settings_customisation_category),
-                    iconRes = R.drawable.palette,
-                    selected = selected == "customisation_settings",
-                    transformKey = if (enableExpandTransform) settingsCardTransformKey("customisation_settings") else null,
-                    onClick = { openFromGridCard("customisation_settings") },
-                    modifier = Modifier.weight(1f),
-                    artwork = { CustomisationsCardArtwork() },
-                )
-                SettingsGridCard(
-                    title = stringResource(R.string.settings_studio_1067_category),
-                    iconRes = R.drawable.sparks,
-                    selected = selected == com.mochyy.mochymusic.ui.screens.gesture.Studio1067Route,
-                    transformKey = if (enableExpandTransform) settingsCardTransformKey(com.mochyy.mochymusic.ui.screens.gesture.Studio1067Route) else null,
-                    onClick = { openFromGridCard(com.mochyy.mochymusic.ui.screens.gesture.Studio1067Route) },
-                    modifier = Modifier.weight(1f),
-                    artwork = { CustomisationsCardArtwork() },
-                )
-            }
+                artwork = { CustomisationsCardArtwork() },
+            )
         }
     }
 
@@ -446,29 +432,15 @@ internal fun SettingsGridContent(
             text = stringResource(R.string.settings_grid_section_behaviour_looks),
         )
         Column(verticalArrangement = Arrangement.spacedBy(SettingsGridGap)) {
-            Row(
+            SettingsGridCard(
+                title = stringResource(R.string.settings_customisation_category),
+                iconRes = R.drawable.palette,
+                selected = selected == "customisation_settings",
+                transformKey = if (enableExpandTransform) settingsCardTransformKey("customisation_settings") else null,
+                onClick = { openFromGridCard("customisation_settings") },
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(SettingsGridGap),
-            ) {
-                SettingsGridCard(
-                    title = stringResource(R.string.settings_customisation_category),
-                    iconRes = R.drawable.palette,
-                    selected = selected == "customisation_settings",
-                    transformKey = if (enableExpandTransform) settingsCardTransformKey("customisation_settings") else null,
-                    onClick = { openFromGridCard("customisation_settings") },
-                    modifier = Modifier.weight(1f),
-                    artwork = { CustomisationsCardArtwork() },
-                )
-                SettingsGridCard(
-                    title = stringResource(R.string.settings_studio_1067_category),
-                    iconRes = R.drawable.sparks,
-                    selected = selected == com.mochyy.mochymusic.ui.screens.gesture.Studio1067Route,
-                    transformKey = if (enableExpandTransform) settingsCardTransformKey(com.mochyy.mochymusic.ui.screens.gesture.Studio1067Route) else null,
-                    onClick = { openFromGridCard(com.mochyy.mochymusic.ui.screens.gesture.Studio1067Route) },
-                    modifier = Modifier.weight(1f),
-                    artwork = { CustomisationsCardArtwork() },
-                )
-            }
+                artwork = { CustomisationsCardArtwork() },
+            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(SettingsGridGap),

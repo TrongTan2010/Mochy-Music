@@ -192,10 +192,15 @@ uniform float radius;
 uniform float density;
 uniform float quality;
 layout(color) uniform half4 chrome;
+uniform float kind;
 uniform float4 pill;
 uniform float pillShown;
 uniform float pillLift;
+uniform float press;
+uniform float2 pull;
+uniform float morph;
 
+uniform float liquidness;
 uniform float tintAlpha;
 uniform float bevel;
 uniform float strength;
@@ -217,14 +222,21 @@ half4 main(float2 p) {
     float d = roundedBox(local, box, r);
     if (d > 0.0) { return content.eval(p); }
 
-    float bev = max(bevel * density, 1.0);
+    float liq = clamp(liquidness, 0.0, 1.0);
+    float isPopup = smoothstep(3.5, 4.0, kind) * (1.0 - smoothstep(4.2, 4.8, kind));
+    float isButton = smoothstep(2.5, 3.0, kind) * (1.0 - smoothstep(3.5, 4.0, kind));
+    float isTabs = smoothstep(4.5, 5.0, kind);
+
+    float bevScale = mix(1.0, 1.18, isPopup) * mix(1.0, 0.82, isButton);
+    float bev = max(bevel * bevScale * density, 1.0);
     float t = clamp(1.0 + d / bev, 0.0, 1.0);
-    float bend = 1.0 - sqrt(1.0 - t * t);
+    float bend = (1.0 - sqrt(1.0 - t * t)) * (0.28 + 0.72 * liq + 0.45 * morph + 0.22 * press);
     float2 n = float2(
         roundedBox(local + float2(1.0, 0.0), box, r) - roundedBox(local - float2(1.0, 0.0), box, r),
         roundedBox(local + float2(0.0, 1.0), box, r) - roundedBox(local - float2(0.0, 1.0), box, r));
     n = n / max(length(n), 0.0001);
-    float2 offset = n * bend * strength * density;
+    float2 pullBias = pull * (0.045 * (0.4 + 0.6 * liq));
+    float2 offset = n * bend * strength * density * (1.0 - 0.65 * isTabs) + pullBias;
 
     float pillMask = 0.0;
     float pillEdge = 0.0;
@@ -241,20 +253,20 @@ half4 main(float2 p) {
             pillMask = pillShown * smoothstep(0.0, 1.5 * density, -pd);
             float pBev = max(12.0 * density, 1.0);
             float pt = clamp(1.0 + pd / pBev, 0.0, 1.0);
-            float pBend = 1.0 - sqrt(1.0 - pt * pt);
+            float pBend = (1.0 - sqrt(1.0 - pt * pt)) * (0.35 + 0.65 * liq);
             float2 pn = float2(
                 roundedBox(pl + float2(1.0, 0.0), pb, pr) - roundedBox(pl - float2(1.0, 0.0), pb, pr),
                 roundedBox(pl + float2(0.0, 1.0), pb, pr) - roundedBox(pl - float2(0.0, 1.0), pb, pr));
             pn = pn / max(length(pn), 0.0001);
-            float2 mag = -pl * (0.07 + 0.10 * pillLift) * pillMask;
-            offset += mag + pn * pBend * (9.0 + 8.0 * pillLift) * density * pillMask;
+            float2 mag = -pl * (0.06 + 0.11 * pillLift) * (0.4 + 0.6 * liq) * pillMask;
+            offset += mag + pn * pBend * (8.5 + 8.5 * pillLift) * density * pillMask;
             pillEdge = (1.0 - smoothstep(0.0, 1.4 * density, -pd)) * pillMask;
             pillFacing = clamp(dot(pn, normalize(float2(-1.0, -1.2))) * 0.5 + 0.5, 0.0, 1.0);
             pillSpread = pBend * pillMask * (0.04 + 0.06 * pillLift);
         }
     }
 
-    float effSpread = spread * step(0.001, bend) + pillSpread;
+    float effSpread = (spread * (0.35 + 0.65 * liq + 0.55 * morph)) * step(0.001, bend) + pillSpread;
     float4 color;
     if (quality > 0.5 && effSpread > 0.001) {
         float4 red = float4(content.eval(p + offset * (1.0 + effSpread)));
@@ -265,20 +277,27 @@ half4 main(float2 p) {
         color = float4(content.eval(p + offset));
     }
 
+    if (isTabs > 0.5) {
+        float tabGlow = (0.08 + 0.12 * pillLift) * pillMask;
+        color.rgb = mix(color.rgb, float3(color.a), tabGlow);
+        return half4(color);
+    }
+
     float luma = dot(color.rgb, float3(0.2126, 0.7152, 0.0722));
-    color.rgb = mix(float3(luma), color.rgb, saturation);
+    color.rgb = mix(float3(luma), color.rgb, mix(1.15, saturation, liq));
 
     float4 tint = float4(chrome);
     float deeper = (tint.r + tint.g + tint.b) < 0.01 ? 0.10 : 0.0;
-    color.rgb = mix(color.rgb, tint.rgb * color.a, clamp(tintAlpha + deeper, 0.0, 0.90));
+    float popupExtra = isPopup * 0.28;
+    color.rgb = mix(color.rgb, tint.rgb * color.a, clamp(tintAlpha + deeper + popupExtra, 0.0, 0.90));
 
-    float edge = 1.0 - smoothstep(0.0, 1.6 * density, -d);
+    float edge = 1.0 - smoothstep(0.0, 1.55 * density, -d);
     float topLeft = clamp(dot(n, normalize(float2(-0.85, -1.0))) * 0.5 + 0.5, 0.0, 1.0);
     float botRight = clamp(dot(n, normalize(float2(0.85, 1.0))) * 0.5 + 0.5, 0.0, 1.0);
     float rimLight = clamp(0.28 + 0.72 * pow(max(topLeft, 0.0001), 1.6) + 0.42 * pow(max(botRight, 0.0001), 2.0), 0.0, 1.0);
-    float lit = clamp(edge * rimAlpha * rimLight, 0.0, 1.0);
+    float lit = clamp(edge * rimAlpha * mix(0.55, 1.0, liq) * rimLight * (1.0 + 0.22 * press + 0.35 * morph), 0.0, 1.0);
     float down = (local.y + box.y) / max(box.y * 2.0, 1.0);
-    float glow = sheen * (1.0 - smoothstep(0.0, 0.48, down));
+    float glow = sheen * mix(0.55, 1.0, liq) * (1.0 - smoothstep(0.0, 0.48, down));
     color.rgb = mix(color.rgb, float3(color.a), lit) + glow * color.a;
 
     if (pillMask > 0.001) {
@@ -291,7 +310,7 @@ half4 main(float2 p) {
 }
 """
 
-private val BuiltInLiquidGlass: com.mochyy.mochymusic.modules.skin.ActiveGlass by lazy {
+private val BuiltInLiquidGlassCompiled: Pair<Boolean, Any?> by lazy {
     val native = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
     val compiled: Any? = if (native) {
         runCatching { createAgslShader(BuiltInLiquidGlassAgsl) }.getOrNull()
@@ -300,27 +319,52 @@ private val BuiltInLiquidGlass: com.mochyy.mochymusic.modules.skin.ActiveGlass b
     } else {
         null
     }
-    com.mochyy.mochymusic.modules.skin.ActiveGlass(
-        moduleId = "builtin-liquid-glass",
-        shader = compiled,
-        blurDp = 3.8f,
-        marginDp = 22f,
-        uniforms = mapOf(
-            "tintAlpha" to 0.16f,
-            "bevel" to 22f,
-            "strength" to 21f,
-            "spread" to 0.075f,
-            "saturation" to 1.60f,
-            "rimAlpha" to 0.88f,
-            "sheen" to 0.14f,
-        ),
-        outline = false,
-        shadow = true,
-        drawsPill = true,
-        isNative = native,
-        fallback = null,
-        shaderSource = BuiltInLiquidGlassAgsl,
-    )
+    native to compiled
+}
+
+private val BuiltInLiquidGlassFallback = com.mochyy.mochymusic.modules.skin.SkinGlassFallback(
+    tint = com.mochyy.mochymusic.modules.skin.SkinColor.Fixed(Color(0xA6141416)),
+    rim = com.mochyy.mochymusic.modules.skin.SkinColor.Fixed(Color(0x2EFFFFFF)),
+    sheen = 0.12f,
+)
+
+@Composable
+private fun rememberBuiltInLiquidGlass(): com.mochyy.mochymusic.modules.skin.ActiveGlass? {
+    if (!com.mochyy.mochymusic.modules.skin.NativePearLook.liquidGlass) return null
+    val level = com.mochyy.mochymusic.modules.skin.NativePearLook.liquidness.coerceIn(0f, 1f)
+    val onButtons = com.mochyy.mochymusic.modules.skin.NativePearLook.glassButtons
+    val onPopups = com.mochyy.mochymusic.modules.skin.NativePearLook.glassPopups
+    // quantize to 2% steps so drags never spam allocations while feeling butter smooth
+    val step = (level * 50f).toInt()
+    return remember(step, onButtons, onPopups) {
+        val t = step / 50f
+        val (native, compiled) = BuiltInLiquidGlassCompiled
+        com.mochyy.mochymusic.modules.skin.ActiveGlass(
+            moduleId = "builtin-liquid-glass",
+            shader = compiled,
+            blurDp = 18f - 14.2f * t,
+            marginDp = 22f,
+            uniforms = mapOf(
+                "liquidness" to t,
+                "tintAlpha" to (0.34f - 0.18f * t),
+                "bevel" to (16f + 6f * t),
+                "strength" to (8f + 13f * t),
+                "spread" to (0.02f + 0.055f * t),
+                "saturation" to (1.18f + 0.42f * t),
+                "rimAlpha" to (0.55f + 0.33f * t),
+                "sheen" to (0.08f + 0.06f * t),
+            ),
+            outline = false,
+            shadow = true,
+            drawsPill = true,
+            isNative = native,
+            fallback = BuiltInLiquidGlassFallback,
+            shaderSource = BuiltInLiquidGlassAgsl,
+            onButtons = onButtons,
+            onPopups = onPopups,
+            onTabs = true,
+        )
+    }
 }
 
 /** the look's glass while the bars draw it, so a bar can leave out the hairline, shadow or pill the glass draws itself; null while they keep mochy's frost */
@@ -331,7 +375,7 @@ internal fun rememberChromeModuleGlass(): com.mochyy.mochymusic.modules.skin.Act
     val (blurOff) = rememberPreference(DisableBlurKey, defaultValue = false)
     if (blurOff || LookTheme.noBlur) return null
     val external = com.mochyy.mochymusic.modules.skin.ActiveSkin.glass
-    val glass = if (external != null && style == ChromeGlassStyle.MODULE) external else BuiltInLiquidGlass
+    val glass = if (external != null && style == ChromeGlassStyle.MODULE) external else rememberBuiltInLiquidGlass() ?: return null
     val liveSupported = when {
         glass.isNative -> glass.shader != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
         else -> glass.shader is TranspiledAgsl && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q

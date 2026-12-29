@@ -202,6 +202,7 @@ class LockScreenActivity : ComponentActivity() {
                     ) {
                         when (style) {
                             LockScreenStyle.FLAGSHIP -> FlagshipLockScreen(preview = false)
+                            LockScreenStyle.GLASS -> GlassLockScreen(preview = false, onUnlock = onUnlock)
                             LockScreenStyle.TURNTABLE -> TurntableLockScreen(preview = false)
                             LockScreenStyle.MODULE -> ModuleLockScreenContent(preview = false, onExit = onDismiss)
                             LockScreenStyle.OFF -> Unit
