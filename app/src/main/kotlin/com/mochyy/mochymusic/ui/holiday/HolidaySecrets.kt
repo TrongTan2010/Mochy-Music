@@ -40,6 +40,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -59,6 +60,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -152,7 +154,7 @@ enum class Holiday(
         badgeText = "Lì xì",
         viGreeting = "Chúc mừng năm mới — Nghe nhạc phát tài!",
         enGreeting = "Happy Lunar New Year — Good fortune ahead!",
-        maxParticles = 62,
+        maxParticles = 96,
         accentColor = Color(0xFFFFD54F),
         palette = listOf(Color(0xFFFFD54F), Color(0xFFFFB300), Color(0xFFFF80AB), Color(0xFFFFCDD2), Color(0xFFD32F2F)),
     ),
@@ -206,8 +208,8 @@ enum class HolidayIntensity(
     val heroTintAlpha: Float,
     val particleScale: Float,
 ) {
-    SUBTLE("Nhẹ", "Subtle", canopyAlpha = 0.50f, heroTintAlpha = 0.16f, particleScale = 0.48f),
-    BALANCED("Vừa", "Balanced", canopyAlpha = 0.78f, heroTintAlpha = 0.24f, particleScale = 0.72f),
+    SUBTLE("Nhẹ", "Subtle", canopyAlpha = 0.50f, heroTintAlpha = 0.16f, particleScale = 0.54f),
+    BALANCED("Vừa", "Balanced", canopyAlpha = 0.78f, heroTintAlpha = 0.24f, particleScale = 0.80f),
     FESTIVE("Rực rỡ", "Festive", canopyAlpha = 0.94f, heroTintAlpha = 0.34f, particleScale = 1.0f);
 
     fun label(vi: Boolean): String = if (vi) viLabel else enLabel
@@ -615,7 +617,7 @@ fun HolidayOverlay(
  * empty-space taps trigger a delicate mini firework burst during Tet / New Year.
  */
 fun Modifier.holidayTapSparks(): Modifier = pointerInput(Unit) {
-    val touchSlopSq = viewConfiguration.touchSlop * viewConfiguration.touchSlop
+    val touchSlopSq = (viewConfiguration.touchSlop * 1.25f).let { it * it }
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Final)
         val start = down.position
@@ -926,11 +928,15 @@ class HolidayDockBrushState {
 fun rememberHolidayDockBrushState(): HolidayDockBrushState = remember { HolidayDockBrushState() }
 
 /**
- * Passive [PointerEventPass.Initial] observer attached to a Dock / Capsule container.
+ * Passive [PointerEventPass.Initial] observer attached to a Dock / Capsule / MiniPlayer container.
  * Never consumes pointer changes so tab clicks, double-taps, and pill drags stay 100% intact.
  */
-fun Modifier.holidayDockSwipeBrush(state: HolidayDockBrushState): Modifier =
-    pointerInput(state) {
+fun Modifier.holidayDockSwipeBrush(
+    state: HolidayDockBrushState,
+    xOffsetPx: Float = 0f,
+    maxYPx: Float = Float.POSITIVE_INFINITY,
+): Modifier =
+    pointerInput(state, xOffsetPx, maxYPx) {
         awaitPointerEventScope {
             var prevX = Float.NaN
             var prevY = Float.NaN
@@ -945,21 +951,28 @@ fun Modifier.holidayDockSwipeBrush(state: HolidayDockBrushState): Modifier =
                     continue
                 }
                 val pos = active.position
+                if (pos.y > maxYPx) {
+                    prevX = Float.NaN
+                    prevY = Float.NaN
+                    prevMs = 0L
+                    continue
+                }
+                val localX = pos.x - xOffsetPx
                 val nowMs = active.uptimeMillis
                 if (!prevX.isNaN()) {
-                    val dx = pos.x - prevX
+                    val dx = localX - prevX
                     val dy = pos.y - prevY
                     if (dx * dx + dy * dy >= 9f) {
                         val dtSec = ((nowMs - prevMs).coerceAtLeast(4L)) / 1000f
                         val vx = (dx / dtSec).coerceIn(-2400f, 2400f)
                         val vy = (dy / dtSec).coerceIn(-1600f, 1600f)
-                        state.recordSwipe(pos.x, pos.y, vx, vy)
-                        prevX = pos.x
+                        state.recordSwipe(localX, pos.y, vx, vy)
+                        prevX = localX
                         prevY = pos.y
                         prevMs = nowMs
                     }
                 } else {
-                    prevX = pos.x
+                    prevX = localX
                     prevY = pos.y
                     prevMs = nowMs
                 }
@@ -1406,7 +1419,8 @@ fun HolidayDockOverlay(
     val activeHoliday by HolidayEngine.effectiveHoliday.collectAsState()
     val intensity by HolidayEngine.intensity.collectAsState()
     if (activeHoliday == Holiday.NONE || isSeasonalPausedBySystem()) return
-    // When native interactive Noel snow (OverlayHost + Pile + StackBodies) is active, let OverlayHost own the Dock snow pile
+    // Noel is owned by OverlayHost's native Pile + StackBodies; Tet is drawn cleanly unclipped on the outer rim via holidayTetRimFlora
+    if (activeHoliday == Holiday.TET) return
     if (activeHoliday == Holiday.CHRISTMAS && com.mochyy.mochymusic.ui.overlay.Overlay.stage != null) return
 
     val context = LocalContext.current
@@ -1807,6 +1821,345 @@ fun HolidayDockOverlay(
                 } else {
                     drawCircle(color = Color.White.copy(alpha = alpha), radius = px * 0.26f, center = Offset(p.x, p.y))
                 }
+            }
+        }
+    }
+}
+
+private const val TET_RIM_SETTLED_MAX = 20
+private const val TET_RIM_SCATTER_MAX = 32
+private const val TET_RIM_BUCKETS = 20
+
+private class TetRimSettled {
+    var active = false
+    var xFrac = 0.5f
+    var yOffsetDp = 0f
+    var sizeDp = 12f
+    var angle = 0f
+    var swayPhase = 0f
+    var iconIndex = 0
+    var alpha = 1f
+}
+
+private class TetRimFlying {
+    var active = false
+    var x = 0f
+    var y = 0f
+    var vx = 0f
+    var vy = 0f
+    var sizePx = 24f
+    var angle = 0f
+    var spin = 0f
+    var iconIndex = 0
+    var life = 0f
+    var maxLife = 1.0f
+}
+
+private class TetRimSim(seed: Int) {
+    val pile = FloatArray(TET_RIM_BUCKETS)
+    val cooldown = FloatArray(TET_RIM_BUCKETS)
+    val settled = Array(TET_RIM_SETTLED_MAX) { TetRimSettled() }
+    val flying = Array(TET_RIM_SCATTER_MAX) { TetRimFlying() }
+    var regrowTimer = 0f
+
+    init {
+        val rng = Random(seed * 7331 + 19)
+        for (b in 0 until TET_RIM_BUCKETS) {
+            pile[b] = 0.65f + rng.nextFloat() * 0.35f
+        }
+        // Pre-seed sculpted Hoa Mai, Hoa Dao & La Loc Non perched gracefully along the top outer rim
+        val initial = 14
+        for (i in 0 until initial) {
+            val s = settled[i]
+            s.active = true
+            val lane = (i + 0.15f + rng.nextFloat() * 0.70f) / initial.toFloat()
+            s.xFrac = lane.coerceIn(0.02f, 0.98f)
+            s.yOffsetDp = -2.2f + rng.nextFloat() * 4.0f
+            s.sizeDp = 11.5f + rng.nextFloat() * 5.5f
+            s.angle = -42f + rng.nextFloat() * 84f
+            s.swayPhase = rng.nextFloat() * 6.283f
+            s.iconIndex = pickDockSpriteIndex(Holiday.TET, 5, rng)
+            s.alpha = 1f
+        }
+    }
+
+    fun launch(x: Float, y: Float, vx: Float, vy: Float, sizePx: Float, angle: Float, iconIndex: Int, dpPx: Float) {
+        val slot = flying.firstOrNull { !it.active } ?: flying.maxByOrNull { it.life } ?: return
+        slot.active = true
+        slot.x = x
+        slot.y = y
+        slot.vx = vx * 0.45f + (-65f + Random.nextFloat() * 130f) * dpPx
+        slot.vy = (-185f - Random.nextFloat() * 155f) * dpPx + vy.coerceAtMost(0f) * 0.20f
+        slot.sizePx = sizePx
+        slot.angle = angle
+        slot.spin = (if (vx >= 0f) 1f else -1f) * (240f + Random.nextFloat() * 380f)
+        slot.iconIndex = iconIndex
+        slot.life = 0f
+        slot.maxLife = 0.95f + Random.nextFloat() * 0.55f
+    }
+
+    fun hasFlying(): Boolean {
+        for (f in flying) if (f.active) return true
+        return false
+    }
+}
+
+/**
+ * Unclipped top-rim Tet flora modifier: attach BEFORE `.clip(...)` on the Mini Player, Live Capsule,
+ * and Bottom Navigation Bar so Path-drawn Hoa Mai, Hoa Dao & La Loc Non perch neatly along the outer
+ * top edge (zero text obstruction, zero top clipping) and soar cleanly upward when brushed/swiped!
+ * Costs zero when [HolidayEngine.effectiveHoliday] != [Holiday.TET].
+ */
+@Composable
+fun Modifier.holidayTetRimFlora(
+    brushState: HolidayDockBrushState,
+    cornerDp: Dp = 24.dp,
+    obscured: () -> Boolean = { false },
+    seed: Int = 7,
+    alphaProvider: () -> Float = { 1f },
+): Modifier {
+    val activeHoliday by HolidayEngine.effectiveHoliday.collectAsState()
+    if (activeHoliday != Holiday.TET || isSeasonalPausedBySystem()) return this
+
+    val intensity by HolidayEngine.intensity.collectAsState()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val windowInfo = LocalWindowInfo.current
+    val density = LocalDensity.current
+    val dpPx = with(density) { 1.dp.toPx() }
+    val haptics = LocalMochyHaptics.current
+    val currentHaptics by rememberUpdatedState(haptics)
+    val currentObscured by rememberUpdatedState(obscured)
+    val currentAlpha by rememberUpdatedState(alphaProvider)
+    val atlas = rememberHolidayVectorAtlas(Holiday.TET)
+
+    val sim = remember(seed) { TetRimSim(seed) }
+    val barWidth = remember { mutableFloatStateOf(0f) }
+    val frameTick = remember { mutableLongStateOf(0L) }
+    val clockSec = remember { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(sim, intensity, brushState, lifecycleOwner, windowInfo) {
+        val rng = Random(seed * 9719 + 41)
+        val targetSettled = when (intensity) {
+            HolidayIntensity.SUBTLE -> 10
+            HolidayIntensity.BALANCED -> 14
+            HolidayIntensity.FESTIVE -> 18
+        }.coerceAtMost(TET_RIM_SETTLED_MAX)
+
+        snapshotFlow {
+            windowInfo.isWindowFocused &&
+                !currentObscured() &&
+                lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        }.collectLatest { running ->
+            if (!running) return@collectLatest
+            var lastNs = -1L
+            var lastEmitNs = 0L
+            var lastHapticMs = 0L
+            val calmStepNs = 42_000_000L // ~24fps gentle breeze sway
+            val flightStepNs = 15_500_000L // ~60fps crisp upward lift
+
+            while (isActive) {
+                withFrameNanos { now ->
+                    val w = barWidth.floatValue
+                    val hasPending = brushState.hasPending()
+                    val urgent = hasPending || sim.hasFlying()
+                    if (lastNs >= 0L && !urgent && now - lastEmitNs < calmStepNs) return@withFrameNanos
+                    if (lastNs >= 0L && urgent && !hasPending && now - lastEmitNs < flightStepNs) return@withFrameNanos
+                    val dt = if (lastNs < 0L) 0.032f else ((now - lastNs) / 1_000_000_000f).coerceIn(0.001f, 0.08f)
+                    lastNs = now
+                    lastEmitNs = now
+                    if (w <= 12f) return@withFrameNanos
+
+                    clockSec.floatValue = (clockSec.floatValue + dt) % 628.3185f
+                    val margin = (cornerDp.value * 0.48f * dpPx).coerceAtMost(w * 0.24f)
+                    val span = (w - margin * 2f).coerceAtLeast(16f)
+
+                    // 1. Drain passive swipes across the rim/bar and launch resting petals cleanly upward!
+                    var brushed = false
+                    brushState.drainSwipes { bx, _, vx, vy ->
+                        val hitR = 52f * dpPx
+                        for (b in 0 until TET_RIM_BUCKETS) {
+                            val bucketX = margin + ((b + 0.5f) / TET_RIM_BUCKETS) * span
+                            val dist = abs(bucketX - bx)
+                            if (dist < hitR) {
+                                val falloff = 1f - dist / hitR
+                                sim.pile[b] = (sim.pile[b] * (1f - falloff * 0.85f)).coerceAtLeast(0f)
+                                sim.cooldown[b] = 1.35f
+                            }
+                        }
+                        var launched = 0
+                        for (s in sim.settled) {
+                            if (!s.active) continue
+                            val sx = margin + s.xFrac * span
+                            if (abs(sx - bx) <= hitR) {
+                                s.active = false
+                                sim.launch(
+                                    x = sx,
+                                    y = s.yOffsetDp * dpPx,
+                                    vx = vx,
+                                    vy = vy,
+                                    sizePx = s.sizeDp * dpPx,
+                                    angle = s.angle,
+                                    iconIndex = s.iconIndex,
+                                    dpPx = dpPx,
+                                )
+                                launched++
+                            }
+                        }
+                        if (launched > 0) brushed = true
+                    }
+                    if (brushed) {
+                        val nowMs = SystemClock.uptimeMillis()
+                        if (nowMs - lastHapticMs >= 85L) {
+                            lastHapticMs = nowMs
+                            currentHaptics.play(HapticCue.TICK)
+                        }
+                    }
+
+                    // 2. Cooldown decay, organic fade-in, and natural re-settling of fresh petals onto empty spots
+                    for (b in 0 until TET_RIM_BUCKETS) {
+                        if (sim.cooldown[b] > 0f) {
+                            sim.cooldown[b] = (sim.cooldown[b] - dt).coerceAtLeast(0f)
+                        } else if (sim.pile[b] < 1f) {
+                            sim.pile[b] = (sim.pile[b] + 0.09f * dt).coerceAtMost(1f)
+                        }
+                    }
+                    var activeCount = 0
+                    for (s in sim.settled) {
+                        if (!s.active) continue
+                        activeCount++
+                        if (s.alpha < 1f) s.alpha = (s.alpha + dt * 2.8f).coerceAtMost(1f)
+                    }
+                    sim.regrowTimer += dt
+                    if (activeCount < targetSettled && sim.regrowTimer >= 0.42f) {
+                        sim.regrowTimer = 0f
+                        val slot = sim.settled.firstOrNull { !it.active }
+                        if (slot != null) {
+                            val candFrac = rng.nextFloat()
+                            val bucket = (candFrac * TET_RIM_BUCKETS).toInt().coerceIn(0, TET_RIM_BUCKETS - 1)
+                            if (sim.cooldown[bucket] <= 0f) {
+                                slot.active = true
+                                slot.xFrac = candFrac.coerceIn(0.02f, 0.98f)
+                                slot.yOffsetDp = -2.2f + rng.nextFloat() * 4.0f
+                                slot.sizeDp = 11.5f + rng.nextFloat() * 5.5f
+                                slot.angle = -42f + rng.nextFloat() * 84f
+                                slot.swayPhase = rng.nextFloat() * 6.283f
+                                slot.iconIndex = pickDockSpriteIndex(Holiday.TET, 5, rng)
+                                slot.alpha = 0.04f
+                                sim.pile[bucket] = (sim.pile[bucket] + 0.35f).coerceAtMost(1f)
+                            }
+                        }
+                    }
+
+                    // 3. Advance launched unclipped flying petals soaring upward in an arc
+                    val drag = (1f - 1.55f * dt).coerceAtLeast(0.76f)
+                    for (f in sim.flying) {
+                        if (!f.active) continue
+                        f.life += dt
+                        if (f.life >= f.maxLife) {
+                            f.active = false
+                            continue
+                        }
+                        f.vx *= drag
+                        f.vy = f.vy * drag + 360f * dpPx * dt
+                        f.x += f.vx * dt
+                        f.y += f.vy * dt
+                        f.angle += f.spin * dt
+                    }
+
+                    frameTick.longValue = now
+                }
+            }
+        }
+    }
+
+    return this.drawWithContent {
+        drawContent()
+        barWidth.floatValue = size.width
+        val w = size.width
+        val masterAlpha = currentAlpha().coerceIn(0f, 1f)
+        if (w <= 12f || masterAlpha <= 0.01f) return@drawWithContent
+        @Suppress("UNUSED_VARIABLE")
+        val tick = frameTick.longValue
+        val t = clockSec.floatValue
+        val icons = atlas?.icons ?: return@drawWithContent
+        if (icons.isEmpty()) return@drawWithContent
+
+        val margin = (cornerDp.value * 0.48f * dpPx).coerceAtMost(w * 0.24f)
+        val span = (w - margin * 2f).coerceAtLeast(16f)
+
+        // Subtle champagne-gold rim warmth only where petals are resting
+        val segW = span / TET_RIM_BUCKETS
+        for (b in 0 until TET_RIM_BUCKETS) {
+            val cov = sim.pile[b]
+            if (cov > 0.12f) {
+                val bx = margin + (b + 0.5f) * segW
+                drawCircle(
+                    color = Color(0xFFFFD54F).copy(alpha = (0.16f * cov * masterAlpha).coerceIn(0f, 0.22f)),
+                    radius = (2.2f + cov * 1.8f) * dpPx,
+                    center = Offset(bx, 0.8f * dpPx),
+                )
+            }
+        }
+
+        // Settled Path-drawn Hoa Mai, Hoa Dao & La Loc Non perched neatly along the top OUTER rim
+        for (s in sim.settled) {
+            if (!s.active || s.alpha <= 0.02f) continue
+            val sx = margin + s.xFrac * span
+            val sy = s.yOffsetDp * dpPx
+            val px = (s.sizeDp * dpPx).roundToInt().coerceAtLeast(10)
+            val half = px / 2
+            val a = (s.alpha * masterAlpha).coerceIn(0f, 0.98f)
+            val breezeDeg = sin(t * 1.35f + s.swayPhase) * 3.8f
+
+            // Grounded drop shadow directly beneath the perched flower/leaf so it reads cleanly on dark & light themes
+            val shadowR = px * 0.44f
+            val shadowCenter = Offset(sx + 0.5f * dpPx, sy + 2.0f * dpPx)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    0.0f to Color.Black.copy(alpha = 0.36f * a),
+                    1.0f to Color.Transparent,
+                    center = shadowCenter,
+                    radius = shadowR,
+                ),
+                radius = shadowR,
+                center = shadowCenter,
+            )
+            val sprite = icons[s.iconIndex % icons.size]
+            withTransform({
+                translate(left = sx, top = sy)
+                rotate(degrees = s.angle + breezeDeg, pivot = Offset.Zero)
+            }) {
+                drawImage(
+                    image = sprite,
+                    dstOffset = IntOffset(-half, -half),
+                    dstSize = IntSize(px, px),
+                    alpha = a,
+                )
+            }
+        }
+
+        // Unclipped swiped-up blossoms & leaves soaring gracefully above the bar!
+        for (f in sim.flying) {
+            if (!f.active) continue
+            val prog = (f.life / f.maxLife).coerceIn(0f, 1f)
+            val a = ((1f - prog * prog) * masterAlpha).coerceIn(0f, 1f)
+            if (a <= 0.02f) continue
+            val scale = 1f + prog * 0.18f
+            val px = (f.sizePx * scale).roundToInt().coerceAtLeast(10)
+            val half = px / 2
+            val flutterY = 0.38f + 0.62f * abs(cos(f.life * 7.8f + f.x * 0.04f))
+            val sprite = icons[f.iconIndex % icons.size]
+            withTransform({
+                translate(left = f.x, top = f.y)
+                rotate(degrees = f.angle, pivot = Offset.Zero)
+                scale(scaleX = 1f, scaleY = flutterY, pivot = Offset.Zero)
+            }) {
+                drawImage(
+                    image = sprite,
+                    dstOffset = IntOffset(-half, -half),
+                    dstSize = IntSize(px, px),
+                    alpha = a,
+                )
             }
         }
     }

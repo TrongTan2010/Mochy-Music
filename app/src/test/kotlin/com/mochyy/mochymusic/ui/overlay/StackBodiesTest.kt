@@ -111,6 +111,50 @@ class StackBodiesTest {
         assertTrue(snow.balls.all { it.bond != null })
     }
 
+    @Test
+    fun scaledSeasonalTwoBallSnowmanStacksOnNavBarWhileMiniPlayerAlsoSolid() {
+        val snow = StackBodies(tallest = 5, seed = 4, ballScale = 1.45f).apply {
+            shelves[0].run {
+                left = 80f
+                top = Top
+                right = 240f
+                bottom = Top + 64f
+                radius = 30f
+                solid = true
+            }
+            shelves[1].run {
+                left = 12f
+                top = Top + 74f
+                right = 388f
+                bottom = Top + 138f
+                radius = 32f
+                solid = true
+            }
+        }
+        repeat(2) {
+            val r = snow.maxSizeFor(snow.standing)
+            val topY = snow.balls.filter { it.bond != null }.minOfOrNull { it.y - it.r } ?: (Top + 74f)
+            val ball = snow.scoop(320f, topY - r - 8f, r)
+            snow.run(0.2f)
+            snow.release(ball, 0f, 0f)
+            snow.run(1.2f)
+        }
+        assertEquals(2, snow.standing)
+        assertEquals(1, snow.balls.first { it.place == 0 }.bond?.shelfIndex)
+    }
+
+    @Test
+    fun fastWallThrowShattersSnowballIntoPowder() {
+        val snow = ground()
+        var puffs = 0
+        snow.onPowder = { _, _, _, _, count -> puffs += count }
+        val ball = snow.scoop(200f, Top - 40f, 12f)
+        snow.release(ball, 1_400f, -120f)
+        snow.run(0.6f)
+        assertTrue("expected snowball to shatter against screen wall", snow.balls.isEmpty())
+        assertTrue("expected burst powder on shatter, got $puffs", puffs >= 16)
+    }
+
     private companion object {
         const val Top = 600f
     }

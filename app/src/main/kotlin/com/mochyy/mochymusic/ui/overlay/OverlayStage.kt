@@ -23,12 +23,14 @@ internal class OverlayStage(
     val amount: Float,
     /** a pile can be picked up and stacked */
     val hands: Boolean,
+    /** multiplier for sculpted seasonal snowballs (1f for skin packs, 1.45f for built-in Noel) */
+    val ballScale: Float = 1f,
 ) {
     private val lock = Any()
     private val random = Random(System.nanoTime())
 
     val sky = OverlaySky(count = (overlay.count * (0.2f + 0.8f * amount)).toInt().coerceAtLeast(1), overlay.motion)
-    val bodies = StackBodies(tallest = overlay.stack?.tallest ?: 7, seed = random.nextInt())
+    val bodies = StackBodies(tallest = overlay.stack?.tallest ?: 7, seed = random.nextInt(), ballScale = ballScale)
 
     /** what lies on the mini player, drawn with the balls so they sit in it; stays flat when nothing gathers */
     var pillPile: Pile? = null
@@ -126,18 +128,26 @@ internal class OverlayStage(
     // ---- where the bars are, told by the main thread ----------------------------------------------
 
     /** the mini player's pill in dp, [solid] while it's there to stand on */
-    fun placePill(left: Float, top: Float, right: Float, bottom: Float, solid: Boolean) = locked {
+    fun placePill(
+        left: Float,
+        top: Float,
+        right: Float,
+        bottom: Float,
+        solid: Boolean,
+        corner: Float = (bottom - top) / 2f,
+    ) = locked {
         val shelf = bodies.shelves[0]
         val was = shelf.solid
         shelf.left = left
         shelf.top = top
         shelf.right = right
         shelf.bottom = bottom
-        shelf.radius = (bottom - top) / 2f
+        shelf.radius = corner.coerceIn(0f, (bottom - top) / 2f)
         shelf.solid = solid
         val width = right - left
-        if (overlay.lands && width > MinEdge && abs((pillPile?.width ?: 0f) - width) > 1f) {
-            pillPile = Pile(width, PillDepth, seed = 5, corner = shelf.radius).apply { if (gathers) settle(level * 0.8f) }
+        val current = pillPile
+        if (overlay.lands && width > MinEdge && (current == null || abs(current.width - width) > 1f || abs(current.corner - shelf.radius) > 1f)) {
+            pillPile = Pile(width, PillDepth, seed = 5, corner = shelf.radius).apply { if (gathers) settle((level * 0.90f).coerceIn(0.65f, 1f)) }
         }
         bodies.shelves[1].solid = navThere && !hidden
         if (was && !solid) shakeOffPill()
@@ -146,9 +156,9 @@ internal class OverlayStage(
 
     private var navThere = false
 
-    /** finds the tab bar where it's really drawn, a look can make it narrow, put it to one side or slide it away; true when it moved */
+    /** finds the tab bar (or collapsed live capsule) where it's really drawn; true when it moved */
     fun followTabBar(screen: Rect): Boolean {
-        val bar = caps.firstOrNull { it.isTabBar && it.locate(screen) }
+        val bar = caps.lastOrNull { it.isTabBar && it.locate(screen) }
         return locked {
             val shelf = bodies.shelves[1]
             val moved = navThere != (bar != null) || bar != null && (abs(shelf.left - bar.left / density) > 0.5f || abs(shelf.top - bar.top / density) > 0.5f || abs(shelf.right - bar.right / density) > 0.5f)
@@ -158,7 +168,7 @@ internal class OverlayStage(
                 shelf.top = bar.top / density
                 shelf.right = bar.right / density
                 shelf.bottom = bar.bottom / density
-                shelf.radius = (shelf.bottom - shelf.top) / 2f
+                shelf.radius = (bar.pile?.corner ?: ((shelf.bottom - shelf.top) / 2f)).coerceIn(0f, (shelf.bottom - shelf.top) / 2f)
             }
             shelf.solid = navThere && !hidden
             moved
@@ -234,15 +244,16 @@ internal class OverlayStage(
         }
     }
 
-    /** the nav bar's own snow pile under a finger, [x] and [y] in px */
-    fun tabBarAt(x: Float, y: Float, screen: Rect): OverlayEdgeNode? = caps.firstOrNull { cap ->
+    /** the nav bar's (or collapsed live capsule's) own snow pile under a finger, [x] and [y] in px */
+    fun tabBarAt(x: Float, y: Float, screen: Rect): OverlayEdgeNode? = caps.lastOrNull { cap ->
         val pile = cap.pile
         cap.isTabBar && pile != null && cap.locate(screen) && run {
-            val along = (x - cap.left) / density
-            if (along < 0f || along > pile.width) return@run false
+            val rawAlong = (x - cap.left) / density
+            if (rawAlong < -EdgeSlack || rawAlong > pile.width + EdgeSlack) return@run false
+            val along = rawAlong.coerceIn(0f, pile.width)
             val deep = pile.heightAt(along / pile.width)
             val from = (y - cap.top) / density - pile.edgeAt(along)
-            deep > 1.2f && from > -deep - GrabAbove && from < GrabBelow
+            (deep > MinGrabDepth || pile.fullness > 0.15f) && from > -deep - GrabAbove && from < GrabBelow
         }
     }
 
@@ -250,22 +261,25 @@ internal class OverlayStage(
     fun onPillPile(x: Float, y: Float): Boolean {
         val shelf = bodies.shelves[0]
         val pile = pillPile ?: return false
-        if (!shelf.solid || x < shelf.left || x > shelf.right) return false
-        val deep = pile.heightAt((x - shelf.left) / pile.width)
-        val from = y - shelf.top - pile.edgeAt(x - shelf.left)
-        return deep > 1.2f && from > -deep - GrabAbove && from < GrabBelow
+        if (!shelf.solid || x < shelf.left - EdgeSlack || x > shelf.right + EdgeSlack) return false
+        val along = (x - shelf.left).coerceIn(0f, pile.width)
+        val deep = pile.heightAt(along / pile.width)
+        val from = y - shelf.top - pile.edgeAt(along)
+        return (deep > MinGrabDepth || pile.fullness > 0.15f) && from > -deep - GrabAbove && from < GrabBelow
     }
 
     companion object {
         const val MinEdge = 60f
-        const val PillDepth = 8f
-        private const val StartLevel = 0.38f
-        private const val FullAfterSeconds = 110f
-        private const val PerPiece = 0.13f
-        private const val PillPiecesPerSecond = 3.2f
+        const val PillDepth = 10.5f
+        private const val StartLevel = 0.72f
+        private const val FullAfterSeconds = 95f
+        private const val PerPiece = 0.16f
+        private const val PillPiecesPerSecond = 3.8f
         private const val CoversPerTurn = 3
         private const val OpeningPush = 620f
-        private const val GrabAbove = 8f
-        private const val GrabBelow = 10f
+        private const val GrabAbove = 20f
+        private const val GrabBelow = 24f
+        private const val EdgeSlack = 8f
+        private const val MinGrabDepth = 0.35f
     }
 }

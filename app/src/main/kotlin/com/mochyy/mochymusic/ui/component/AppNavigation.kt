@@ -64,6 +64,7 @@ import com.mochyy.mochymusic.LocalGlassState
 import com.mochyy.mochymusic.constants.AppUiLook
 import com.mochyy.mochymusic.constants.MiniCapsuleGlassKey
 import com.mochyy.mochymusic.ui.holiday.holidayDockSwipeBrush
+import com.mochyy.mochymusic.ui.holiday.holidayTetRimFlora
 import com.mochyy.mochymusic.ui.holiday.rememberHolidayDockBrushState
 import com.mochyy.mochymusic.constants.MiniCapsuleGlassLevel
 import com.mochyy.mochymusic.constants.MiniCapsuleSideArcsKey
@@ -402,6 +403,13 @@ fun AppNavigationBar(
                         .carriesLamp(dockLamp) { !mergesMini || compactFold() < 0.05f }
                         .then(if (moduleGlass?.shadow == false) Modifier else Modifier.dropShadow(NavBarShape, ChromeShadow))
                         .overlayEdge(NavBarShape, deepest = 6.dp, isTabBar = true)
+                        .holidayTetRimFlora(
+                            brushState = dockBrushState,
+                            cornerDp = expandedBarHeight / 2,
+                            obscured = { obscured() || (mergesMini && compactFold() > 0.55f) },
+                            seed = 11,
+                            alphaProvider = { if (mergesMini) (1f - compactFold() * 1.8f).coerceIn(0f, 1f) else 1f },
+                        )
                         .clip(NavBarShape)
                         .holidayDockSwipeBrush(dockBrushState)
                         .drawWithContent {

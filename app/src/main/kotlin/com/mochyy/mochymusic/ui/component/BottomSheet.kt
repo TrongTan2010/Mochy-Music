@@ -46,6 +46,7 @@ import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -77,6 +78,13 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.mochyy.mochymusic.constants.NavigationBarAnimationSpec
+import com.mochyy.mochymusic.ui.holiday.Holiday
+import com.mochyy.mochymusic.ui.holiday.HolidayDockBrushState
+import com.mochyy.mochymusic.ui.holiday.HolidayEngine
+import com.mochyy.mochymusic.ui.holiday.holidayDockSwipeBrush
+import com.mochyy.mochymusic.ui.holiday.holidayTetRimFlora
+import com.mochyy.mochymusic.ui.holiday.isSeasonalPausedBySystem
+import com.mochyy.mochymusic.ui.holiday.rememberHolidayDockBrushState
 import com.mochyy.mochymusic.ui.motion.MotionCurves
 import com.mochyy.mochymusic.ui.motion.MotionGroup
 import com.mochyy.mochymusic.ui.theme.LookShapes
@@ -504,6 +512,7 @@ fun BottomSheet(
             // pressing the mini player tilts it toward the finger, in the sheet's own layer so the clip tilts with it and kept through the open so the tilt eases out instead of snapping flat
             val pillPress = remember { PillPress() }
             val pillLamp = rememberFingerLamp()
+            val miniTetBrushState = rememberHolidayDockBrushState()
 
             SheetExpandedHost(
                 state = state,
@@ -549,6 +558,11 @@ fun BottomSheet(
                         }
                         // where the sheet's coordinates are so a drag's start can go to the swipe handler in root coordinates, stored not state since it's only read when a drag starts
                         .onPlaced { sheetCoordinates[0] = it }
+                        .holidayDockSwipeBrush(
+                            state = miniTetBrushState,
+                            xOffsetPx = with(density) { effectiveStart.toPx() },
+                            maxYPx = with(density) { (currentPillFrame.height + 16.dp).toPx() },
+                        )
                         // any touch on the sheet for whoever wants to know it's in use, watched like the press tilt so it takes nothing from anyone
                         .then(
                             if (onTouchActivity == null) Modifier else Modifier.pointerInput(Unit) {
@@ -938,6 +952,19 @@ fun BottomSheet(
                 }
 
                 SheetBackHandler(state)
+
+                if (!pillFrame.merged) {
+                    MiniPlayerTetRimOverlay(
+                        state = state,
+                        pillPress = pillPress,
+                        pillFrame = pillFrame,
+                        effectiveStart = effectiveStart,
+                        effectiveEnd = effectiveEnd,
+                        pillCorner = pillCorner,
+                        scrollCollapse = scrollCollapse,
+                        brushState = miniTetBrushState,
+                    )
+                }
             }
         }
     }
@@ -990,6 +1017,58 @@ private fun BoxScope.PillHairlineOverlay(
                 }
             },
     )
+}
+
+// unclipped outer-rim Tet blossoms & spring leaves perched along the top edge of the expanded Mini Player pill
+@Composable
+private fun BoxScope.MiniPlayerTetRimOverlay(
+    state: BottomSheetState,
+    pillPress: PillPress,
+    pillFrame: MiniPillFrame,
+    effectiveStart: Dp,
+    effectiveEnd: Dp,
+    pillCorner: Dp,
+    scrollCollapse: ChromeScrollCollapseState?,
+    brushState: HolidayDockBrushState,
+) {
+    val activeHoliday by HolidayEngine.effectiveHoliday.collectAsState()
+    if (activeHoliday != Holiday.TET || isSeasonalPausedBySystem()) return
+    val visible by remember(state) { derivedStateOf { !state.isDismissed } }
+    if (!visible) return
+
+    Box(
+        modifier = Modifier
+            .align(androidx.compose.ui.Alignment.BottomCenter)
+            .fillMaxWidth()
+            .height(state.expandedBound)
+            .graphicsLayer {
+                val openFade = (1f - state.progress / PillEdgeFadeEnd).coerceIn(0f, 1f)
+                val foldFade = if (scrollCollapse?.mergesMini == true) {
+                    (1f - scrollCollapse.fold.value * 2.5f).coerceIn(0f, 1f)
+                } else 1f
+                val a = openFade * foldFade
+                alpha = a
+                if (a > 0f) {
+                    placeSheet(state, pillPress, pillFrame.height, scrollCollapse?.bounceKick?.value ?: 0f)
+                }
+            },
+    ) {
+        Box(
+            modifier = Modifier
+                .padding(start = effectiveStart, end = effectiveEnd)
+                .fillMaxWidth()
+                .height(pillFrame.height)
+                .holidayTetRimFlora(
+                    brushState = brushState,
+                    cornerDp = pillCorner,
+                    obscured = {
+                        state.progress >= PillEdgeFadeEnd ||
+                            (scrollCollapse?.mergesMini == true && scrollCollapse.fold.value > 0.45f)
+                    },
+                    seed = 23,
+                ),
+        )
+    }
 }
 
 // its own function, so showing or hiding when dismissed recomposes only this while keeping the shadow node mounted across drags

@@ -556,10 +556,10 @@ internal fun rememberHolidayBackdropBitmap(holiday: Holiday, isDark: Boolean): I
 // Pre-allocated 60fps Particle Pool + PathMeasure Trim-Path Firework Pool (Zero Per-Frame GC)
 // --------------------------------------------------------------------------------------------
 
-private const val VECTOR_POOL_SIZE = 104
+private const val VECTOR_POOL_SIZE = 136
 private const val FIREWORK_POOL_SIZE = 10
-private const val TAP_SPARK_POOL_SIZE = 240
-private const val TAP_FLASH_POOL_SIZE = 8
+private const val TAP_SPARK_POOL_SIZE = 320
+private const val TAP_FLASH_POOL_SIZE = 10
 
 private val TetTapSparkColors = listOf(
     Color(0xFFFEF08A),
@@ -720,46 +720,46 @@ private fun spawnVectorAmbient(
         }
         Holiday.TET -> {
             // Dense 3-layer Tet floral shower: 100% Path-drawn Hoa Mai (0), Hoa Dao (1), La Loc Non (2),
-            // single sculpted Mai/Dao petals (3, 4), and warm feathered gold bokeh dust (5).
+            // single sculpted Mai/Dao petals (3, 4), and minimal warm feathered gold bokeh dust (5).
             val layerRoll = Random.nextFloat()
             when {
-                // Layer 2 (Far — 22%): distant smaller flora + soft warm feathered gold bokeh
-                layerRoll < 0.22f -> {
+                // Layer 2 (Far — 16%): distant smaller flora + minimal subtle warm gold bokeh (~7% overall)
+                layerRoll < 0.16f -> {
                     p.depth = 2
                     val farKind = Random.nextFloat()
                     p.iconIndex = when {
-                        farKind < 0.36f -> 5 // soft gold bokeh
-                        farKind < 0.56f -> 3 // distant golden mai petal
-                        farKind < 0.76f -> 4 // distant pink dao petal
+                        farKind < 0.44f -> 5 // soft gold bokeh
+                        farKind < 0.64f -> 3 // distant golden mai petal
+                        farKind < 0.82f -> 4 // distant pink dao petal
                         else -> 2 // distant fresh green spring leaf
                     }.coerceAtMost((iconCount - 1).coerceAtLeast(0))
                     val isBokeh = p.iconIndex == 5
-                    p.size = (if (isBokeh) 5.5f + Random.nextFloat() * 4.5f else 10f + Random.nextFloat() * 4.5f) *
+                    p.size = (if (isBokeh) 5.5f + Random.nextFloat() * 4.0f else 11f + Random.nextFloat() * 4.5f) *
                         (if (compactStage) 0.82f else 1f) * dpPx
                     p.x = Random.nextFloat() * width
                     p.y = if (initialSpread) Random.nextFloat() * height else if (isBokeh) height * (0.14f + Random.nextFloat() * 0.80f) else -p.size * 1.4f
                     p.vx = (-4f + Random.nextFloat() * 8f) * dpPx
-                    p.vy = if (isBokeh) -(5f + Random.nextFloat() * 8f) * dpPx else (16f + Random.nextFloat() * 14f) * dpPx
+                    p.vy = if (isBokeh) -(5f + Random.nextFloat() * 8f) * dpPx else (18f + Random.nextFloat() * 14f) * dpPx
                     p.swayAmp = (8f + Random.nextFloat() * 8f) * dpPx
                     p.swayFreq = 0.80f + Random.nextFloat() * 0.65f
                     p.spin = (-24f + Random.nextFloat() * 48f)
                     p.maxLife = if (isBokeh) 4.6f + Random.nextFloat() * 4.0f else 26f
                     p.life = if (initialSpread && isBokeh) Random.nextFloat() * p.maxLife else 0f
-                    p.baseAlpha = if (isBokeh) 0.34f + Random.nextFloat() * 0.26f else 0.44f + Random.nextFloat() * 0.18f
+                    p.baseAlpha = if (isBokeh) 0.32f + Random.nextFloat() * 0.24f else 0.50f + Random.nextFloat() * 0.20f
                 }
-                // Layer 1 (Midground — 58%): dense rotating & 3D-tilting Hoa Mai, Hoa Dao, La Loc Non & petals
-                layerRoll < 0.80f -> {
+                // Layer 1 (Midground — 60%): lush rotating & 3D-tilting Hoa Mai, Hoa Dao, La Loc Non & petals
+                layerRoll < 0.76f -> {
                     p.depth = 1
                     val kindRoll = Random.nextFloat()
                     p.iconIndex = when {
-                        kindRoll < 0.24f -> 0 // Hoa Mai vang 5 canh (Path)
-                        kindRoll < 0.48f -> 1 // Hoa Dao hong 5 canh (Path)
-                        kindRoll < 0.70f -> 2 // La Loc Non xanh nhat (Path)
-                        kindRoll < 0.86f -> 3 // Canh Mai don (Path)
+                        kindRoll < 0.27f -> 0 // Hoa Mai vang 5 canh (Path)
+                        kindRoll < 0.54f -> 1 // Hoa Dao hong 5 canh (Path)
+                        kindRoll < 0.78f -> 2 // La Loc Non xanh nhat (Path)
+                        kindRoll < 0.89f -> 3 // Canh Mai don (Path)
                         else -> 4 // Canh Dao don (Path)
                     }.coerceAtMost((iconCount - 1).coerceAtLeast(0))
                     val isFullOrLeaf = p.iconIndex <= 2
-                    p.size = (if (isFullOrLeaf) 15f + Random.nextFloat() * 6.5f else 12f + Random.nextFloat() * 5.5f) * dpPx
+                    p.size = (if (isFullOrLeaf) 15.5f + Random.nextFloat() * 6.5f else 12.5f + Random.nextFloat() * 5.5f) * dpPx
                     p.x = if (initialSpread) Random.nextFloat() * width else width * (-0.06f + Random.nextFloat() * 1.12f)
                     p.y = if (initialSpread) Random.nextFloat() * height else -p.size * 1.4f
                     p.vx = (-8f + Random.nextFloat() * 16f) * dpPx
@@ -768,18 +768,18 @@ private fun spawnVectorAmbient(
                     p.swayFreq = 1.15f + Random.nextFloat() * 0.85f
                     p.spin = (-56f + Random.nextFloat() * 112f)
                     p.maxLife = 26f
-                    p.baseAlpha = 0.84f + Random.nextFloat() * 0.15f
+                    p.baseAlpha = 0.86f + Random.nextFloat() * 0.13f
                 }
-                // Layer 0 (Near Foreground DOF — 20%): larger foreground blossoms, petals & spring leaves
+                // Layer 0 (Near Foreground DOF — 24%): larger foreground blossoms, petals & spring leaves
                 else -> {
                     p.depth = 0
                     val kindRoll = Random.nextFloat()
                     p.iconIndex = when {
-                        kindRoll < 0.28f -> 3 // Mai petal
-                        kindRoll < 0.56f -> 4 // Dao petal
-                        kindRoll < 0.78f -> 2 // La Loc Non
-                        kindRoll < 0.90f -> 0 // Hoa Mai
-                        else -> 1 // Hoa Dao
+                        kindRoll < 0.24f -> 0 // Hoa Mai
+                        kindRoll < 0.48f -> 1 // Hoa Dao
+                        kindRoll < 0.72f -> 2 // La Loc Non
+                        kindRoll < 0.86f -> 3 // Mai petal
+                        else -> 4 // Dao petal
                     }.coerceAtMost((iconCount - 1).coerceAtLeast(0))
                     p.size = (21f + Random.nextFloat() * 7.5f) * dpPx
                     p.x = if (initialSpread) Random.nextFloat() * width else width * (-0.05f + Random.nextFloat() * 1.10f)
@@ -790,7 +790,7 @@ private fun spawnVectorAmbient(
                     p.swayFreq = 1.30f + Random.nextFloat() * 0.80f
                     p.spin = (-64f + Random.nextFloat() * 128f)
                     p.maxLife = 26f
-                    p.baseAlpha = 0.72f + Random.nextFloat() * 0.22f
+                    p.baseAlpha = 0.76f + Random.nextFloat() * 0.20f
                 }
             }
         }
@@ -968,125 +968,6 @@ private fun DrawScope.drawFireworkTrimBurst(
     }
 }
 
-private fun DrawScope.drawSwingingTetLanterns(
-    atlas: HolidayVectorSpriteAtlas,
-    timeSec: Float,
-    dpPx: Float,
-    intensityAlpha: Float,
-) {
-    val body = atlas.lanternBody ?: return
-    val tassel = atlas.lanternTassel ?: return
-    val w = size.width
-    val h = size.height
-    if (w <= 0f || h <= 0f || intensityAlpha <= 0.02f) return
-
-    val twoPi = (2.0 * PI).toFloat()
-
-    // Live breathing amber candlelight shimmer harmonizing with the upper-right lanterns in the Tet atmosphere backdrop
-    val primaryPulse = 0.14f + 0.09f * (0.5f + 0.5f * sin(timeSec * 1.55f))
-    val secondaryPulse = 0.11f + 0.07f * (0.5f + 0.5f * sin(timeSec * 1.25f + 1.4f))
-    val halo1Center = Offset(w * 0.85f, h * 0.21f)
-    val halo1R = w * 0.24f
-    drawCircle(
-        brush = Brush.radialGradient(
-            0.0f to Color(0xFFFF8A1F).copy(alpha = (primaryPulse * intensityAlpha).coerceIn(0f, 0.24f)),
-            0.55f to Color(0xFFDC2626).copy(alpha = (primaryPulse * 0.36f * intensityAlpha).coerceIn(0f, 0.12f)),
-            1.0f to Color.Transparent,
-            center = halo1Center,
-            radius = halo1R,
-        ),
-        radius = halo1R,
-        center = halo1Center,
-    )
-    val halo2Center = Offset(w * 0.62f, h * 0.23f)
-    val halo2R = w * 0.18f
-    drawCircle(
-        brush = Brush.radialGradient(
-            0.0f to Color(0xFFFF9E44).copy(alpha = (secondaryPulse * intensityAlpha).coerceIn(0f, 0.18f)),
-            0.60f to Color(0xFFDC2626).copy(alpha = (secondaryPulse * 0.30f * intensityAlpha).coerceIn(0f, 0.09f)),
-            1.0f to Color.Transparent,
-            center = halo2Center,
-            radius = halo2R,
-        ),
-        radius = halo2R,
-        center = halo2Center,
-    )
-
-    fun drawPendulumLantern(
-        anchorX: Float,
-        anchorY: Float,
-        bodyW: Float,
-        bodyH: Float,
-        periodSec: Float,
-        maxSwingDeg: Float,
-        phaseOffset: Float,
-        alpha: Float,
-    ) {
-        val omega = twoPi / periodSec
-        val bodyAngle = sin(timeSec * omega + phaseOffset) * maxSwingDeg
-        // Silk tassel follows the lantern with a realistic +0.35s pendulum phase lag
-        val tasselLagAngle = sin((timeSec - 0.35f) * omega + phaseOffset) * (maxSwingDeg * 1.55f) - bodyAngle
-        val glowPulse = 0.14f + 0.09f * (0.5f + 0.5f * sin(timeSec * 1.7f + phaseOffset))
-
-        // Breathing warm amber candlelight halo radiating behind the swaying lantern
-        val haloCx = anchorX + sin(bodyAngle * PI.toFloat() / 180f) * bodyH * 0.58f
-        val haloCy = anchorY + bodyH * 0.58f
-        val haloR = bodyW * 2.1f
-        drawCircle(
-            brush = Brush.radialGradient(
-                0.0f to Color(0xFFFF7A00).copy(alpha = (glowPulse * alpha).coerceIn(0f, 0.28f)),
-                0.55f to Color(0xFFDC2626).copy(alpha = (glowPulse * 0.36f * alpha).coerceIn(0f, 0.14f)),
-                1.0f to Color.Transparent,
-                center = Offset(haloCx, haloCy),
-                radius = haloR,
-            ),
-            radius = haloR,
-            center = Offset(haloCx, haloCy),
-        )
-
-        val bw = bodyW.roundToInt().coerceAtLeast(12)
-        val bh = bodyH.roundToInt().coerceAtLeast(14)
-        val tw = (bodyW * 0.46f).roundToInt().coerceAtLeast(8)
-        val th = (bodyH * 0.42f).roundToInt().coerceAtLeast(10)
-
-        withTransform({
-            translate(left = anchorX, top = anchorY)
-            rotate(degrees = bodyAngle, pivot = Offset.Zero)
-        }) {
-            drawImage(
-                image = body,
-                dstOffset = IntOffset(-bw / 2, 0),
-                dstSize = IntSize(bw, bh),
-                alpha = alpha,
-            )
-            withTransform({
-                translate(left = 0f, top = bh * 0.94f)
-                rotate(degrees = tasselLagAngle, pivot = Offset.Zero)
-            }) {
-                drawImage(
-                    image = tassel,
-                    dstOffset = IntOffset(-tw / 2, 0),
-                    dstSize = IntSize(tw, th),
-                    alpha = alpha * 0.94f,
-                )
-            }
-        }
-    }
-
-    // Tuck one delicate swaying silk lantern along the far right margin below the top bar so it never blocks the profile avatar
-    val baseAlpha = (0.72f * intensityAlpha).coerceIn(0.32f, 0.82f)
-    drawPendulumLantern(
-        anchorX = w * 0.945f,
-        anchorY = 96f * dpPx,
-        bodyW = 24f * dpPx,
-        bodyH = 28f * dpPx,
-        periodSec = 5.0f,
-        maxSwingDeg = 2.6f,
-        phaseOffset = 0.4f,
-        alpha = baseAlpha,
-    )
-}
-
 private fun DrawScope.drawTintedVectorParticle(
     p: VectorParticle,
     atlas: HolidayVectorSpriteAtlas,
@@ -1199,7 +1080,6 @@ internal fun HolidayVectorOverlayContent(
     ) {
         return
     }
-    val backdropEnabled by HolidayEngine.backdropEnabled.collectAsState()
     val intensity by HolidayEngine.intensity.collectAsState()
     val lifecycleOwner = LocalLifecycleOwner.current
     val windowInfo = LocalWindowInfo.current
@@ -1288,7 +1168,7 @@ internal fun HolidayVectorOverlayContent(
     fun spawnTapSparkBurst(origin: Offset, holiday: Holiday) {
         var activeCount = 0
         for (s in tapSparks) if (s.active) activeCount++
-        if (activeCount >= 180) return
+        if (activeCount >= 240) return
         val palette = if (holiday == Holiday.TET) TetTapSparkColors else holiday.palette.ifEmpty { TetTapSparkColors }
         val primary = palette[Random.nextInt(palette.size)]
         val secondary = palette[Random.nextInt(palette.size)]
@@ -1298,30 +1178,33 @@ internal fun HolidayVectorOverlayContent(
         flash.active = true
         flash.x = origin.x
         flash.y = origin.y
-        flash.radius = 6f * dpPx
-        flash.maxRadius = 36f * dpPx
-        flash.life = 0.26f
-        flash.maxLife = 0.26f
+        flash.radius = 8f * dpPx
+        flash.maxRadius = 46f * dpPx
+        flash.life = 0.30f
+        flash.maxLife = 0.30f
         flash.color = primary
 
-        // 26 delicate comet-streak rays radiating outward with slight organic scatter
-        val sparkCount = 26
+        // 32 delicate comet-streak rays radiating outward (outer rosette + inner sparkling ring)
+        val sparkCount = 32
         var spawned = 0
         for (s in tapSparks) {
             if (spawned >= sparkCount) break
             if (!s.active) {
-                val angle = (spawned / sparkCount.toFloat()) * 6.2831855f + (Random.nextFloat() - 0.5f) * 0.14f
-                val speed = (75f + Random.nextFloat() * 145f) * dpPx
+                val innerRing = spawned >= 22
+                val idx = if (innerRing) spawned - 22 else spawned
+                val total = if (innerRing) 10f else 22f
+                val angle = (idx / total) * 6.2831855f + (Random.nextFloat() - 0.5f) * 0.16f
+                val speed = (if (innerRing) 55f + Random.nextFloat() * 65f else 105f + Random.nextFloat() * 155f) * dpPx
                 s.active = true
                 s.x = origin.x
                 s.y = origin.y
                 s.px = origin.x
                 s.py = origin.y
                 s.vx = cos(angle) * speed
-                s.vy = sin(angle) * speed - 20f * dpPx
-                s.maxLife = 0.68f + Random.nextFloat() * 0.34f
+                s.vy = sin(angle) * speed - 26f * dpPx
+                s.maxLife = 0.78f + Random.nextFloat() * 0.40f
                 s.life = s.maxLife
-                s.color = if (spawned % 3 == 0) secondary else primary
+                s.color = if (innerRing || spawned % 3 == 0) secondary else primary
                 spawned++
             }
         }
@@ -1376,7 +1259,11 @@ internal fun HolidayVectorOverlayContent(
             // Pace calm ambient drift to ~30fps (halving full-screen GPU compositing) and burst/fireworks to ~60fps
             val ambientStepNs = 31_000_000L
             val burstStepNs = 15_500_000L
-            val deviceTierScale = if (DefaultBlurQuality == BlurQuality.LOW) 0.72f else 1.0f
+            val deviceTierScale = if (activeHoliday == Holiday.TET) {
+                if (DefaultBlurQuality == BlurQuality.LOW) 0.90f else 1.0f
+            } else {
+                if (DefaultBlurQuality == BlurQuality.LOW) 0.72f else 1.0f
+            }
 
             while (isActive) {
                 withFrameNanos { nowNs ->
@@ -1399,7 +1286,7 @@ internal fun HolidayVectorOverlayContent(
                     if (activeHoliday != Holiday.NONE && ambientInitializedFor != initKey) {
                         ambientInitializedFor = initKey
                         val baseCap = if (activeHoliday == Holiday.NEW_YEAR) 10 else activeHoliday.maxParticles
-                        val maxCap = if (activeHoliday == Holiday.TET) 64 else 22
+                        val maxCap = if (activeHoliday == Holiday.TET) 96 else 22
                         val cap = (baseCap * intensity.particleScale * deviceTierScale).roundToInt().coerceIn(6, maxCap)
                         for (i in 0 until VECTOR_POOL_SIZE) {
                             if (i < cap && !pool[i].isBurst) {
@@ -1566,19 +1453,9 @@ internal fun HolidayVectorOverlayContent(
             }
         }
 
-        // 3. Living pendulum red lanterns + breathing candlelight glow in top-right (Tet only; outside glassRoot so 0 blur thrash)
+        // 3. Multi-color / Path-drawn seasonal particles (with pre-baked DOF foreground bokeh for Tet)
         val activeAtlas = atlas
         if (activeAtlas != null) {
-            if (activeHoliday == Holiday.TET && backdropEnabled) {
-                drawSwingingTetLanterns(
-                    atlas = activeAtlas,
-                    timeSec = timeSec,
-                    dpPx = dpPx,
-                    intensityAlpha = intensity.canopyAlpha,
-                )
-            }
-
-            // 4. Multi-color / tinted VectorDrawable particles (with pre-baked DOF foreground bokeh for Tet)
             for (p in pool) {
                 if (!p.active) continue
                 if (p.holidayOrdinal != activeHoliday.ordinal && !p.isBurst) continue
@@ -1622,13 +1499,21 @@ internal fun HolidayVectorOverlayContent(
             if (!s.active) continue
             val a = (s.life / s.maxLife).coerceIn(0f, 1f)
             if (a <= 0.01f) continue
-            val tailStart = Offset(s.px - s.vx * 0.028f, s.py - s.vy * 0.028f)
+            val tailStart = Offset(s.px - s.vx * 0.032f, s.py - s.vy * 0.032f)
             val head = Offset(s.x, s.y)
+            // Subtle dark contrast under-stroke so fireworks read vividly on Light theme as well as Dark theme
             drawLine(
-                color = s.color.copy(alpha = a * 0.92f),
+                color = Color.Black.copy(alpha = a * 0.24f),
                 start = tailStart,
                 end = head,
-                strokeWidth = (2.1f * a + 0.6f) * dpPx,
+                strokeWidth = (3.4f * a + 1.2f) * dpPx,
+                cap = StrokeCap.Round,
+            )
+            drawLine(
+                color = s.color.copy(alpha = a * 0.96f),
+                start = tailStart,
+                end = head,
+                strokeWidth = (2.2f * a + 0.7f) * dpPx,
                 cap = StrokeCap.Round,
             )
             drawCircle(

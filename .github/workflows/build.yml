@@ -89,6 +89,8 @@ jobs:
             --tests "com.mochyy.mochymusic.ui.component.LiquidGlassEngineTest" \
             --tests "com.mochyy.mochymusic.ui.component.SpringOverscrollPhysicsTest" \
             --tests "com.mochyy.mochymusic.ui.holiday.HolidayResolverTest" \
+            --tests "com.mochyy.mochymusic.ui.overlay.StackBodiesTest" \
+            --tests "com.mochyy.mochymusic.ui.overlay.OverlaySkyTest" \
             --tests "com.mochyy.mochymusic.backup.GoogleDriveOAuthTest" \
             --tests "com.mochyy.mochymusic.eq.StudioFxAudioProcessorTest" \
             --tests "com.mochyy.mochymusic.playback.BestPartDetectorTest" \
@@ -145,21 +147,21 @@ jobs:
           set -euo pipefail
           mkdir -p release-assets
           ARM64_APK=$(ls app/build/outputs/apk/arm64Foss/release/*.apk | head -n 1)
-          cp "$ARM64_APK" release-assets/MochyMusic-v1.10.11_arm64-v8a.apk
+          cp "$ARM64_APK" release-assets/MochyMusic-v1.10.12_arm64-v8a.apk
           cp apk-generated/packs/mochy-spotify.mochypck release-assets/mochy-spotify.mochypck
           cp apk-generated/packs/mochy-soundcloud.mochypck release-assets/mochy-soundcloud.mochypck
-          TAG="v1.10.11"
-          TITLE="Mochy Music v1.10.11 (Hiệu ứng Noel & Tết chuẩn đồ họa Demo: tuyết 3 lớp, cầu tuyết xoay vỡ tung + hoa mai/đào/lá lộc non dày đặc)"
-          NOTES="Mochy Music v1.10.11 (${GITHUB_SHA::8}) — Port trọn bộ chất lượng đồ họa đã duyệt từ bản Demo vào Mochy Music (cả giao diện Sáng & Tối, mượt trên Redmi tầm trung):
+          TAG="v1.10.12"
+          TITLE="Mochy Music v1.10.12 (Fix chuẩn Noel vo/lăn/chồng cầu tuyết, hết viền trắng bo góc & Tết đọng mép ngoài không che chữ + dày đặc hơn)"
+          NOTES="Mochy Music v1.10.12 (${GITHUB_SHA::8}) — Sửa triệt để các lỗi phát hiện qua video test thực tế trên máy:
 
-          • NOEL (01/12 – 06/01, chạy trên OverlaySurface luồng riêng):
-            - Tuyết 3 lớp xa–trung–gần viền mềm (sương tuyết → sao băng mờ → bông tuyết 6 nhánh kép), không dùng hình tròn trơn một màu.
-            - Mặt tuyết đọng vẽ đường cong quadraticTo mịn kèm bóng đổ nhẹ & viền sáng đỉnh trên mép Mini Player và thanh điều hướng.
-            - Quả cầu tuyết khối 3D có vân tuyết xoay rõ khi lăn, bóng tiếp xúc dưới đáy trên thanh bên dưới, ném nhanh vào tường/thanh là vỡ tung thành mảnh tuyết đa giác + sương mù, đặt nhẹ chồng 2 quả thành người tuyết hoàn chỉnh.
-          • TẾT (20/01/2027 – 12/02/2027, dày đặc hơn — 62 hạt 3 lớp):
-            - Hoa mai vàng 5 cánh, hoa đào hồng có khía đầu cánh và lá lộc non xanh nhạt vẽ hoàn toàn bằng Path (cubic Bézier + gân lá + nhị hoa, không ghép hình tròn), chao nghiêng 3D theo gió đổi chiều có quán tính.
-            - Hoa lá đọng dày trên mép thanh dưới kèm bóng mềm, vuốt ngang để hất bay vút lên; chạm vùng trống (PointerEventPass.Final, không ảnh hưởng nút/cuộn) bắn pháo hoa tia sao băng nhỏ phát sáng.
-          • Công tắc Hiệu ứng theo mùa ngay trong Cài đặt → Tùy biến (mặc định Tự động theo ngày, có chế độ xem thử Noel / Tết), tự tắt khi chạy nền, bật Giảm chuyển động hoặc Tiết kiệm pin.
+          • NOEL (01/12 – 06/01):
+            - Sửa lỗi không vo/lăn được cầu tuyết trên máy thật: mở rộng vùng chạm tuyết trên mép Mini Player & thanh điều hướng, tăng độ khoan dung rung tay khi giữ (165ms / 14dp), quả cầu to rõ hơn và nổi hẳn phía trên ngón tay để dễ nhìn.
+            - Lăn ngang dọc theo mép tuyết sẽ thực sự vo to quả cầu kèm xoay vân tuyết & bụi tuyết bay, ném mạnh vỡ tung thành mảnh tuyết, đặt nhẹ chồng 2 quả thành người tuyết trên cả Mini Player lẫn thanh điều hướng.
+            - Sửa dứt điểm viền trắng mảnh bao quanh 2 góc bo tròn (chỉ vẽ viền sáng trên đỉnh tuyết thật), đồng bộ chuẩn mép/bo góc theo từng kiểu Mini Player và phủ tuyết cả trên Live Capsule khi thu gọn.
+          • TẾT (20/01/2027 – 12/02/2027):
+            - Đưa hoa mai, hoa đào & lá lộc non đọng ra mép NGOÀI (không cắt khung) trên cả Mini Player mở rộng, Live Capsule thu gọn lẫn thanh điều hướng — không còn che tên bài hát hay icon tab, vuốt qua hất hoa lá bay vút lên trời mượt mà.
+            - Bỏ đèn lồng đỏ lơ lửng lạc lõng đè lên thẻ Cài đặt; tăng mật độ hoa rơi dày đặc hơn (tối đa 96 hạt, ~92% hoa mai/hoa đào/lá lộc non vẽ bằng Path).
+            - Pháo hoa mini khi chạm vùng trống rõ nét hơn trên cả giao diện Sáng & Tối.
           • Giữ cố định versionCode = 11002 để nâng/hạ cấp trực tiếp không mất dữ liệu."
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \
             --title "$TITLE" \

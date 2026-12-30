@@ -29,6 +29,8 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import com.mochyy.mochymusic.constants.MiniPlayerStyle
+import com.mochyy.mochymusic.constants.MiniPlayerStyleKey
 import com.mochyy.mochymusic.modules.skin.ActiveSkin
 import com.mochyy.mochymusic.modules.skin.SkinOverlay
 import com.mochyy.mochymusic.ui.component.BottomSheetState
@@ -39,7 +41,11 @@ import com.mochyy.mochymusic.ui.component.MiniPillFrame
 import com.mochyy.mochymusic.ui.holiday.Holiday
 import com.mochyy.mochymusic.ui.holiday.HolidayEngine
 import com.mochyy.mochymusic.ui.holiday.isReducedMotionEnabled
+import com.mochyy.mochymusic.ui.theme.LookShapes
+import com.mochyy.mochymusic.ui.theme.rounded
 import com.mochyy.mochymusic.ui.utils.AppMotion
+import com.mochyy.mochymusic.utils.rememberEnumPreference
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -94,6 +100,7 @@ internal fun OverlayHost(
                 overlay = activeSkinOverlay.overlay,
                 amount = activeSkinOverlay.amount,
                 hands = activeSkinOverlay.hands,
+                ballScale = 1f,
                 overPlayerSetting = activeSkinOverlay.overPlayer,
                 art = it,
                 saving = saving,
@@ -118,6 +125,7 @@ internal fun OverlayHost(
                 overlay = noelOverlay,
                 amount = noelOverlay.amount,
                 hands = true,
+                ballScale = 1.45f,
                 overPlayerSetting = false,
                 art = it,
                 saving = saving,
@@ -140,6 +148,7 @@ private fun RunningOverlay(
     overlay: SkinOverlay,
     amount: Float,
     hands: Boolean,
+    ballScale: Float,
     overPlayerSetting: Boolean,
     art: OverlayArt,
     saving: Boolean,
@@ -156,14 +165,15 @@ private fun RunningOverlay(
     val activity = LocalActivity.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val haptics = LocalMochyHaptics.current
+    val (miniStyle) = rememberEnumPreference(MiniPlayerStyleKey, defaultValue = MiniPlayerStyle.COLOROS_CAPSULE)
     val currentSaving by rememberUpdatedState(saving)
     val currentQuiet by rememberUpdatedState(quiet)
     val currentLaunching by rememberUpdatedState(launching)
     val overPlayer by rememberUpdatedState(overPlayerSetting)
     // a canvas on its own surface needs android 8, older phones only get the piles
     val falls = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && activity != null
-    val stage = remember(overlayKey, overlay, art, amount, hands, density) {
-        OverlayStage(overlay, art, density, amount, hands = hands && falls)
+    val stage = remember(overlayKey, overlay, art, amount, hands, ballScale, density) {
+        OverlayStage(overlay, art, density, amount, hands = hands && falls, ballScale = ballScale)
     }
     val surface = remember(stage) { if (falls && activity != null) OverlaySurface(activity, stage) else null }
 
@@ -184,8 +194,15 @@ private fun RunningOverlay(
         }
     }
 
-    // where the mini player is: only told when it really moves
-    LaunchedEffect(stage, miniPill, width, height, chrome) {
+    // where the mini player is: aligned with the active MiniPlayerStyle's exact horizontal insets and corner radius
+    val effectiveStart = if (miniPill.merged) miniPill.start else miniStyle.expandedSideInsetDp.dp
+    val effectiveEnd = if (miniPill.merged) miniPill.end else miniStyle.expandedSideInsetDp.dp
+    val pillCornerDp = when {
+        LookShapes.square -> 0f
+        miniPill.merged -> miniPill.height.value / 2f
+        else -> miniStyle.expandedCornerDp.dp.rounded().value
+    }
+    LaunchedEffect(stage, miniPill, effectiveStart, effectiveEnd, pillCornerDp, width, height, chrome) {
         snapshotFlow {
             val carried = (chrome?.carryMini?.invoke() ?: 0f) / density
             val folded = chrome != null && chrome.mergesMini && chrome.fold.value > 0.001f
@@ -193,11 +210,12 @@ private fun RunningOverlay(
         }.collect { (top, there) ->
             // carried off the bottom there's nothing left to stand on
             stage.placePill(
-                left = miniPill.start.value,
+                left = effectiveStart.value,
                 top = top,
-                right = (width - miniPill.end).value,
+                right = (width - effectiveEnd).value,
                 bottom = top + miniPill.height.value,
                 solid = there && top < height.value,
+                corner = pillCornerDp,
             )
             surface?.wake()
         }

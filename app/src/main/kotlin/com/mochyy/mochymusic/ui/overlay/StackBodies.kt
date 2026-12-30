@@ -11,7 +11,11 @@ import kotlin.math.min
 import kotlin.math.sin
 import kotlin.random.Random
 
-internal class StackBodies(private val tallest: Int = 7, seed: Int = 1) {
+internal class StackBodies(
+    private val tallest: Int = 7,
+    seed: Int = 1,
+    val ballScale: Float = 1f,
+) {
     val balls = ArrayList<StackBall>()
 
     /** the pills balls land on: the mini player first, then the nav bar under it */
@@ -35,6 +39,9 @@ internal class StackBodies(private val tallest: Int = 7, seed: Int = 1) {
 
     /** how many balls the stack has right now */
     val standing: Int get() = balls.maxOfOrNull { it.tall } ?: 0
+
+    /** maximum radius for the next snowball in this overlay's scale */
+    fun maxSizeFor(standing: Int): Float = sizeFor(standing) * ballScale
 
     private val random = Random(seed)
     private var clock = 0f
@@ -458,10 +465,21 @@ internal class StackBodies(private val tallest: Int = 7, seed: Int = 1) {
 
     private fun stickToShelf(ball: StackBall, c: Contact) {
         if (ball.bond != null || ball.held || ball.tumbled || c.ny > -0.9f) return
-        // Prefer the mini player's top when visible; fall back to the bottom nav bar when the mini player is dismissed
-        val targetIndex = if (shelves[0].solid) 0 else if (shelves[1].solid) 1 else return
+        // Match whichever solid shelf (Mini Player or Bottom Nav Bar) the ball actually landed on
+        var targetIndex = -1
+        var bestDist = Float.MAX_VALUE
+        for (idx in shelves.indices) {
+            val shelf = shelves[idx]
+            if (!shelf.solid) continue
+            if (ball.x < shelf.left - ball.r || ball.x > shelf.right + ball.r) continue
+            val dist = abs(ball.y + ball.r - shelf.top)
+            if (dist <= ball.r * 1.15f && dist < bestDist) {
+                bestDist = dist
+                targetIndex = idx
+            }
+        }
+        if (targetIndex < 0) return
         val shelf = shelves[targetIndex]
-        if (abs(ball.y + ball.r - shelf.top) > ball.r) return
         ball.bond = StackBond(null, ball.x - shelf.left, 0f, 0f, ball.r * Pressed, ball.angle, shelfIndex = targetIndex).also {
             // its own angle is where up is from now on
             ball.upright = ball.angle
@@ -535,12 +553,12 @@ internal class StackBodies(private val tallest: Int = 7, seed: Int = 1) {
         private const val Memory = 0.97f
         private const val FingerPull = 42f
         private const val FastestThrow = 2_600f
-        private const val GentleRelease = 380f
-        private const val SetDownReach = 70f
+        private const val GentleRelease = 440f
+        private const val SetDownReach = 92f
         private const val SweepSpeed = 700f
         private const val CrackSpeed = 330f
-        private const val SplatSpeed = 640f
-        private const val WallSplatSpeed = 480f
+        private const val SplatSpeed = 520f
+        private const val WallSplatSpeed = 400f
         // how much of itself the ball keeps when it's pressed on, the rest squashes in
         private const val Pressed = 0.9f
         // within about fifty degrees of straight up counts as on top

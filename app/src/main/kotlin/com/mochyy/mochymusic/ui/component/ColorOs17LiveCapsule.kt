@@ -64,7 +64,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import com.mochyy.mochymusic.ui.holiday.holidayDockSwipeBrush
+import com.mochyy.mochymusic.ui.holiday.holidayTetRimFlora
 import com.mochyy.mochymusic.ui.holiday.rememberHolidayDockBrushState
+import com.mochyy.mochymusic.ui.overlay.overlayEdge
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -833,6 +835,13 @@ private fun ColorOs17LiveCapsule(
                     miniStyle != MiniPlayerStyle.YOUTUBE_MUSIC_BAR
             }
             .then(if (drawShadow) Modifier.dropShadow(capsuleShape, ChromeShadow) else Modifier)
+            .overlayEdge(capsuleShape, deepest = 6.5.dp, isTabBar = true)
+            .holidayTetRimFlora(
+                brushState = capsuleBrushState,
+                cornerDp = if (miniStyle.collapsedCornerDp >= 50f) capsuleSize.orbDp.dp / 2 else miniStyle.collapsedCornerDp.dp,
+                obscured = obscured,
+                seed = 17,
+            )
             .clip(capsuleShape)
             .drawWithContent {
                 drawContent()

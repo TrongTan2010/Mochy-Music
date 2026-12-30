@@ -10,6 +10,7 @@ import android.view.MotionEvent
 import android.view.VelocityTracker
 import com.mochyy.mochymusic.ui.component.HapticCue
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.sqrt
 
@@ -40,6 +41,7 @@ internal object StackHands {
     private var speed: VelocityTracker? = null
     private var pileX = 0f
     private var pileY = 0f
+    private var lastRollX = 0f
     private var cover: OverlayEdgeNode? = null
     private var rolled = 0f
     private var send: ((MotionEvent) -> Boolean)? = null
@@ -78,7 +80,7 @@ internal object StackHands {
         downX = x
         downY = y
         pointer = event.getPointerId(0)
-        val found = stage.locked { bodies.ballAt(x / px, y / px, slack = 8f) }
+        val found = stage.locked { bodies.ballAt(x / px, y / px, slack = 14f) }
         val onPill = found == null && stage.locked { onPillPile(x / px, y / px) }
         val onTabBar = if (found == null && !onPill && !window.isEmpty) stage.tabBarAt(x, y, window) else null
         val onCover = if (found == null && !onPill && onTabBar == null && reach.contains(x.toInt(), y.toInt())) stage.coverAt(x, y, reach) else null
@@ -115,6 +117,40 @@ internal object StackHands {
 
     private fun follow(stage: OverlayStage) {
         val px = stage.density
+        val held = ball
+        // Rolling horizontally along the snow pile packs the snowball bigger and visibly rotates it!
+        if (held != null && abs(y - pileY) / px <= RollBandY) {
+            val dxDp = (x - lastRollX) / px
+            if (abs(dxDp) >= 1.5f) {
+                lastRollX = x
+                val most = stage.locked { bodies.maxSizeFor(bodies.standing) }
+                val cap = cover
+                val taken = if (held.r < most) {
+                    if (cap != null) {
+                        val pile = cap.pile
+                        if (pile != null) {
+                            pile.scoop(((x - cap.left) / px / pile.width).coerceIn(0f, 1f), held.r * 0.85f, 0.14f).also { cap.redraw() }
+                        } else 0f
+                    } else {
+                        stage.locked {
+                            pillPile?.scoop(
+                                ((x / px - bodies.shelves[0].left) / (pillPile?.width ?: 1f)).coerceIn(0f, 1f),
+                                held.r * 0.85f,
+                                0.14f,
+                            ) ?: 0f
+                        }
+                    }
+                } else 0f
+                stage.locked {
+                    held.angle += dxDp / held.r.coerceAtLeast(4f)
+                    if (held.r < most) {
+                        val area = PI.toFloat() * held.r * held.r + taken * Packing + abs(dxDp) * RollAreaPerDp
+                        held.r = sqrt(area / PI.toFloat()).coerceAtMost(most)
+                    }
+                    sky.puff(x / px, pileY / px, -dxDp * 6f, -38f, 2)
+                }
+            }
+        }
         stage.locked { bodies.moveHeld((x + offsetX) / px, (y + offsetY) / px) }
         wake()
     }
@@ -129,11 +165,17 @@ internal object StackHands {
                 (existing in bodies.balls).also { if (it) bodies.hold(existing, x / px, y / px) }
             }
             if (!still) return@Runnable stop()
+            pileY = -9999f
         } else {
             pileX = x
             pileY = y
+            lastRollX = x
             rolled = 0f
-            ball = stage.locked { bodies.scoop(x / px, (y - Lift * px) / px, FirstRadius) }
+            val firstR = FirstRadius * stage.ballScale.coerceIn(1f, 1.45f)
+            ball = stage.locked {
+                sky.puff(x / px, y / px, 0f, -65f, 8)
+                bodies.scoop(x / px, (y - Lift * px) / px, firstR)
+            }
             handler.postDelayed(roll, RollMillis)
         }
         // lifted off the finger, or the thumb hides the ball it's holding
@@ -145,15 +187,15 @@ internal object StackHands {
         haptics(HapticCue.LONG_PRESS)
     }
 
-    // the longer it's held in the pile the bigger it rolls, until the pile there runs out or it's as big as this place in the stack wants
+    // the longer it's held near the pile the bigger it packs, until it reaches the ideal size for this spot in the stack
     private val roll: Runnable = object : Runnable {
         override fun run() {
             val stage = stage ?: return
             val ball = ball ?: return
             if (mode != Mode.Holding) return
             val px = stage.density
-            if (hypot(x - pileX, y - pileY) / px > RollReach) return
-            val most = stage.locked { StackBodies.sizeFor(bodies.standing) }
+            if (abs(y - pileY) / px > RollBandY) return
+            val most = stage.locked { bodies.maxSizeFor(bodies.standing) }
             if (ball.r >= most) return
             val cap = cover
             val taken = if (cap != null) {
@@ -164,10 +206,11 @@ internal object StackHands {
             }
             rolled += taken
             stage.locked {
-                val area = PI.toFloat() * ball.r * ball.r + taken * Packing + 14f
+                val area = PI.toFloat() * ball.r * ball.r + taken * Packing + 24f * stage.ballScale
                 ball.r = sqrt(area / PI.toFloat()).coerceAtMost(most)
-                sky.puff(pileX / px, pileY / px, 0f, -30f, 1)
+                sky.puff(x / px, pileY / px, 0f, -34f, 1)
             }
+            wake()
             handler.postDelayed(this, RollMillis)
         }
     }
@@ -213,12 +256,13 @@ internal object StackHands {
         if (mode == Mode.Holding) letGo(thrown = false) else stop()
     }
 
-    private const val HoldMillis = 210L
+    private const val HoldMillis = 165L
     private const val RollMillis = 34L
     private const val TakesBallAfter = 4f
-    private const val StillWithin = 7f
-    private const val Lift = 18f
-    private const val FirstRadius = 3.5f
-    private const val RollReach = 30f
-    private const val Packing = 1.5f
+    private const val StillWithin = 14f
+    private const val Lift = 30f
+    private const val FirstRadius = 6.2f
+    private const val RollBandY = 54f
+    private const val RollAreaPerDp = 9.5f
+    private const val Packing = 1.9f
 }
