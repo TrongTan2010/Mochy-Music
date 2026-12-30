@@ -375,6 +375,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         playerConnection?.isUiVisible?.value = true
+        com.mochyy.mochymusic.ui.holiday.HolidayEngine.refreshCalendar(applicationContext)
         // paired phones are checked on only when at least one device is paired, keeping PhoneLinkHost lazy otherwise
         if (!isTelevision() && com.mochyy.mochymusic.link.phone.PhoneLinkHost.hasPairedDevices(this)) {
             phoneLink.get().appShown()

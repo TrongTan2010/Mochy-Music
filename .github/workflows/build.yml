@@ -147,21 +147,20 @@ jobs:
           set -euo pipefail
           mkdir -p release-assets
           ARM64_APK=$(ls app/build/outputs/apk/arm64Foss/release/*.apk | head -n 1)
-          cp "$ARM64_APK" release-assets/MochyMusic-v1.10.12_arm64-v8a.apk
+          cp "$ARM64_APK" release-assets/MochyMusic-v1.10.13_arm64-v8a.apk
           cp apk-generated/packs/mochy-spotify.mochypck release-assets/mochy-spotify.mochypck
           cp apk-generated/packs/mochy-soundcloud.mochypck release-assets/mochy-soundcloud.mochypck
-          TAG="v1.10.12"
-          TITLE="Mochy Music v1.10.12 (Fix chuẩn Noel vo/lăn/chồng cầu tuyết, hết viền trắng bo góc & Tết đọng mép ngoài không che chữ + dày đặc hơn)"
-          NOTES="Mochy Music v1.10.12 (${GITHUB_SHA::8}) — Sửa triệt để các lỗi phát hiện qua video test thực tế trên máy:
+          TAG="v1.10.13"
+          TITLE="Mochy Music v1.10.13 (Kết nối Google Lịch tự đồng bộ ngày lễ + Tết Dương lịch 30/12–02/01 pháo hoa giao thừa)"
+          NOTES="Mochy Music v1.10.13 (${GITHUB_SHA::8}) — Đồng bộ trực tiếp ngày lễ từ Google Lịch trên máy & bổ sung Tết Dương lịch / Đêm giao thừa:
 
-          • NOEL (01/12 – 06/01):
-            - Sửa lỗi không vo/lăn được cầu tuyết trên máy thật: mở rộng vùng chạm tuyết trên mép Mini Player & thanh điều hướng, tăng độ khoan dung rung tay khi giữ (165ms / 14dp), quả cầu to rõ hơn và nổi hẳn phía trên ngón tay để dễ nhìn.
-            - Lăn ngang dọc theo mép tuyết sẽ thực sự vo to quả cầu kèm xoay vân tuyết & bụi tuyết bay, ném mạnh vỡ tung thành mảnh tuyết, đặt nhẹ chồng 2 quả thành người tuyết trên cả Mini Player lẫn thanh điều hướng.
-            - Sửa dứt điểm viền trắng mảnh bao quanh 2 góc bo tròn (chỉ vẽ viền sáng trên đỉnh tuyết thật), đồng bộ chuẩn mép/bo góc theo từng kiểu Mini Player và phủ tuyết cả trên Live Capsule khi thu gọn.
-          • TẾT (20/01/2027 – 12/02/2027):
-            - Đưa hoa mai, hoa đào & lá lộc non đọng ra mép NGOÀI (không cắt khung) trên cả Mini Player mở rộng, Live Capsule thu gọn lẫn thanh điều hướng — không còn che tên bài hát hay icon tab, vuốt qua hất hoa lá bay vút lên trời mượt mà.
-            - Bỏ đèn lồng đỏ lơ lửng lạc lõng đè lên thẻ Cài đặt; tăng mật độ hoa rơi dày đặc hơn (tối đa 96 hạt, ~92% hoa mai/hoa đào/lá lộc non vẽ bằng Path).
-            - Pháo hoa mini khi chạm vùng trống rõ nét hơn trên cả giao diện Sáng & Tối.
+          • KẾT NỐI GOOGLE LỊCH (Cài đặt → Tùy biến → Hiệu ứng theo mùa → Kết nối Google Lịch):
+            - Đọc trực tiếp sự kiện ngày lễ từ ứng dụng Google Lịch (CalendarProvider, gồm lịch Ngày lễ ở Việt Nam & lịch cá nhân) sau khi cấp quyền READ_CALENDAR — 100% nội bộ trên máy, không cần đăng nhập OAuth.
+            - Tự nhận diện Đêm giao thừa, Tết dương lịch, Tết Nguyên Đán, Giáng sinh, Valentine, Trung Thu, Halloween (tiếng Việt & tiếng Anh) và hiển thị đếm ngược ngày lễ sắp tới ngay trong thẻ Tùy biến.
+          • TẾT DƯƠNG LỊCH & ĐÊM GIAO THỪA (30/12 – 02/01):
+            - Không còn bị Noel che mất dịp cuối năm: từ 30/12 đến 02/01 tự động chuyển sang Tết Dương lịch với pháo hoa giao thừa PathMeasure & chạm vùng trống bắn thêm pháo hoa.
+            - Thêm tùy chọn xem thử trực tiếp 'Tết DL' ngay trên thanh Chế độ mùa (Tự động | Noel | Tết DL | Tết ÂL).
+          • Giữ nguyên toàn bộ cải tiến Noel (vo/lăn/chồng cầu tuyết, hết viền góc bo tròn) và Tết ÂL (hoa mai/đào/lá lộc non đọng mép ngoài không che chữ, 96 hạt dày đặc).
           • Giữ cố định versionCode = 11002 để nâng/hạ cấp trực tiếp không mất dữ liệu."
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \
             --title "$TITLE" \

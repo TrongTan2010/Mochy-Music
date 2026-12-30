@@ -8,13 +8,17 @@ import java.time.LocalDate
 
 class HolidayResolverTest {
 
-    @Test fun `detects Noel between Dec 1 and Jan 6`() {
+    @Test fun `detects Noel and Solar New Year Dec 30 to Jan 2 cleanly`() {
         assertEquals(Holiday.NONE, HolidayResolver.detectByDate(LocalDate.of(2026, 11, 30)))
         assertEquals(Holiday.CHRISTMAS, HolidayResolver.detectByDate(LocalDate.of(2026, 12, 1)))
         assertEquals(Holiday.CHRISTMAS, HolidayResolver.detectByDate(LocalDate.of(2026, 12, 24)))
-        assertEquals(Holiday.CHRISTMAS, HolidayResolver.detectByDate(LocalDate.of(2026, 12, 30)))
-        assertEquals(Holiday.CHRISTMAS, HolidayResolver.detectByDate(LocalDate.of(2026, 12, 31)))
-        assertEquals(Holiday.CHRISTMAS, HolidayResolver.detectByDate(LocalDate.of(2027, 1, 1)))
+        assertEquals(Holiday.CHRISTMAS, HolidayResolver.detectByDate(LocalDate.of(2026, 12, 29)))
+        // Dec 30 – Jan 2 switches to Solar New Year / Đêm giao thừa & Tết Dương lịch
+        assertEquals(Holiday.NEW_YEAR, HolidayResolver.detectByDate(LocalDate.of(2026, 12, 30)))
+        assertEquals(Holiday.NEW_YEAR, HolidayResolver.detectByDate(LocalDate.of(2026, 12, 31)))
+        assertEquals(Holiday.NEW_YEAR, HolidayResolver.detectByDate(LocalDate.of(2027, 1, 1)))
+        assertEquals(Holiday.NEW_YEAR, HolidayResolver.detectByDate(LocalDate.of(2027, 1, 2)))
+        assertEquals(Holiday.CHRISTMAS, HolidayResolver.detectByDate(LocalDate.of(2027, 1, 3)))
         assertEquals(Holiday.CHRISTMAS, HolidayResolver.detectByDate(LocalDate.of(2027, 1, 6)))
         assertEquals(Holiday.NONE, HolidayResolver.detectByDate(LocalDate.of(2027, 1, 7)))
     }
@@ -115,5 +119,34 @@ class HolidayResolverTest {
         assertEquals(16, xs.size)
         assertEquals(40f, xs.first(), 0.001f)
         assertEquals(190f, xs.last(), 0.001f)
+    }
+
+    @Test fun `matches Google Calendar Vietnamese and English holiday titles accurately`() {
+        assertEquals(Holiday.NEW_YEAR, GoogleCalendarHolidaySync.matchCalendarEventTitle("Đêm giao thừa"))
+        assertEquals(Holiday.NEW_YEAR, GoogleCalendarHolidaySync.matchCalendarEventTitle("Tết dương lịch"))
+        assertEquals(Holiday.NEW_YEAR, GoogleCalendarHolidaySync.matchCalendarEventTitle("New Year's Day"))
+        assertEquals(Holiday.TET, GoogleCalendarHolidaySync.matchCalendarEventTitle("Tết Nguyên Đán"))
+        assertEquals(Holiday.TET, GoogleCalendarHolidaySync.matchCalendarEventTitle("Mùng 1 Tết"))
+        assertEquals(Holiday.TET, GoogleCalendarHolidaySync.matchCalendarEventTitle("Lunar New Year"))
+        assertEquals(Holiday.CHRISTMAS, GoogleCalendarHolidaySync.matchCalendarEventTitle("Lễ Giáng sinh"))
+        assertEquals(Holiday.VALENTINE, GoogleCalendarHolidaySync.matchCalendarEventTitle("Ngày Lễ Tình Nhân (Valentine)"))
+        assertEquals(Holiday.MID_AUTUMN, GoogleCalendarHolidaySync.matchCalendarEventTitle("Tết Trung Thu"))
+        assertEquals(Holiday.HALLOWEEN, GoogleCalendarHolidaySync.matchCalendarEventTitle("Halloween"))
+        assertNull(GoogleCalendarHolidaySync.matchCalendarEventTitle("Họp nhóm dự án"))
+    }
+
+    @Test fun `Google Calendar snapshot activates New Year on Dec 30 when Dec 31 and Jan 1 events exist`() {
+        val today = LocalDate.of(2026, 12, 30)
+        val events = listOf(
+            CalendarHolidayEvent("Đêm giao thừa", Holiday.NEW_YEAR, LocalDate.of(2026, 12, 31), "Ngày lễ ở Việt Nam"),
+            CalendarHolidayEvent("Tết dương lịch", Holiday.NEW_YEAR, LocalDate.of(2027, 1, 1), "Ngày lễ ở Việt Nam"),
+            CalendarHolidayEvent("Tết Nguyên Đán", Holiday.TET, LocalDate.of(2027, 2, 6), "Ngày lễ ở Việt Nam"),
+        )
+        val snap = GoogleCalendarHolidaySync.resolveSnapshotFromEvents(events, today = today)
+        assertEquals(Holiday.NEW_YEAR, snap.activeHoliday)
+        assertEquals(Holiday.NEW_YEAR, HolidayResolver.resolve(HolidayMode.Auto, today = today, calendarHoliday = snap.activeHoliday))
+        assertEquals(3, snap.upcomingEvents.size)
+        val summary = GoogleCalendarHolidaySync.formatUpcomingSummary(snap, today = today, vi = true)
+        assertTrue("Expected Vietnamese countdown summary, got $summary", summary != null && summary.contains("Đêm giao thừa") && summary.contains("ngày mai"))
     }
 }

@@ -69,6 +69,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.mochyy.mochymusic.R
 import com.mochyy.mochymusic.constants.HolidayBackdropDisabledKey
+import com.mochyy.mochymusic.constants.HolidayCalendarSyncKey
 import com.mochyy.mochymusic.constants.HolidayDisabledKey
 import com.mochyy.mochymusic.constants.HolidayIntensityKey
 import com.mochyy.mochymusic.ui.component.HapticCue
@@ -137,13 +138,13 @@ enum class Holiday(
         palette = listOf(Color(0xFFFFFFFF), Color(0xFFE0F7FA), Color(0xFFB3E5FC)),
     ),
     NEW_YEAR(
-        viName = "Năm mới",
+        viName = "Tết Dương lịch",
         enName = "New Year",
-        dateHint = "31/12 – 02/01",
+        dateHint = "30/12 – 02/01",
         badgeText = "Happy New Year",
-        viGreeting = "Chúc mừng năm mới cùng Mochy!",
+        viGreeting = "Chúc mừng năm mới — Đón Tết Dương lịch cùng Mochy!",
         enGreeting = "Happy New Year from Mochy!",
-        maxParticles = 14,
+        maxParticles = 18,
         accentColor = Color(0xFFFFD700),
         palette = listOf(Color(0xFFFFD700), Color(0xFFFF4081), Color(0xFF00E5FF), Color(0xFFFFFFFF)),
     ),
@@ -272,11 +273,15 @@ object HolidayResolver {
         val month = today.monthValue
         val day = today.dayOfMonth
 
-        // 1. Noel (Christmas season): Dec 1 – Jan 6
-        if (month == 12 || (month == 1 && day in 1..6)) {
+        // 1. Solar New Year / Đêm giao thừa & Tết Dương lịch: Dec 30 – Jan 2 (takes priority over winter Noel)
+        if ((month == 12 && day in 30..31) || (month == 1 && day in 1..2)) {
+            return Holiday.NEW_YEAR
+        }
+        // 2. Noel (Christmas season): Dec 1 – Dec 29 and Jan 3 – Jan 6
+        if (month == 12 || (month == 1 && day in 3..6)) {
             return Holiday.CHRISTMAS
         }
-        // 2. Tết Nguyên Đán: 17 days before Mùng 1 through 6 days after (for 2027: Jan 20 – Feb 12)
+        // 3. Tết Nguyên Đán: 17 days before Mùng 1 through 6 days after (for 2027: Jan 20 – Feb 12)
         for (yearOffset in -1..1) {
             val tet = TetDates[today.year + yearOffset] ?: continue
             val start = tet.minusDays(17)
@@ -305,10 +310,14 @@ object HolidayResolver {
         return Holiday.NONE
     }
 
-    fun resolve(mode: HolidayMode, today: LocalDate = LocalDate.now()): Holiday = when (mode) {
+    fun resolve(
+        mode: HolidayMode,
+        today: LocalDate = LocalDate.now(),
+        calendarHoliday: Holiday? = null,
+    ): Holiday = when (mode) {
         HolidayMode.Off -> Holiday.NONE
         is HolidayMode.Force -> mode.holiday
-        HolidayMode.Auto -> detectByDate(today)
+        HolidayMode.Auto -> calendarHoliday?.takeIf { it != Holiday.NONE } ?: detectByDate(today)
     }
 
     private val diacriticsRegex = Regex("\\p{InCombiningDiacriticalMarks}+")
@@ -382,8 +391,20 @@ object HolidayEngine {
     private val _temporaryHoliday = MutableStateFlow<Holiday>(Holiday.NONE)
     private var temporaryJob: Job? = null
 
-    val effectiveHoliday: StateFlow<Holiday> = combine(_mode, _temporaryHoliday) { mode, temp ->
-        val resolved = HolidayResolver.resolve(mode)
+    private val _calendarSyncEnabled = MutableStateFlow(false)
+    val calendarSyncEnabled: StateFlow<Boolean> = _calendarSyncEnabled.asStateFlow()
+
+    private val _calendarSnapshot = MutableStateFlow<CalendarHolidaySnapshot?>(null)
+    val calendarSnapshot: StateFlow<CalendarHolidaySnapshot?> = _calendarSnapshot.asStateFlow()
+
+    val effectiveHoliday: StateFlow<Holiday> = combine(
+        _mode,
+        _temporaryHoliday,
+        _calendarSyncEnabled,
+        _calendarSnapshot,
+    ) { mode, temp, calSync, calSnap ->
+        val calHoliday = if (calSync) calSnap?.activeHoliday else null
+        val resolved = HolidayResolver.resolve(mode, calendarHoliday = calHoliday)
         if (resolved != Holiday.NONE) resolved else temp
     }.stateIn(scope, SharingStarted.Eagerly, HolidayResolver.detectByDate())
 
@@ -411,11 +432,42 @@ object HolidayEngine {
             val disabled = prefs?.get(HolidayDisabledKey) == true
             val backdropDisabled = prefs?.get(HolidayBackdropDisabledKey) == true
             val intensityRaw = prefs?.get(HolidayIntensityKey)
+            val calSync = prefs?.get(HolidayCalendarSyncKey) == true
             if (disabled && _mode.value == HolidayMode.Auto) {
                 _mode.value = HolidayMode.Off
             }
             _backdropEnabled.value = !backdropDisabled
             _intensity.value = HolidayIntensity.fromOrdinal(intensityRaw)
+            _calendarSyncEnabled.value = calSync
+            if (calSync && GoogleCalendarHolidaySync.hasCalendarPermission(appContext)) {
+                _calendarSnapshot.value = GoogleCalendarHolidaySync.queryDeviceCalendar(appContext)
+            }
+        }
+    }
+
+    fun setCalendarSyncEnabled(context: Context, enabled: Boolean) {
+        val appContext = context.applicationContext
+        _calendarSyncEnabled.value = enabled
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                appContext.dataStore.edit { prefs ->
+                    prefs[HolidayCalendarSyncKey] = enabled
+                }
+            }
+            if (enabled && GoogleCalendarHolidaySync.hasCalendarPermission(appContext)) {
+                _calendarSnapshot.value = GoogleCalendarHolidaySync.queryDeviceCalendar(appContext)
+            } else if (!enabled) {
+                _calendarSnapshot.value = null
+            }
+        }
+    }
+
+    fun refreshCalendar(context: Context) {
+        val appContext = context.applicationContext
+        scope.launch(Dispatchers.IO) {
+            if (_calendarSyncEnabled.value && GoogleCalendarHolidaySync.hasCalendarPermission(appContext)) {
+                _calendarSnapshot.value = GoogleCalendarHolidaySync.queryDeviceCalendar(appContext)
+            }
         }
     }
 
