@@ -169,7 +169,13 @@ class ModulesViewModel @Inject constructor(
         val all = entries.value
         val others = all.filter { it.id !in ids }.map { it.id }
         registry.setOrder(if (looks) others + ids else ids + others)
-        modules.setVisibleOrder(ids.filter { id -> all.firstOrNull { it.id == id }?.adds(ModuleFeature.AudioSource) == true })
+        modules.setVisibleOrder(
+            ids.filter { id ->
+                all.firstOrNull { it.id == id }?.let {
+                    it.adds(ModuleFeature.AudioSource) && !com.mochyy.mochymusic.modules.graph.SlotCandidates.isCatalog(it.module)
+                } == true
+            },
+        )
     }
 
     // ---- the test's song search ----

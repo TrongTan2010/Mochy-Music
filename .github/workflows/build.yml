@@ -101,6 +101,7 @@ jobs:
             --tests "com.mochyy.mochymusic.modules.graph.SignalChainTest" \
             --tests "com.mochyy.mochymusic.backend.AnonymousYouTubeSearchTest" \
             --tests "com.mochyy.mochymusic.core.updater.GithubUpdatesDowngradeTest" \
+            --tests "com.mochyy.mochymusic.modules.SourceModulesCatalogDedupTest" \
             --tests "com.mochyy.mochymusic.i18n.LanguageResourcesTest" \
             --tests "com.mochyy.mochymusic.security.AppSecurityHardeningTest" \
             --no-configuration-cache --console=plain --warning-mode summary
@@ -143,19 +144,16 @@ jobs:
           set -euo pipefail
           mkdir -p release-assets
           ARM64_APK=$(ls app/build/outputs/apk/arm64Foss/release/*.apk | head -n 1)
-          cp "$ARM64_APK" release-assets/MochyMusic-v1.10.2_arm64-v8a.apk
+          cp "$ARM64_APK" release-assets/MochyMusic-v1.10.3_arm64-v8a.apk
           cp apk-generated/packs/mochy-spotify.mochypck release-assets/mochy-spotify.mochypck
           cp apk-generated/packs/mochy-soundcloud.mochypck release-assets/mochy-soundcloud.mochypck
-          TAG="v1.10.2"
-          TITLE="Mochy Music v1.10.2 (Hỗ trợ hạ cấp trực tiếp không mất dữ liệu + danh sách chọn phiên bản)"
-          NOTES="Mochy Music v1.10.2 (${GITHUB_SHA::8}) — Hỗ trợ hạ cấp phiên bản trực tiếp ngay trong app không mất dữ liệu:
+          TAG="v1.10.3"
+          TITLE="Mochy Music v1.10.3 (Xoá nguồn YouTube Music trùng lặp trong Phát từ & Chất lượng âm thanh)"
+          NOTES="Mochy Music v1.10.3 (${GITHUB_SHA::8}) — Loại bỏ nguồn YouTube Music (InnerTube) bị nhân đôi:
 
-          • Cố định versionCode = 11002 từ v1.10.2 trở đi (trong khi versionName vẫn tăng đều v1.10.2 -> v1.10.3 -> v1.11.0...):
-            - Android PackageInstaller cho phép cài đè cả nâng cấp lẫn hạ cấp trực tiếp giữa mọi bản từ v1.10.2 trở lên mà không cần gỡ app và không mất dữ liệu thư viện.
-            - GithubUpdates vẫn so sánh phiên bản chính xác theo versionName (FullVersion).
-          • Menu Hạ cấp phiên bản trong Cài đặt -> Cập nhật:
-            - Cho phép xem và chọn giữa tối đa 15 bản cũ hơn (thay vì chỉ 1 bản liền trước), hiển thị ngày phát hành, dung lượng APK và changelog đầy đủ.
-            - Nhận và hiển thị rõ lỗi từ Android PackageInstaller (kèm cảnh báo cụ thể nếu cố cài bản cũ trước v1.10.2 có versionCode thấp hơn)."
+          • Xoá nguồn YouTube trùng lặp (mochy.innertube không có tuỳ chọn chất lượng) khỏi danh sách Phát từ (ForceProviderSheet), Tìm nguồn (ProviderSearchSheet), Thứ tự phát & tải trong Chất lượng âm thanh và App Manager.
+          • Chỉ giữ lại duy nhất nguồn YouTube Music (InnerTube) chuẩn (icon đỏ đầy đủ tuỳ chọn Tự động / Cao / Trung bình / Thấp), đồng thời tự dọn rác ID trùng đã lưu từ bản cũ.
+          • Giữ cố định versionCode = 11002 để nâng/hạ cấp trực tiếp qua lại với v1.10.2 không mất dữ liệu."
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \
             --title "$TITLE" \
             --notes "$NOTES"

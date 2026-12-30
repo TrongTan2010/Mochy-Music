@@ -34,6 +34,7 @@ import com.mochyy.mochymusic.modules.ModuleEntry
 import com.mochyy.mochymusic.modules.SourceModules
 import com.mochyy.mochymusic.modules.graph.QualityView
 import com.mochyy.mochymusic.modules.graph.Slot
+import com.mochyy.mochymusic.modules.graph.SlotCandidates
 import com.mochyy.mochymusic.modules.graph.StackIcon
 import com.mochyy.mochymusic.modules.graph.StackRow
 import com.mochyy.mochymusic.ui.component.HapticCue
@@ -85,8 +86,10 @@ internal fun buildAddableProviders(
         )
     }
 
-    // installed audio modules currently toggled off can also be turned on straight from +
-    entries.filter { it.adds(ModuleFeature.AudioSource) && !it.enabled && it.id !in seen }.forEach { entry ->
+    // installed audio modules currently toggled off can also be turned on straight from + (skip catalog shadow modules)
+    entries.filter {
+        it.adds(ModuleFeature.AudioSource) && !SlotCandidates.isCatalog(it.module) && !it.enabled && it.id !in seen
+    }.forEach { entry ->
         seen += entry.id
         val icon = providerLogo(entry.id)?.let(StackIcon::Drawable) ?: StackIcon.Module(entry.id, entry.icon)
         result += AddableProvider(

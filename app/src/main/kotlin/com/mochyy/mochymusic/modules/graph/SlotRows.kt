@@ -144,9 +144,13 @@ object SlotRows {
 
     private val ChoiceSlots = setOf(Slot.Search, Slot.Home, Slot.Queue, Slot.Share, Slot.Sync, Slot.Import, Slot.Accounts)
 
-    // the catalog and the audio modules that are on, in the order songs are asked
+    // the catalog and the audio modules that are on, in the order songs are asked;
+    // catalog modules (e.g. mochy.innertube) are already represented by SourceModules.YouTubeId
     private fun streamRows(order: List<String>, byId: Map<String, ModuleEntry>): List<String> =
-        order.filter { id -> id == SourceModules.YouTubeId || byId[id]?.let { it.enabled && it.adds(ModuleFeature.AudioSource) } == true }
+        order.filter { id ->
+            id == SourceModules.YouTubeId ||
+                byId[id]?.let { it.enabled && it.adds(ModuleFeature.AudioSource) && !SlotCandidates.isCatalog(it.module) } == true
+        }
 
     private fun rowFor(slot: Slot, id: String, entry: ModuleEntry?, usable: Boolean, paused: Boolean, inputs: SlotInputs): StackRow {
         val name = when {

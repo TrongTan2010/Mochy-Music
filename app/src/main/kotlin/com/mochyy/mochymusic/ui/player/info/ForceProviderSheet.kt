@@ -80,8 +80,8 @@ fun ForceProviderSheet(currentProviderId: String?, onDismiss: () -> Unit) {
     val entries by modules.entries.collectAsState()
     val state by service.providerSwitch.state.collectAsState()
     val (youTubeQuality, setYouTubeQuality) = rememberPreference(AudioQualityKey, AudioQuality.AUTO.name)
-    // only what's switched on (and signed in) is offered: a provider that's off couldn't play it anyway
-    val providers = remember(order, youTubeOn, entries) { order.filter { modules.isUsable(it) } }
+    // only what's switched on (and signed in) is offered: a provider that's off couldn't play it anyway, and catalog shadow modules are represented by YouTubeId
+    val providers = remember(order, youTubeOn, entries) { order.filter { !modules.isCatalogModule(it) && modules.isUsable(it) } }
 
     LaunchedEffect(Unit) { modules.refresh() }
     DisposableEffect(Unit) { onDispose { service.providerSwitch.acknowledge() } }

@@ -25,6 +25,7 @@ import com.mochyy.mochymusic.module.monochrome.MonochromeModule
 import com.mochyy.mochymusic.modules.graph.AppRoutes
 import com.mochyy.mochymusic.modules.graph.ProviderStats
 import com.mochyy.mochymusic.modules.graph.Slot
+import com.mochyy.mochymusic.modules.graph.SlotCandidates
 import com.mochyy.mochymusic.modules.security.ModuleUrlGuard
 import com.mochyy.mochymusic.utils.DataSaver
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -71,7 +72,7 @@ class SourceModules @Inject constructor(
     }
 
     fun setOrder(ids: List<String>) {
-        val full = (ids + _order.value).distinct()
+        val full = (ids + _order.value).distinct().filterNot(::isCatalogModule)
         prefs.edit { putString("provider_order", full.joinToString(",")) }
         _order.value = full
         // keep the modules screen in step so opening or sorting there never snaps the streaming order back
@@ -96,7 +97,7 @@ class SourceModules @Inject constructor(
     }
 
     fun setDownloadOrder(ids: List<String>) {
-        val full = (ids + _downloadOrder.value).distinct()
+        val full = (ids + _downloadOrder.value).distinct().filterNot(::isCatalogModule)
         prefs.edit { putString("download_order", full.joinToString(",")) }
         _downloadOrder.value = full
     }
@@ -110,7 +111,7 @@ class SourceModules @Inject constructor(
     }
 
     /** whether [id] can play anything now: catalog backend when a pack is active, a module when on and signed in, and a module that can't even answer is passed over */
-    fun isUsable(id: String): Boolean = isEnabled(id) &&
+    fun isUsable(id: String): Boolean = !isCatalogModule(id) && isEnabled(id) &&
         ((id == YouTubeId && CatalogBackend.isAvailable.value) || runCatching { module(id)?.accountState() }.getOrNull() is AccountState.SignedIn)
 
     /** whether [id] can play now and isn't paused in the app graph's stream stack */
@@ -315,9 +316,19 @@ class SourceModules @Inject constructor(
 
     internal fun reachOf(id: String): com.mochyy.mochymusic.modules.security.ModuleUrlGuard.Reach = registry.reachOf(id)
 
-    /** a module songs can play from; null for youtube and for modules that only add lyrics or a look */
+    /** true when [id] is a catalog backend module (e.g. mochy.innertube) already represented by [YouTubeId] in stream/download lists */
+    fun isCatalogModule(id: String): Boolean {
+        if (id == YouTubeId) return false
+        if (id == CatalogBackend.activeModuleId) return true
+        val mod = registry.module(id) ?: return false
+        return SlotCandidates.isCatalog(mod)
+    }
+
+    /** a module songs can play from; null for youtube, catalog modules represented by [YouTubeId], and modules that only add lyrics or a look */
     fun module(id: String): SourceModule? =
-        (registry.module(id) as? SourceModule)?.takeIf { ModuleFeature.AudioSource in it.adds }
+        (registry.module(id) as? SourceModule)?.takeIf {
+            ModuleFeature.AudioSource in it.adds && !SlotCandidates.isCatalog(it)
+        }
 
     /** the crossmix pack with this id, null when it's gone, switched off or signed out; may load the modules, so call it off the main thread */
     fun crossmixEngine(id: String): CrossmixEngine? {
@@ -369,17 +380,14 @@ class SourceModules @Inject constructor(
 
     fun refresh() {
         registry.refresh()
-        val installed = registry.all().filter { ModuleFeature.AudioSource in it.adds }.map { it.info.id }
-        slotIn(installed, _order.value, ::setOrder)
-        slotIn(installed, _downloadOrder.value, ::setDownloadOrder)
-    }
-
-    // a module installed since goes into an order just ahead of youtube
-    private fun slotIn(installed: List<String>, current: List<String>, save: (List<String>) -> Unit) {
-        val missing = installed.filter { it !in current }
-        if (missing.isEmpty()) return
-        val at = current.indexOf(YouTubeId).let { if (it < 0) current.size else it }
-        save(current.take(at) + missing + current.drop(at))
+        val catalogIds = registry.all().filter(SlotCandidates::isCatalog).map { it.info.id }.toSet()
+        val installed = registry.all()
+            .filter { ModuleFeature.AudioSource in it.adds && it.info.id !in catalogIds }
+            .map { it.info.id }
+        val nextOrder = mergeStreamOrder(_order.value, installed, catalogIds)
+        if (nextOrder != _order.value) setOrder(nextOrder)
+        val nextDownload = mergeStreamOrder(_downloadOrder.value, installed, catalogIds)
+        if (nextDownload != _downloadOrder.value) setDownloadOrder(nextDownload)
     }
 
     companion object {
@@ -392,5 +400,18 @@ class SourceModules @Inject constructor(
         const val YouTubeId = "youtube"
         // modules added later (jiosaavn, link modules) aren't listed: refresh slots them in just ahead of youtube, where they get asked
         private val KnownOrder = listOf(MonochromeModule.Id, ServiceIds.NAVIDROME, ServiceIds.APPLE_MUSIC, YouTubeId)
+
+        /** strips catalog backend modules (already represented by [YouTubeId]) and slots newly installed audio sources ahead of [YouTubeId] */
+        internal fun mergeStreamOrder(
+            current: List<String>,
+            installed: List<String>,
+            catalogIds: Set<String>,
+        ): List<String> {
+            val cleaned = current.filter { it !in catalogIds }.distinct()
+            val missing = installed.filter { it !in catalogIds && it !in cleaned }
+            if (missing.isEmpty()) return cleaned
+            val at = cleaned.indexOf(YouTubeId).let { if (it < 0) cleaned.size else it }
+            return cleaned.take(at) + missing + cleaned.drop(at)
+        }
     }
 }

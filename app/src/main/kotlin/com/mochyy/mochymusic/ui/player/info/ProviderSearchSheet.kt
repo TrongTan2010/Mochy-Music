@@ -125,7 +125,7 @@ fun ProviderSearchSheet(
 
     val plan by AppRoutes.plan.collectAsState()
     val providers = remember(order, youTubeOn, entries, plan) {
-        if (plan.isLive(Slot.Stream)) order.filter(modules::isUsableForStream) else emptyList()
+        if (plan.isLive(Slot.Stream)) order.filter { !modules.isCatalogModule(it) && modules.isUsableForStream(it) } else emptyList()
     }
     var selectedProviderId by remember(providers, currentProviderId) {
         val initial = currentProviderId?.takeIf { it in providers } ?: providers.firstOrNull()
