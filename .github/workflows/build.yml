@@ -145,16 +145,16 @@ jobs:
           set -euo pipefail
           mkdir -p release-assets
           ARM64_APK=$(ls app/build/outputs/apk/arm64Foss/release/*.apk | head -n 1)
-          cp "$ARM64_APK" release-assets/MochyMusic-v1.10.8_arm64-v8a.apk
+          cp "$ARM64_APK" release-assets/MochyMusic-v1.10.9_arm64-v8a.apk
           cp apk-generated/packs/mochy-spotify.mochypck release-assets/mochy-spotify.mochypck
           cp apk-generated/packs/mochy-soundcloud.mochypck release-assets/mochy-soundcloud.mochypck
-          TAG="v1.10.8"
-          TITLE="Mochy Music v1.10.8 (Nền Tết Quê Hương + Cánh hoa/tuyết rơi bám Dock & vuốt tay để gạt bay)"
-          NOTES="Mochy Music v1.10.8 (${GITHUB_SHA::8}) — Nâng cấp trọn bộ hiệu ứng mùa lễ & tương tác trực tiếp trên thanh Dock:
+          TAG="v1.10.9"
+          TITLE="Mochy Music v1.10.9 (Chạm đâu bắn pháo hoa tia sáng ngay đầu ngón tay + Hoa mai/đào 5 cánh rơi & gạt Dock)"
+          NOTES="Mochy Music v1.10.9 (${GITHUB_SHA::8}) — Tích hợp hiệu ứng chạm màn hình bắn tia pháo hoa kiểu TetBox trực tiếp vào hệ thống ngày lễ Mochy:
 
-          • Nền Tết Quê Hương sống động cho cả Hero Trang chủ & toàn ứng dụng (ảnh WebP siêu nhẹ 69 KB sinh từ Gemini Nano Banana, 0 FPS khi đứng yên): cành mai vàng ngược sáng, mái hiên gỗ + đèn lồng đỏ & đèn bokeh ấm hòa trộn mượt lên bìa nhạc mà vẫn giữ chữ & nút Phát rõ nét.
-          • Tăng mật độ hiệu ứng rơi toàn màn hình cho dịp Tết (36 hạt 3 lớp DOF với 60% cánh hoa mai vàng / hoa đào hồng & hoa 5 cánh rơi chéo lật 3D theo gió, 18% cánh mờ cận ống kính, 22% bụi vàng ấm).
-          • Rơi & bám thực tế lên thanh Dock + Live Capsule MiniPlayer, vuốt tay ngang qua để gạt bay: cánh hoa mai/đào (Tết) hay tuyết phủ 3D (Giáng sinh) rơi xuống bám dọc viền trên của Dock kèm bóng tiếp xúc nhẹ; vuốt ngón tay qua là hất văng các cánh hoa/tuyết bay tản ra theo đúng hướng vuốt kèm phản hồi rung nhẹ (không ảnh hưởng thao tác bấm tab hay kéo pill), sau đó cánh hoa/tuyết mới sẽ rơi xuống bám lại dần.
+          • Chạm bất kỳ đâu trên màn hình (dịp Tết & Năm mới) sẽ bung ngay chùm 40 tia pháo hoa rực rỡ (vàng mai, đỏ lì xì, hồng đào, xanh băng) tỏa 360° rơi theo trọng lực ngay tại đầu ngón tay — dùng PointerEventPass.Initial chỉ quan sát không giành cảm ứng nên mọi nút bấm, cuộn trang & tab vẫn mượt nguyên, tự động tắt khi mở trình phát toàn màn hình.
+          • Tăng tỷ lệ bông hoa mai vàng & hoa đào hồng 5 cánh rơi xoay đều 50/50 kết hợp cánh hoa đơn lật 3D & bụi vàng bokeh ấm.
+          • Giữ trọn bộ nền Tết Quê Hương cho Hero Trang chủ & toàn app cùng hiệu ứng rơi bám lên thanh Dock / Live Capsule có thể vuốt ngang để gạt bay.
           • Giữ cố định versionCode = 11002 để nâng/hạ cấp trực tiếp không mất dữ liệu."
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \
             --title "$TITLE" \

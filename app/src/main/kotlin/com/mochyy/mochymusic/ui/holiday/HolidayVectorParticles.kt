@@ -561,6 +561,24 @@ internal fun rememberHolidayBackdropBitmap(holiday: Holiday, isDark: Boolean): I
 
 private const val VECTOR_POOL_SIZE = 72
 private const val FIREWORK_POOL_SIZE = 10
+private const val TAP_SPARK_POOL_SIZE = 240
+
+private val TetTapSparkColors = listOf(
+    Color(0xFFFFD54A),
+    Color(0xFFFF5252),
+    Color(0xFFFF8AC0),
+    Color(0xFF6EE7FF),
+)
+
+private class TapSpark {
+    var active = false
+    var x = 0f
+    var y = 0f
+    var vx = 0f
+    var vy = 0f
+    var life = 0f
+    var color = Color.White
+}
 
 private class VectorParticle {
     var active = false
@@ -707,15 +725,15 @@ private fun spawnVectorAmbient(
                     p.life = if (initialSpread) Random.nextFloat() * p.maxLife else 0f
                     p.baseAlpha = 0.28f + Random.nextFloat() * 0.26f
                 }
-                // Layer 1 (Midground — 60%): unmistakable falling Hoa Mai & Hoa Dao petals + graceful 5-petal blossoms
+                // Layer 1 (Midground — 60%): unmistakable falling 5-petal Hoa Mai & Hoa Dao blossoms + single fluttering petals
                 layerRoll < 0.82f -> {
                     p.depth = 1
                     val kindRoll = Random.nextFloat()
                     p.iconIndex = when {
-                        kindRoll < 0.48f -> 2 // golden hoa mai petal
-                        kindRoll < 0.82f -> 3 // blush pink hoa dao petal
-                        kindRoll < 0.94f -> 0 // full golden 5-petal hoa mai
-                        else -> 1 // full pink 5-petal hoa dao
+                        kindRoll < 0.28f -> 0 // full golden 5-petal hoa mai
+                        kindRoll < 0.52f -> 1 // full pink 5-petal hoa dao
+                        kindRoll < 0.80f -> 2 // golden hoa mai petal
+                        else -> 3 // blush pink hoa dao petal
                     }.coerceAtMost((iconCount - 1).coerceAtLeast(0))
                     val isFullBlossom = p.iconIndex <= 1
                     p.size = (if (isFullBlossom) 15f + Random.nextFloat() * 6f else 11f + Random.nextFloat() * 7f) * dpPx
@@ -1159,6 +1177,7 @@ internal fun HolidayVectorOverlayContent(
 
     val pool = remember { Array(VECTOR_POOL_SIZE) { VectorParticle() } }
     val fireworks = remember { Array(FIREWORK_POOL_SIZE) { FireworkTrimBurst() } }
+    val tapSparks = remember { Array(TAP_SPARK_POOL_SIZE) { TapSpark() } }
     val rayPath = remember { Path() }
     val segmentPath = remember { Path() }
     val pathMeasure = remember { PathMeasure() }
@@ -1232,6 +1251,45 @@ internal fun HolidayVectorOverlayContent(
             }
         }
         hasActiveBursts.value = true
+    }
+
+    fun spawnTapSparkBurst(origin: Offset, holiday: Holiday) {
+        var activeCount = 0
+        for (s in tapSparks) if (s.active) activeCount++
+        if (activeCount >= 200) return
+        val palette = if (holiday == Holiday.TET) TetTapSparkColors else holiday.palette.ifEmpty { TetTapSparkColors }
+        val chosenColor = palette[Random.nextInt(palette.size)]
+        val sparkCount = 40
+        var spawned = 0
+        for (s in tapSparks) {
+            if (spawned >= sparkCount) break
+            if (!s.active) {
+                val angle = (spawned / sparkCount.toFloat()) * 6.2831855f
+                val speed = (60f + Random.nextFloat() * 140f) * dpPx
+                s.active = true
+                s.x = origin.x
+                s.y = origin.y
+                s.vx = cos(angle) * speed
+                s.vy = sin(angle) * speed
+                s.life = 1f
+                s.color = chosenColor
+                spawned++
+            }
+        }
+        if (spawned > 0) {
+            hasActiveBursts.value = true
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        HolidayEngine.tapSparks.collect { pos ->
+            if (!isReducedMotionEnabled(context) && currentPlayerProgress() < 0.18f) {
+                val holiday = HolidayEngine.effectiveHoliday.value
+                if (holiday.supportsTapSparks()) {
+                    spawnTapSparkBurst(pos, holiday)
+                }
+            }
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -1381,6 +1439,19 @@ internal fun HolidayVectorOverlayContent(
                         }
                     }
 
+                    for (s in tapSparks) {
+                        if (!s.active) continue
+                        s.x += s.vx * dt
+                        s.y += s.vy * dt
+                        s.vy += 90f * dpPx * dt
+                        s.life -= dt * 0.9f
+                        if (s.life <= 0f) {
+                            s.active = false
+                        } else {
+                            anyBurstLeft = true
+                        }
+                    }
+
                     hasActiveBursts.value = anyBurstLeft
                     frameTick.longValue = nowNs
                 }
@@ -1424,35 +1495,49 @@ internal fun HolidayVectorOverlayContent(
         }
 
         // 3. Living pendulum red lanterns + breathing candlelight glow in top-right (Tet only; outside glassRoot so 0 blur thrash)
-        val activeAtlas = atlas ?: return@Canvas
-        if (activeHoliday == Holiday.TET && backdropEnabled) {
-            drawSwingingTetLanterns(
-                atlas = activeAtlas,
-                timeSec = timeSec,
-                dpPx = dpPx,
-                intensityAlpha = intensity.canopyAlpha,
-            )
+        val activeAtlas = atlas
+        if (activeAtlas != null) {
+            if (activeHoliday == Holiday.TET && backdropEnabled) {
+                drawSwingingTetLanterns(
+                    atlas = activeAtlas,
+                    timeSec = timeSec,
+                    dpPx = dpPx,
+                    intensityAlpha = intensity.canopyAlpha,
+                )
+            }
+
+            // 4. Multi-color / tinted VectorDrawable particles (with pre-baked DOF foreground bokeh for Tet)
+            for (p in pool) {
+                if (!p.active) continue
+                if (p.holidayOrdinal != activeHoliday.ordinal && !p.isBurst) continue
+                val lifeAlpha = when {
+                    p.isBurst -> (1f - (p.life / p.maxLife)).coerceIn(0f, 1f)
+                    (p.holidayOrdinal == Holiday.TET.ordinal && p.iconIndex == 4) ||
+                        p.holidayOrdinal == Holiday.VALENTINE.ordinal ||
+                        p.holidayOrdinal == Holiday.NEW_YEAR.ordinal -> smoothFadeInOut(p.life / p.maxLife)
+                    p.holidayOrdinal == Holiday.TET.ordinal && size.height > 0f && p.y < size.height * 0.08f ->
+                        ((p.y + p.size) / (size.height * 0.08f + p.size)).coerceIn(0f, 1f)
+                    else -> 1f
+                }
+                val bottomFade = if (!p.isBurst && size.height > 0f && p.y > size.height * 0.86f) {
+                    (1f - (p.y - size.height * 0.86f) / (size.height * 0.16f)).coerceIn(0.20f, 1f)
+                } else 1f
+                val alpha = (p.baseAlpha * lifeAlpha * bottomFade).coerceIn(0f, 1f)
+                if (alpha <= 0.01f) continue
+                drawTintedVectorParticle(p, activeAtlas, alpha, timeSec)
+            }
         }
 
-        // 4. Multi-color / tinted VectorDrawable particles (with pre-baked DOF foreground bokeh for Tet)
-        for (p in pool) {
-            if (!p.active) continue
-            if (p.holidayOrdinal != activeHoliday.ordinal && !p.isBurst) continue
-            val lifeAlpha = when {
-                p.isBurst -> (1f - (p.life / p.maxLife)).coerceIn(0f, 1f)
-                (p.holidayOrdinal == Holiday.TET.ordinal && p.iconIndex == 4) ||
-                    p.holidayOrdinal == Holiday.VALENTINE.ordinal ||
-                    p.holidayOrdinal == Holiday.NEW_YEAR.ordinal -> smoothFadeInOut(p.life / p.maxLife)
-                p.holidayOrdinal == Holiday.TET.ordinal && size.height > 0f && p.y < size.height * 0.08f ->
-                    ((p.y + p.size) / (size.height * 0.08f + p.size)).coerceIn(0f, 1f)
-                else -> 1f
-            }
-            val bottomFade = if (!p.isBurst && size.height > 0f && p.y > size.height * 0.86f) {
-                (1f - (p.y - size.height * 0.86f) / (size.height * 0.16f)).coerceIn(0.20f, 1f)
-            } else 1f
-            val alpha = (p.baseAlpha * lifeAlpha * bottomFade).coerceIn(0f, 1f)
-            if (alpha <= 0.01f) continue
-            drawTintedVectorParticle(p, activeAtlas, alpha, timeSec)
+        // 5. Tap-anywhere fingertip firework spark bursts (zero touch theft, 60fps burst pacing)
+        val sparkRadius = 2.2f * dpPx
+        val sparkGlowRadius = 4.6f * dpPx
+        for (s in tapSparks) {
+            if (!s.active) continue
+            val a = s.life.coerceIn(0f, 1f)
+            if (a <= 0.01f) continue
+            val center = Offset(s.x, s.y)
+            drawCircle(color = s.color, radius = sparkGlowRadius, center = center, alpha = a * 0.24f)
+            drawCircle(color = s.color, radius = sparkRadius, center = center, alpha = a)
         }
     }
 }

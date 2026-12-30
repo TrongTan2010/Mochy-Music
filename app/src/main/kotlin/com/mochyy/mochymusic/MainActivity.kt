@@ -23,6 +23,7 @@ import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import com.mochyy.mochymusic.ui.component.LocalSharedTransitionScope
+import com.mochyy.mochymusic.ui.holiday.holidayTapSparks
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -705,6 +706,7 @@ class MainActivity : ComponentActivity() {
                     .fillMaxSize()
                     .lookScreen()
                     .then(if (windowIsPaper) Modifier else Modifier.background(paper))
+                    .holidayTapSparks()
             ) {
                 val glassState = remember { GlassState().also { rootGlassState = it } }
                 val hideAppChrome = remember { mutableStateOf(false) }

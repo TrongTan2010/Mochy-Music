@@ -10,6 +10,8 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Spacer
@@ -183,6 +185,7 @@ enum class Holiday(
 
     fun localizedName(vi: Boolean): String = if (vi) viName else enName
     fun localizedGreeting(vi: Boolean): String = if (vi) viGreeting else enGreeting
+    fun supportsTapSparks(): Boolean = this == TET || this == NEW_YEAR
 
     companion object {
         val selectable: List<Holiday> = listOf(CHRISTMAS, NEW_YEAR, TET, VALENTINE, MID_AUTUMN, HALLOWEEN)
@@ -380,6 +383,12 @@ object HolidayEngine {
     }.stateIn(scope, SharingStarted.Eagerly, HolidayResolver.detectByDate())
 
     internal val bursts = MutableSharedFlow<HolidayBurstEvent>(extraBufferCapacity = 8)
+    internal val tapSparks = MutableSharedFlow<Offset>(extraBufferCapacity = 16)
+
+    fun fireTapSpark(position: Offset) {
+        if (!effectiveHoliday.value.supportsTapSparks()) return
+        tapSparks.tryEmit(position)
+    }
 
     private var initialized = false
     private var greetedThisSession = false
@@ -563,6 +572,18 @@ fun HolidayOverlay(
         modifier = modifier,
         playerProgress = playerProgress,
     )
+}
+
+/**
+ * Passive root-level tap observer (PointerEventPass.Initial, never consumes touches)
+ * that triggers a 360-degree firework spark burst right at the user's fingertip during
+ * Tet / New Year without affecting buttons, tabs, sliders, or scrolling.
+ */
+fun Modifier.holidayTapSparks(): Modifier = pointerInput(Unit) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        HolidayEngine.fireTapSpark(down.position)
+    }
 }
 
 // --------------------------------------------------------------------------------------------
