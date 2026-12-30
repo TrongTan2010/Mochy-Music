@@ -4,7 +4,6 @@
 
 package com.mochyy.mochymusic.playback
 
-import android.app.NotificationManager
 import android.app.PendingIntent
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
@@ -20,7 +19,6 @@ import android.media.audiofx.PresetReverb
 import android.net.ConnectivityManager
 import android.os.Binder
 import android.os.Build
-import androidx.core.app.NotificationCompat
 import androidx.core.content.getSystemService
 import androidx.core.net.toUri
 import androidx.datastore.preferences.core.edit
@@ -4709,40 +4707,6 @@ class MusicService :
         }
     }
 
-    // names the song that couldn't play, without it a song skipped or dropped from a playlist left no clue which one it was
-    private fun failedSongTitle(mediaId: String): String {
-        val title = currentMediaMetadata.value?.takeIf { it.id == mediaId }?.title
-            ?: runCatching { runBlocking(Dispatchers.IO) { database.song(mediaId).first()?.song?.title } }.getOrNull()
-        return if (title.isNullOrBlank()) {
-            getString(R.string.error_stream_unavailable_title)
-        } else {
-            getString(R.string.error_stream_unavailable_song_title, title)
-        }
-    }
-
-    private fun notifyPlaybackError(title: String, message: String) {
-        runCatching {
-            val nm = getSystemService(NotificationManager::class.java) ?: return
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                nm.createNotificationChannel(
-                    android.app.NotificationChannel(
-                        ERROR_CHANNEL_ID,
-                        getString(R.string.playback_error_channel_name),
-                        NotificationManager.IMPORTANCE_DEFAULT,
-                    ),
-                )
-            }
-            val notification = NotificationCompat.Builder(this, ERROR_CHANNEL_ID)
-                .setSmallIcon(R.drawable.mochy_notification)
-                .setContentTitle(title)
-                .setContentText(message)
-                .setStyle(NotificationCompat.BigTextStyle().bigText(message))
-                .setAutoCancel(true)
-                .build()
-            nm.notify(ERROR_NOTIFICATION_ID, notification)
-        }.onFailure { Timber.tag(TAG).w(it, "Could not post playback error notification") }
-    }
-
     // the song share's preview and video read the song through this, so they hit the same cache and get the same links playback does
     fun shareDataSourceFactory(): DataSource.Factory = createDataSourceFactory()
 
@@ -4845,9 +4809,7 @@ class MusicService :
 
                     else -> {
                         val reason = friendlyReason(throwable)
-                        if (mediaId !in listeningOnlyStreams) {
-                            notifyPlaybackError(failedSongTitle(mediaId), reason)
-                        }
+                        Timber.tag(TAG).w(throwable, "Stream resolve failed for $mediaId: $reason")
                         throw PlaybackException(
                             reason,
                             throwable,

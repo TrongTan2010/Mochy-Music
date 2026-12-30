@@ -162,6 +162,7 @@ jobs:
             - Tết Dương lịch / Đêm giao thừa (30/12 – 02/01): pháo hoa giao thừa PathMeasure & chạm vùng trống bắn thêm pháo hoa.
             - Noel (01/12 – 29/12 & 03/01 – 06/01): tuyết 3 lớp tương tác, giữ/lăn vo cầu tuyết xoay vân 3D, ném vỡ tung & chồng 2 quả thành người tuyết.
             - Tết Nguyên Đán (20/01 – 12/02): 96 hạt hoa mai, hoa đào & lá lộc non vẽ bằng Path, đọng mép ngoài Mini Player / Live Capsule / thanh điều hướng (vuốt hất bay lên, không che chữ) + chạm vùng trống bắn pháo hoa nhỏ.
+          • Bỏ hoàn toàn thông báo hệ thống gây phiền 'Không thể phát bài hát này' khi nguồn nhạc lỗi/thử lại ngầm.
           • Giữ cố định versionCode = 11002 để nâng/hạ cấp trực tiếp không mất dữ liệu."
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \
             --title "$TITLE" \
