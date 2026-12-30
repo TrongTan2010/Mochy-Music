@@ -106,6 +106,7 @@ import coil3.imageLoader
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import com.mochyy.mochymusic.R
+import com.mochyy.mochymusic.ui.holiday.HolidayHeroPlayCharm
 import com.mochyy.mochymusic.module.catalog.CanvasArtwork
 import com.mochyy.mochymusic.constants.CanvasThumbnailAnimationKey
 import com.mochyy.mochymusic.constants.CanvasWifiOnlyKey
@@ -1374,7 +1375,7 @@ internal fun HeroPill(
             }
         }
         if (kind == HeroPillKind.Play || kind == HeroPillKind.Pause) {
-            com.mochyy.mochymusic.ui.holiday.HolidayHeroPlayCharm(tapCount = tapCount)
+            HolidayHeroPlayCharm(tapCount = tapCount)
         }
     }
 }
