@@ -63,6 +63,8 @@ import androidx.compose.foundation.layout.size
 import com.mochyy.mochymusic.LocalGlassState
 import com.mochyy.mochymusic.constants.AppUiLook
 import com.mochyy.mochymusic.constants.MiniCapsuleGlassKey
+import com.mochyy.mochymusic.ui.holiday.holidayDockSwipeBrush
+import com.mochyy.mochymusic.ui.holiday.rememberHolidayDockBrushState
 import com.mochyy.mochymusic.constants.MiniCapsuleGlassLevel
 import com.mochyy.mochymusic.constants.MiniCapsuleSideArcsKey
 import com.mochyy.mochymusic.constants.MiniCapsuleSize
@@ -335,6 +337,7 @@ fun AppNavigationBar(
             contentAlignment = Alignment.BottomCenter,
         ) {
             if (showFullDockPill) {
+                val dockBrushState = rememberHolidayDockBrushState()
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -400,6 +403,7 @@ fun AppNavigationBar(
                         .then(if (moduleGlass?.shadow == false) Modifier else Modifier.dropShadow(NavBarShape, ChromeShadow))
                         .overlayEdge(NavBarShape, deepest = 6.dp, isTabBar = true)
                         .clip(NavBarShape)
+                        .holidayDockSwipeBrush(dockBrushState)
                         .drawWithContent {
                             drawContent()
                             val cornerPx = LookShapes.pill(size.height)
@@ -438,11 +442,6 @@ fun AppNavigationBar(
                     if (dockLamp != null) {
                         Spacer(Modifier.fillMaxSize().litBy(dockLamp))
                     }
-
-                    com.mochyy.mochymusic.ui.holiday.HolidayDockOverlay(
-                        obscured = { obscured() || (mergesMini && !hasCollapsedLeftOrb && compactFold() > 0.7f) },
-                        modifier = Modifier.fillMaxSize(),
-                    )
 
                     Row(
                         modifier = Modifier
@@ -483,6 +482,12 @@ fun AppNavigationBar(
                             )
                         }
                     }
+
+                    com.mochyy.mochymusic.ui.holiday.HolidayDockOverlay(
+                        brushState = dockBrushState,
+                        obscured = { obscured() || (mergesMini && compactFold() > 0.55f) },
+                        modifier = Modifier.fillMaxSize(),
+                    )
                 }
             }
 

@@ -23,6 +23,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
@@ -41,8 +42,12 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.IntOffset
@@ -56,6 +61,7 @@ import com.mochyy.mochymusic.constants.HolidayBackdropDisabledKey
 import com.mochyy.mochymusic.constants.HolidayDisabledKey
 import com.mochyy.mochymusic.constants.HolidayIntensityKey
 import com.mochyy.mochymusic.ui.component.HapticCue
+import com.mochyy.mochymusic.ui.component.LocalMochyHaptics
 import com.mochyy.mochymusic.ui.component.MochyHaptics
 import com.mochyy.mochymusic.ui.component.TopToaster
 import com.mochyy.mochymusic.utils.dataStore
@@ -137,7 +143,7 @@ enum class Holiday(
         badgeText = "Lì xì",
         viGreeting = "Chúc mừng năm mới — Nghe nhạc phát tài!",
         enGreeting = "Happy Lunar New Year — Good fortune ahead!",
-        maxParticles = 28,
+        maxParticles = 36,
         accentColor = Color(0xFFFFD54F),
         palette = listOf(Color(0xFFFFD54F), Color(0xFFFFB300), Color(0xFFFF80AB), Color(0xFFFFCDD2), Color(0xFFD32F2F)),
     ),
@@ -799,13 +805,274 @@ private fun buildHolidayMotifPath(holiday: Holiday, w: Float, h: Float): Path = 
 }
 
 
-private data class DockFlake(
-    val xFrac: Float,
-    val yFrac: Float,
-    val sizeDp: Float,
-    val speed: Float,
-    val phase: Float,
-)
+private const val DOCK_RIM_BUCKETS = 24
+private const val DOCK_FALLING_COUNT = 12
+private const val DOCK_SETTLED_COUNT = 22
+private const val DOCK_SCATTER_COUNT = 32
+private const val DOCK_SWIPE_RING_SIZE = 16
+
+/**
+ * Zero-allocation ring buffer bridging passive swipe gestures on a Dock / MiniPlayer container
+ * to [HolidayDockOverlay] so users can physically brush away fallen petals or snow without
+ * intercepting tab clicks or pill dragging.
+ */
+class HolidayDockBrushState {
+    private val xs = FloatArray(DOCK_SWIPE_RING_SIZE)
+    private val ys = FloatArray(DOCK_SWIPE_RING_SIZE)
+    private val vxs = FloatArray(DOCK_SWIPE_RING_SIZE)
+    private val vys = FloatArray(DOCK_SWIPE_RING_SIZE)
+    private var writeSeq = 0
+    private var readSeq = 0
+
+    fun recordSwipe(xPx: Float, yPx: Float, vxPxPerSec: Float, vyPxPerSec: Float) {
+        val slot = writeSeq and (DOCK_SWIPE_RING_SIZE - 1)
+        xs[slot] = xPx
+        ys[slot] = yPx
+        vxs[slot] = vxPxPerSec
+        vys[slot] = vyPxPerSec
+        writeSeq++
+        if (writeSeq - readSeq > DOCK_SWIPE_RING_SIZE) {
+            readSeq = writeSeq - DOCK_SWIPE_RING_SIZE
+        }
+    }
+
+    internal fun hasPending(): Boolean = readSeq != writeSeq
+
+    internal fun drainSwipes(onSwipe: (x: Float, y: Float, vx: Float, vy: Float) -> Unit): Boolean {
+        if (readSeq == writeSeq) return false
+        while (readSeq != writeSeq) {
+            val slot = readSeq and (DOCK_SWIPE_RING_SIZE - 1)
+            readSeq++
+            onSwipe(xs[slot], ys[slot], vxs[slot], vys[slot])
+        }
+        return true
+    }
+}
+
+@Composable
+fun rememberHolidayDockBrushState(): HolidayDockBrushState = remember { HolidayDockBrushState() }
+
+/**
+ * Passive [PointerEventPass.Initial] observer attached to a Dock / Capsule container.
+ * Never consumes pointer changes so tab clicks, double-taps, and pill drags stay 100% intact.
+ */
+fun Modifier.holidayDockSwipeBrush(state: HolidayDockBrushState): Modifier =
+    pointerInput(state) {
+        awaitPointerEventScope {
+            var prevX = Float.NaN
+            var prevY = Float.NaN
+            var prevMs = 0L
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                val active = event.changes.firstOrNull { it.pressed }
+                if (active == null) {
+                    prevX = Float.NaN
+                    prevY = Float.NaN
+                    prevMs = 0L
+                    continue
+                }
+                val pos = active.position
+                val nowMs = active.uptimeMillis
+                if (!prevX.isNaN()) {
+                    val dx = pos.x - prevX
+                    val dy = pos.y - prevY
+                    if (dx * dx + dy * dy >= 9f) {
+                        val dtSec = ((nowMs - prevMs).coerceAtLeast(4L)) / 1000f
+                        val vx = (dx / dtSec).coerceIn(-2400f, 2400f)
+                        val vy = (dy / dtSec).coerceIn(-1600f, 1600f)
+                        state.recordSwipe(pos.x, pos.y, vx, vy)
+                        prevX = pos.x
+                        prevY = pos.y
+                        prevMs = nowMs
+                    }
+                } else {
+                    prevX = pos.x
+                    prevY = pos.y
+                    prevMs = nowMs
+                }
+            }
+        }
+    }
+
+private class DockFallingPiece {
+    var xFrac = 0.5f
+    var yDp = -8f
+    var sizeDp = 10f
+    var speedDp = 24f
+    var swayAmpDp = 6f
+    var swayFreq = 1.6f
+    var phase = 0f
+    var angle = 0f
+    var spin = 30f
+    var iconIndex = 0
+    var willStick = true
+}
+
+private class DockSettledPiece {
+    var active = false
+    var xFrac = 0.5f
+    var yDp = 5f
+    var sizeDp = 11f
+    var angle = 0f
+    var iconIndex = 0
+    var alpha = 1f
+}
+
+private class DockScatteredPiece {
+    var active = false
+    var x = 0f
+    var y = 0f
+    var vx = 0f
+    var vy = 0f
+    var sizePx = 20f
+    var angle = 0f
+    var spin = 0f
+    var iconIndex = 0
+    var life = 0f
+    var maxLife = 0.75f
+}
+
+private fun pickDockSpriteIndex(holiday: Holiday, iconCount: Int, rng: Random): Int {
+    if (iconCount <= 1) return 0
+    return when (holiday) {
+        Holiday.TET -> {
+            val roll = rng.nextFloat()
+            when {
+                roll < 0.44f -> 2 // golden hoa mai petal
+                roll < 0.76f -> 3 // pink hoa dao petal
+                roll < 0.92f -> 0 // full golden 5-petal hoa mai
+                else -> 1 // full pink 5-petal hoa dao
+            }.coerceAtMost(iconCount - 1)
+        }
+        else -> rng.nextInt(iconCount)
+    }
+}
+
+private fun resetDockFallingPiece(
+    f: DockFallingPiece,
+    holiday: Holiday,
+    iconCount: Int,
+    rng: Random,
+    initialSpread: Boolean,
+) {
+    f.xFrac = (0.05f + rng.nextFloat() * 0.90f)
+    f.yDp = if (initialSpread) (-8f + rng.nextFloat() * 64f) else (-6f - rng.nextFloat() * 14f)
+    f.sizeDp = when (holiday) {
+        Holiday.TET -> 8.5f + rng.nextFloat() * 6.5f
+        Holiday.CHRISTMAS -> 7.5f + rng.nextFloat() * 6.0f
+        else -> 8.0f + rng.nextFloat() * 6.0f
+    }
+    f.speedDp = 18f + rng.nextFloat() * 20f
+    f.swayAmpDp = 4.5f + rng.nextFloat() * 7.5f
+    f.swayFreq = 1.2f + rng.nextFloat() * 1.1f
+    f.phase = rng.nextFloat() * (2f * PI.toFloat())
+    f.angle = rng.nextFloat() * 360f
+    f.spin = (-48f + rng.nextFloat() * 96f)
+    f.iconIndex = pickDockSpriteIndex(holiday, iconCount, rng)
+    f.willStick = rng.nextFloat() < 0.56f
+}
+
+private class DockAccumulationSim(holiday: Holiday) {
+    val rimCoverage = FloatArray(DOCK_RIM_BUCKETS)
+    val rimCooldown = FloatArray(DOCK_RIM_BUCKETS)
+    val wipeSparkle = FloatArray(DOCK_RIM_BUCKETS)
+    val falling = Array(DOCK_FALLING_COUNT) { DockFallingPiece() }
+    val settled = Array(DOCK_SETTLED_COUNT) { DockSettledPiece() }
+    val scattered = Array(DOCK_SCATTER_COUNT) { DockScatteredPiece() }
+    val snowShadowPath = Path()
+    val snowFillPath = Path()
+
+    init {
+        val rng = Random(holiday.ordinal * 4999 + 29)
+        val iconCount = holiday.vectorDrawableResIds().size.coerceAtLeast(1)
+        for (b in 0 until DOCK_RIM_BUCKETS) {
+            rimCoverage[b] = 0.72f + rng.nextFloat() * 0.28f
+        }
+        for (f in falling) {
+            resetDockFallingPiece(f, holiday, iconCount, rng, initialSpread = true)
+        }
+        // Pre-seed clinging petals/snowflakes along the top rim so accumulation is immediately visible & swipeable
+        val initialSettled = if (holiday == Holiday.TET) 12 else 9
+        for (i in 0 until initialSettled.coerceAtMost(DOCK_SETTLED_COUNT)) {
+            val s = settled[i]
+            s.active = true
+            val lane = (i + 0.22f + rng.nextFloat() * 0.56f) / initialSettled.toFloat()
+            s.xFrac = (0.05f + lane * 0.90f).coerceIn(0.05f, 0.95f)
+            s.yDp = 3.2f + rng.nextFloat() * 7.8f
+            s.sizeDp = if (holiday == Holiday.TET) 9.5f + rng.nextFloat() * 5.5f else 8.5f + rng.nextFloat() * 5.5f
+            s.angle = -38f + rng.nextFloat() * 76f
+            s.iconIndex = pickDockSpriteIndex(holiday, iconCount, rng)
+            s.alpha = 1f
+        }
+    }
+
+    fun spawnScatter(
+        x: Float,
+        y: Float,
+        vx: Float,
+        vy: Float,
+        sizePx: Float,
+        angle: Float,
+        iconIndex: Int,
+        dpPx: Float,
+    ) {
+        val slot = scattered.firstOrNull { !it.active } ?: scattered.maxByOrNull { it.life } ?: return
+        slot.active = true
+        slot.x = x
+        slot.y = y
+        slot.vx = vx * 0.36f + (-42f + Random.nextFloat() * 84f) * dpPx
+        slot.vy = (-58f - Random.nextFloat() * 88f) * dpPx + vy * 0.14f
+        slot.sizePx = sizePx
+        slot.angle = angle
+        slot.spin = (if (vx >= 0f) 1f else -1f) * (220f + Random.nextFloat() * 340f)
+        slot.iconIndex = iconIndex
+        slot.life = 0f
+        slot.maxLife = 0.55f + Random.nextFloat() * 0.42f
+    }
+
+    fun hasActiveScatter(): Boolean {
+        for (p in scattered) if (p.active) return true
+        for (b in 0 until DOCK_RIM_BUCKETS) if (wipeSparkle[b] > 0.02f) return true
+        return false
+    }
+}
+
+private fun buildWipeableSnowDriftPath(
+    path: Path,
+    w: Float,
+    maxDepth: Float,
+    yOffset: Float,
+    coverage: FloatArray,
+    seed: Int,
+) {
+    path.reset()
+    val buckets = coverage.size
+    if (buckets <= 1 || w <= 2f) return
+    val startX = w * 0.015f
+    val endX = w * 0.985f
+    val span = (endX - startX).coerceAtLeast(1f)
+    val segW = span / buckets
+
+    path.moveTo(startX, yOffset)
+    path.lineTo(endX, yOffset)
+
+    for (i in buckets - 1 downTo 0) {
+        val cov = coverage[i].coerceIn(0f, 1f)
+        val prevCov = coverage[(i - 1).coerceAtLeast(0)].coerceIn(0f, 1f)
+        val xRight = startX + (i + 1) * segW
+        val xLeft = startX + i * segW
+        val xMid = (xLeft + xRight) * 0.5f
+        val hSeed = ((i * 29 + seed * 17 + 7) % 7) / 6f
+        val dip = maxDepth * (0.55f + 0.50f * hSeed) * cov
+        val valley = maxDepth * (0.30f + 0.20f * (((i + seed) * 13) % 4) / 3f) * ((cov + prevCov) * 0.5f)
+        if (i == 0) {
+            path.quadraticTo(xMid, yOffset + dip, startX, yOffset + maxDepth * 0.22f * cov)
+        } else {
+            path.quadraticTo(xMid, yOffset + dip, xLeft, yOffset + valley)
+        }
+    }
+    path.close()
+}
 
 private fun buildSnowDriftPath(
     path: Path,
@@ -1049,13 +1316,15 @@ fun HolidayPillSnowCap(
 }
 
 /**
- * Sculpted snowy cap (cached static layer) + ultra-light ~20fps mini snowflakes reusing pre-tinted
- * sprites from HolidayVectorAtlasCache (0 ColorFilter allocs, 0 RenderNode copy, isolated graphicsLayer).
+ * Interactive dock seasonal layer: holiday petals/snowflakes fall onto the Dock, physically cling
+ * along its top rim, and can be brushed/swiped away with realistic directional scatter physics.
+ * Isolated hardware graphicsLayer, adaptive 24fps calm / 60fps swipe pacing, zero per-frame GC.
  */
 @Composable
 fun HolidayDockOverlay(
     modifier: Modifier = Modifier,
     obscured: () -> Boolean = { false },
+    brushState: HolidayDockBrushState? = null,
 ) {
     val activeHoliday by HolidayEngine.effectiveHoliday.collectAsState()
     val intensity by HolidayEngine.intensity.collectAsState()
@@ -1064,12 +1333,29 @@ fun HolidayDockOverlay(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val windowInfo = LocalWindowInfo.current
+    val density = LocalDensity.current
+    val dpPx = with(density) { 1.dp.toPx() }
+    val haptics = LocalMochyHaptics.current
+    val currentHaptics by rememberUpdatedState(haptics)
     val currentObscured by rememberUpdatedState(obscured)
     val atlas = rememberHolidayVectorAtlas(activeHoliday)
+
+    val sim = remember(activeHoliday) { DockAccumulationSim(activeHoliday) }
+    val dockSize = remember { arrayOf(Size.Zero) }
+    val frameTick = remember { mutableLongStateOf(0L) }
     val timeSec = remember(activeHoliday) { mutableFloatStateOf(0f) }
 
-    LaunchedEffect(activeHoliday, lifecycleOwner, windowInfo) {
-        if (isReducedMotionEnabled(context)) return@LaunchedEffect
+    LaunchedEffect(activeHoliday, intensity, brushState, lifecycleOwner, windowInfo) {
+        val reducedMotion = isReducedMotionEnabled(context)
+        val iconCount = activeHoliday.vectorDrawableResIds().size.coerceAtLeast(1)
+        val rng = Random(activeHoliday.ordinal * 9137 + 11)
+        val targetSettledCap = ((if (activeHoliday == Holiday.TET) 20 else 15) * intensity.particleScale)
+            .roundToInt()
+            .coerceIn(7, DOCK_SETTLED_COUNT)
+        val activeFallingCount = (DOCK_FALLING_COUNT * intensity.particleScale)
+            .roundToInt()
+            .coerceIn(5, DOCK_FALLING_COUNT)
+
         snapshotFlow {
             windowInfo.isWindowFocused &&
                 !currentObscured() &&
@@ -1078,93 +1364,363 @@ fun HolidayDockOverlay(
             if (!running) return@collectLatest
             var lastNs = -1L
             var lastEmitNs = 0L
-            val stepNs = 48_000_000L // ~20fps ultra-light dock snowfall
+            var lastHapticMs = 0L
+            val calmStepNs = 40_000_000L // ~25fps calm drift
+            val swipeStepNs = 15_500_000L // ~60fps crisp swipe scatter
+
             while (isActive) {
                 withFrameNanos { now ->
-                    if (lastNs >= 0L && now - lastEmitNs >= stepNs) {
-                        val dt = ((now - lastNs) / 1_000_000_000f).coerceIn(0f, 0.08f)
-                        timeSec.floatValue = (timeSec.floatValue + dt) % 628.3185f
-                        lastEmitNs = now
+                    val sz = dockSize[0]
+                    val w = sz.width
+                    val h = sz.height
+                    val hasPendingSwipe = brushState?.hasPending() == true
+                    val hasUrgent = hasPendingSwipe || sim.hasActiveScatter()
+                    if (lastNs >= 0L && !hasUrgent && now - lastEmitNs < calmStepNs) {
+                        return@withFrameNanos
                     }
-                    if (lastNs < 0L) lastEmitNs = now
+                    if (lastNs >= 0L && hasUrgent && !hasPendingSwipe && now - lastEmitNs < swipeStepNs) {
+                        return@withFrameNanos
+                    }
+                    val dt = if (lastNs < 0L) 0.032f else ((now - lastNs) / 1_000_000_000f).coerceIn(0.001f, 0.08f)
                     lastNs = now
+                    lastEmitNs = now
+                    if (w <= 4f || h <= 4f) return@withFrameNanos
+
+                    timeSec.floatValue = (timeSec.floatValue + dt) % 628.3185f
+                    val t = timeSec.floatValue
+
+                    // 1. Drain any finger swipes across the Dock and brush away settled petals/snow
+                    var swipedAnything = false
+                    brushState?.drainSwipes { bx, _, vx, vy ->
+                        val brushRadiusPx = 42f * dpPx
+                        var wipedSnow = 0f
+                        for (b in 0 until DOCK_RIM_BUCKETS) {
+                            val bucketX = ((b + 0.5f) / DOCK_RIM_BUCKETS) * w
+                            val dist = abs(bucketX - bx)
+                            if (dist < brushRadiusPx) {
+                                val falloff = 1f - (dist / brushRadiusPx)
+                                val clearStrength = (falloff * falloff * 0.92f).coerceIn(0f, 1f)
+                                val before = sim.rimCoverage[b]
+                                val after = (before * (1f - clearStrength)).coerceAtLeast(0f)
+                                wipedSnow += (before - after)
+                                sim.rimCoverage[b] = after
+                                sim.rimCooldown[b] = 1.25f
+                                sim.wipeSparkle[b] = (sim.wipeSparkle[b] + falloff * 0.75f).coerceAtMost(1f)
+                            }
+                        }
+
+                        var brushedSprites = 0
+                        val hitRadiusPx = 46f * dpPx
+                        for (s in sim.settled) {
+                            if (!s.active) continue
+                            val sx = s.xFrac * w
+                            if (abs(sx - bx) <= hitRadiusPx) {
+                                s.active = false
+                                sim.spawnScatter(
+                                    x = sx,
+                                    y = (s.yDp * dpPx).coerceIn(2f, h - 4f),
+                                    vx = vx,
+                                    vy = vy,
+                                    sizePx = s.sizeDp * dpPx,
+                                    angle = s.angle,
+                                    iconIndex = s.iconIndex,
+                                    dpPx = dpPx,
+                                )
+                                brushedSprites++
+                            }
+                        }
+
+                        // Even if swiping a bare snow drift section without big sprites, puff out mini flakes
+                        if (brushedSprites == 0 && wipedSnow > 0.25f) {
+                            val puffCount = if (wipedSnow > 0.7f) 3 else 2
+                            repeat(puffCount) {
+                                sim.spawnScatter(
+                                    x = (bx + (-10f + rng.nextFloat() * 20f) * dpPx).coerceIn(6f, w - 6f),
+                                    y = (4f + rng.nextFloat() * 6f) * dpPx,
+                                    vx = vx,
+                                    vy = vy,
+                                    sizePx = (7.5f + rng.nextFloat() * 4.5f) * dpPx,
+                                    angle = rng.nextFloat() * 360f,
+                                    iconIndex = pickDockSpriteIndex(activeHoliday, iconCount, rng),
+                                    dpPx = dpPx,
+                                )
+                            }
+                        }
+
+                        if (brushedSprites > 0 || wipedSnow > 0.24f) {
+                            swipedAnything = true
+                        }
+                    }
+
+                    if (swipedAnything) {
+                        val nowMs = SystemClock.uptimeMillis()
+                        if (nowMs - lastHapticMs >= 85L) {
+                            lastHapticMs = nowMs
+                            currentHaptics.play(HapticCue.TICK)
+                        }
+                    }
+
+                    // 2. Update bucket cooldowns, wipe shimmer decay, and slow natural re-accumulation
+                    for (b in 0 until DOCK_RIM_BUCKETS) {
+                        if (sim.rimCooldown[b] > 0f) {
+                            sim.rimCooldown[b] = (sim.rimCooldown[b] - dt).coerceAtLeast(0f)
+                        } else if (!reducedMotion && sim.rimCoverage[b] < 1f) {
+                            sim.rimCoverage[b] = (sim.rimCoverage[b] + 0.016f * dt).coerceAtMost(1f)
+                        }
+                        if (sim.wipeSparkle[b] > 0f) {
+                            sim.wipeSparkle[b] = (sim.wipeSparkle[b] - dt * 2.8f).coerceAtLeast(0f)
+                        }
+                    }
+
+                    // 3. Fade in newly stuck pieces & count active stuck count
+                    var settledCount = 0
+                    for (s in sim.settled) {
+                        if (!s.active) continue
+                        settledCount++
+                        if (s.alpha < 1f) {
+                            s.alpha = (s.alpha + dt * 4.0f).coerceAtMost(1f)
+                        }
+                    }
+
+                    // 4. Advance falling pieces; let eligible pieces land and stick onto the Dock rim!
+                    if (!reducedMotion) {
+                        val hDp = h / dpPx
+                        for (i in 0 until activeFallingCount) {
+                            val f = sim.falling[i]
+                            val prevY = f.yDp
+                            f.yDp += f.speedDp * dt
+                            f.angle += f.spin * dt
+
+                            val swayDp = sin(t * f.swayFreq + f.phase) * f.swayAmpDp
+                            val xPx = (f.xFrac * w + swayDp * dpPx).coerceIn(6f, w - 6f)
+                            val landingTargetY = 3.2f + ((i * 37) % 10) * 0.72f
+                            if (f.willStick && prevY < landingTargetY && f.yDp >= landingTargetY) {
+                                val bucket = ((xPx / w) * DOCK_RIM_BUCKETS).toInt().coerceIn(0, DOCK_RIM_BUCKETS - 1)
+                                if (sim.rimCooldown[bucket] <= 0f) {
+                                    sim.rimCoverage[bucket] = (sim.rimCoverage[bucket] + 0.24f).coerceAtMost(1f)
+                                    if (bucket > 0) sim.rimCoverage[bucket - 1] = (sim.rimCoverage[bucket - 1] + 0.10f).coerceAtMost(1f)
+                                    if (bucket + 1 < DOCK_RIM_BUCKETS) sim.rimCoverage[bucket + 1] = (sim.rimCoverage[bucket + 1] + 0.10f).coerceAtMost(1f)
+                                    if (settledCount < targetSettledCap) {
+                                        val openSlot = sim.settled.firstOrNull { !it.active }
+                                        if (openSlot != null) {
+                                            openSlot.active = true
+                                            openSlot.xFrac = (xPx / w).coerceIn(0.05f, 0.95f)
+                                            openSlot.yDp = landingTargetY.coerceIn(2.6f, 11.2f)
+                                            openSlot.sizeDp = (f.sizeDp * 1.05f).coerceIn(8.5f, 15.5f)
+                                            openSlot.angle = (-38f + rng.nextFloat() * 76f)
+                                            openSlot.iconIndex = f.iconIndex
+                                            openSlot.alpha = 0.05f
+                                            settledCount++
+                                            resetDockFallingPiece(f, activeHoliday, iconCount, rng, initialSpread = false)
+                                            continue
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (f.yDp > hDp + 14f) {
+                                resetDockFallingPiece(f, activeHoliday, iconCount, rng, initialSpread = false)
+                            }
+                        }
+                    }
+
+                    // 5. Advance swiped-off scattered particles
+                    for (p in sim.scattered) {
+                        if (!p.active) continue
+                        p.life += dt
+                        if (p.life >= p.maxLife) {
+                            p.active = false
+                            continue
+                        }
+                        p.vy += 320f * dpPx * dt
+                        p.vx *= (1f - 1.7f * dt).coerceAtLeast(0.75f)
+                        p.x += p.vx * dt
+                        p.y += p.vy * dt
+                        p.angle += p.spin * dt
+                    }
+
+                    frameTick.longValue = now
                 }
             }
         }
     }
 
-    val flakes = remember(activeHoliday) {
-        val rng = Random(activeHoliday.ordinal * 3571 + 19)
-        List(7) { idx ->
-            DockFlake(
-                xFrac = ((idx + 0.25f + rng.nextFloat() * 0.5f) / 7f).coerceIn(0.06f, 0.94f),
-                yFrac = rng.nextFloat(),
-                sizeDp = 7.0f + rng.nextFloat() * 6.5f,
-                speed = 0.20f + rng.nextFloat() * 0.22f,
-                phase = rng.nextFloat() * (2f * PI.toFloat()),
-            )
-        }
-    }
     val capAlpha = (intensity.canopyAlpha * 1.15f).coerceIn(0.75f, 1f)
+    val activeFallingCount = (DOCK_FALLING_COUNT * intensity.particleScale).roundToInt().coerceIn(5, DOCK_FALLING_COUNT)
+    val christmasSnowBrush = remember(dpPx) {
+        Brush.verticalGradient(
+            0.0f to Color(0xFAFFFFFF),
+            0.58f to Color(0xF5F2F8FF),
+            1.0f to Color(0xEBCDE4FA),
+            startY = 0f,
+            endY = 8.8f * dpPx,
+        )
+    }
 
     Box(modifier = modifier.fillMaxSize()) {
-        // 1. Ultra-light ~20fps pre-tinted dock flakes on isolated hardware layer (no ColorFilter / matrix churn)
+        // 1. Subtle static glass rim reflection for non-Christmas holidays (Christmas uses dynamic wipeable snow cap below)
+        if (activeHoliday != Holiday.CHRISTMAS) {
+            Spacer(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .holidaySnowCap(
+                        holiday = activeHoliday,
+                        compact = false,
+                        seed = 3,
+                        alphaProvider = { capAlpha },
+                    ),
+            )
+        }
+
+        // 2. Interactive Canvas: wipeable snow/frost rim + falling pieces + stuck clinging petals + brushed-off scatter
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer(),
         ) {
+            dockSize[0] = size
             val w = size.width
             val h = size.height
-            if (w <= 0f || h <= 0f) return@Canvas
+            if (w <= 2f || h <= 2f) return@Canvas
+            @Suppress("UNUSED_VARIABLE")
+            val tick = frameTick.longValue
             val t = timeSec.floatValue
-            val dpPx = density
-            val count = (flakes.size * intensity.particleScale).roundToInt().coerceIn(4, flakes.size)
-            val goesUp = activeHoliday == Holiday.VALENTINE || activeHoliday == Holiday.MID_AUTUMN
             val icons = atlas?.icons
 
-            for (i in 0 until count) {
-                val f = flakes[i]
-                val prog = (f.yFrac + t * f.speed) % 1f
-                val y = if (goesUp) h * (1.08f - prog * 1.16f) else h * (-0.08f + prog * 1.16f)
-                val sway = sin(t * 1.7f + f.phase) * 6f * dpPx
-                val x = (w * f.xFrac + sway).coerceIn(4f, w - 4f)
-                val edgeAlpha = (sin(prog * PI.toFloat()).coerceIn(0f, 1f) * 0.90f).coerceIn(0f, 0.94f)
-                if (edgeAlpha <= 0.02f) continue
+            // 2a. Dynamic wipeable snow cap (Christmas) or wipeable golden petal-dust shimmer rim (Tet & others)
+            if (activeHoliday == Holiday.CHRISTMAS) {
+                val maxDepth = (7.6f * dpPx).coerceAtMost(h * 0.25f)
+                buildWipeableSnowDriftPath(sim.snowShadowPath, w, maxDepth * 1.08f, 1.5f * dpPx, sim.rimCoverage, seed = 3)
+                buildWipeableSnowDriftPath(sim.snowFillPath, w, maxDepth, 0f, sim.rimCoverage, seed = 3)
+                drawPath(path = sim.snowShadowPath, color = Color.Black, alpha = 0.42f * capAlpha)
+                drawPath(
+                    path = sim.snowFillPath,
+                    brush = christmasSnowBrush,
+                    alpha = capAlpha,
+                )
+            } else {
+                // Soft wipeable frost/gold dust along top rim so swiping reveals an immediate clean glass trail
+                val segW = w / DOCK_RIM_BUCKETS
+                val rimAccent = when (activeHoliday) {
+                    Holiday.TET -> Color(0xFFFFD54F)
+                    Holiday.VALENTINE -> Color(0xFFFBCFE8)
+                    Holiday.NEW_YEAR -> Color(0xFFFFE082)
+                    Holiday.MID_AUTUMN -> Color(0xFFFFCC80)
+                    else -> Color(0xFFD8B4FE)
+                }
+                for (b in 0 until DOCK_RIM_BUCKETS) {
+                    val cov = sim.rimCoverage[b]
+                    if (cov > 0.05f) {
+                        val bx = (b + 0.5f) * segW
+                        drawCircle(
+                            color = rimAccent.copy(alpha = (0.20f * cov * capAlpha).coerceIn(0f, 0.28f)),
+                            radius = (2.4f + cov * 2.2f) * dpPx,
+                            center = Offset(bx, 2.2f * dpPx),
+                        )
+                    }
+                    val sp = sim.wipeSparkle[b]
+                    if (sp > 0.03f) {
+                        val bx = (b + 0.5f) * segW
+                        drawCircle(
+                            color = Color.White.copy(alpha = (0.35f * sp).coerceIn(0f, 0.42f)),
+                            radius = (3.5f + sp * 4.5f) * dpPx,
+                            center = Offset(bx, 6f * dpPx),
+                        )
+                    }
+                }
+            }
 
-                val px = (f.sizeDp * dpPx).roundToInt().coerceAtLeast(4)
+            // 2b. Falling pieces drifting down onto the Dock
+            for (i in 0 until activeFallingCount) {
+                val f = sim.falling[i]
+                val y = f.yDp * dpPx
+                if (y < -16f * dpPx || y > h + 16f * dpPx) continue
+                val sway = sin(t * f.swayFreq + f.phase) * f.swayAmpDp * dpPx
+                val x = (f.xFrac * w + sway).coerceIn(4f, w - 4f)
+                val bottomFade = if (y > h * 0.72f) (1f - (y - h * 0.72f) / (h * 0.32f)).coerceIn(0f, 1f) else 1f
+                val alpha = (0.86f * bottomFade).coerceIn(0f, 0.92f)
+                if (alpha <= 0.02f) continue
+
+                val px = (f.sizeDp * dpPx).roundToInt().coerceAtLeast(6)
                 val half = px / 2
                 if (icons != null && icons.isNotEmpty()) {
-                    // For Tet, keep Liquid Glass dock crisp & subtle: only light golden/pink single petals & warm dust motes
-                    val sprite = if (activeHoliday == Holiday.TET && icons.size >= 5) {
-                        icons[2 + (i % 3)]
-                    } else {
-                        icons[i % icons.size]
+                    val sprite = icons[f.iconIndex % icons.size]
+                    withTransform({
+                        translate(left = x, top = y)
+                        rotate(degrees = f.angle, pivot = Offset.Zero)
+                    }) {
+                        drawImage(
+                            image = sprite,
+                            dstOffset = IntOffset(-half, -half),
+                            dstSize = IntSize(px, px),
+                            alpha = alpha,
+                        )
                     }
-                    val drawAlpha = if (activeHoliday == Holiday.TET) edgeAlpha * 0.46f else edgeAlpha
-                    drawImage(
-                        image = sprite,
-                        dstOffset = IntOffset(x.roundToInt() - half, y.roundToInt() - half),
-                        dstSize = IntSize(px, px),
-                        alpha = drawAlpha,
-                    )
                 } else {
-                    drawCircle(color = Color.White.copy(alpha = edgeAlpha), radius = px * 0.24f, center = Offset(x, y))
+                    drawCircle(color = Color.White.copy(alpha = alpha), radius = px * 0.24f, center = Offset(x, y))
+                }
+            }
+
+            // 2c. Settled pieces physically clinging along the top rim of the Dock (wipeable by swipe!)
+            for (s in sim.settled) {
+                if (!s.active || s.alpha <= 0.02f) continue
+                val sx = (s.xFrac * w).coerceIn(6f, w - 6f)
+                val sy = (s.yDp * dpPx).coerceIn(2f, h * 0.36f)
+                val px = (s.sizeDp * dpPx).roundToInt().coerceAtLeast(7)
+                val half = px / 2
+                val a = (s.alpha * capAlpha).coerceIn(0f, 0.96f)
+
+                // Soft contact shadow so perched petals/snowflakes visibly sit ON TOP of the glass
+                drawCircle(
+                    color = Color.Black.copy(alpha = 0.28f * a),
+                    radius = px * 0.34f,
+                    center = Offset(sx + 0.8f * dpPx, sy + 1.4f * dpPx),
+                )
+                if (icons != null && icons.isNotEmpty()) {
+                    val sprite = icons[s.iconIndex % icons.size]
+                    withTransform({
+                        translate(left = sx, top = sy)
+                        rotate(degrees = s.angle, pivot = Offset.Zero)
+                    }) {
+                        drawImage(
+                            image = sprite,
+                            dstOffset = IntOffset(-half, -half),
+                            dstSize = IntSize(px, px),
+                            alpha = a,
+                        )
+                    }
+                } else {
+                    drawCircle(color = Color.White.copy(alpha = a), radius = px * 0.28f, center = Offset(sx, sy))
+                }
+            }
+
+            // 2d. Brushed-away scattered pieces flying off in swipe direction
+            for (p in sim.scattered) {
+                if (!p.active) continue
+                val prog = (p.life / p.maxLife).coerceIn(0f, 1f)
+                val alpha = (1f - prog * prog).coerceIn(0f, 1f)
+                if (alpha <= 0.02f) continue
+                val scale = (1f + prog * 0.25f)
+                val px = (p.sizePx * scale).roundToInt().coerceAtLeast(6)
+                val half = px / 2
+                if (icons != null && icons.isNotEmpty()) {
+                    val sprite = icons[p.iconIndex % icons.size]
+                    withTransform({
+                        translate(left = p.x, top = p.y)
+                        rotate(degrees = p.angle, pivot = Offset.Zero)
+                    }) {
+                        drawImage(
+                            image = sprite,
+                            dstOffset = IntOffset(-half, -half),
+                            dstSize = IntSize(px, px),
+                            alpha = alpha,
+                        )
+                    }
+                } else {
+                    drawCircle(color = Color.White.copy(alpha = alpha), radius = px * 0.26f, center = Offset(p.x, p.y))
                 }
             }
         }
-
-        // 2. Cached static 3D snow cap along the dock top rim (0 path/brush allocations during snowfall)
-        Spacer(
-            modifier = Modifier
-                .fillMaxSize()
-                .holidaySnowCap(
-                    holiday = activeHoliday,
-                    compact = false,
-                    seed = 3,
-                    alphaProvider = { capAlpha },
-                ),
-        )
     }
 }
 

@@ -687,15 +687,15 @@ private fun spawnVectorAmbient(
             p.baseAlpha = 0.55f + Random.nextFloat() * 0.35f
         }
         Holiday.TET -> {
-            // Cinematic 3-layer DOF mix (40% warm golden background dust, 45% crisp midground single petals, 15% blurred foreground edge petals).
-            // Bao li xi (5) is reserved for festive bursts so calm browsing mirrors Tet Que Huong.
+            // Cinematic 3-layer DOF snowfall of Vietnamese spring petals:
+            // 22% warm golden bokeh dust, 60% crisp midground falling Hoa Mai & Hoa Dao petals/blossoms, 18% blurred foreground edge petals.
             val layerRoll = Random.nextFloat()
             when {
-                // Layer 2 (Background — 40%): tiny warm golden dust & bokeh embers drifting gently upward
-                layerRoll < 0.40f -> {
+                // Layer 2 (Background — 22%): tiny warm golden bokeh dust drifting softly
+                layerRoll < 0.22f -> {
                     p.depth = 2
                     p.iconIndex = 4.coerceAtMost((iconCount - 1).coerceAtLeast(0))
-                    p.size = (3.5f + Random.nextFloat() * 4.5f) * (if (compactStage) 0.8f else 1f) * dpPx
+                    p.size = (4.0f + Random.nextFloat() * 4.5f) * (if (compactStage) 0.8f else 1f) * dpPx
                     p.x = Random.nextFloat() * width
                     p.y = if (initialSpread) Random.nextFloat() * height else height * (0.14f + Random.nextFloat() * 0.82f)
                     p.vx = (-4f + Random.nextFloat() * 9f) * dpPx
@@ -705,45 +705,45 @@ private fun spawnVectorAmbient(
                     p.spin = (-10f + Random.nextFloat() * 20f)
                     p.maxLife = 4.8f + Random.nextFloat() * 4.4f
                     p.life = if (initialSpread) Random.nextFloat() * p.maxLife else 0f
-                    p.baseAlpha = 0.24f + Random.nextFloat() * 0.26f
+                    p.baseAlpha = 0.28f + Random.nextFloat() * 0.26f
                 }
-                // Layer 1 (Midground — 45%): crisp single petals (~56% golden mai, ~36% blush pink dao, ~8% rare full blossom)
-                layerRoll < 0.85f -> {
+                // Layer 1 (Midground — 60%): unmistakable falling Hoa Mai & Hoa Dao petals + graceful 5-petal blossoms
+                layerRoll < 0.82f -> {
                     p.depth = 1
                     val kindRoll = Random.nextFloat()
                     p.iconIndex = when {
-                        kindRoll < 0.56f -> 2 // golden hoa mai petal
-                        kindRoll < 0.92f -> 3 // blush pink hoa dao petal
-                        kindRoll < 0.97f -> 0 // rare golden 5-petal hoa mai
-                        else -> 1 // rare pink 5-petal hoa dao
+                        kindRoll < 0.48f -> 2 // golden hoa mai petal
+                        kindRoll < 0.82f -> 3 // blush pink hoa dao petal
+                        kindRoll < 0.94f -> 0 // full golden 5-petal hoa mai
+                        else -> 1 // full pink 5-petal hoa dao
                     }.coerceAtMost((iconCount - 1).coerceAtLeast(0))
                     val isFullBlossom = p.iconIndex <= 1
-                    p.size = (if (isFullBlossom) 14f + Random.nextFloat() * 4.5f else 9f + Random.nextFloat() * 6f) * dpPx
-                    p.x = if (initialSpread) Random.nextFloat() * width else width * (0.04f + Random.nextFloat() * 1.06f)
+                    p.size = (if (isFullBlossom) 15f + Random.nextFloat() * 6f else 11f + Random.nextFloat() * 7f) * dpPx
+                    p.x = if (initialSpread) Random.nextFloat() * width else width * (0.04f + Random.nextFloat() * 1.08f)
                     p.y = if (initialSpread) Random.nextFloat() * height else -p.size * 1.4f
-                    p.vx = (-9f - Random.nextFloat() * 13f) * dpPx
-                    p.vy = (18f + Random.nextFloat() * 18f) * dpPx
-                    p.swayAmp = (12f + Random.nextFloat() * 15f) * dpPx
-                    p.swayFreq = 1.1f + Random.nextFloat() * 0.85f
-                    p.spin = (-44f + Random.nextFloat() * 88f)
+                    p.vx = (-10f - Random.nextFloat() * 14f) * dpPx
+                    p.vy = (22f + Random.nextFloat() * 22f) * dpPx
+                    p.swayAmp = (14f + Random.nextFloat() * 16f) * dpPx
+                    p.swayFreq = 1.15f + Random.nextFloat() * 0.85f
+                    p.spin = (-48f + Random.nextFloat() * 96f)
                     p.maxLife = 24f
-                    p.baseAlpha = 0.78f + Random.nextFloat() * 0.18f
+                    p.baseAlpha = 0.82f + Random.nextFloat() * 0.16f
                 }
-                // Layer 0 (Foreground DOF — 15%): larger pre-blurred bokeh petals framing left & right edges (1.55x faster)
+                // Layer 0 (Foreground DOF — 18%): larger pre-blurred bokeh petals framing left & right edges (1.55x faster)
                 else -> {
                     p.depth = 0
                     p.iconIndex = (if (Random.nextFloat() < 0.58f) 2 else 3).coerceAtMost((iconCount - 1).coerceAtLeast(0))
-                    p.size = (18f + Random.nextFloat() * 8f) * dpPx
+                    p.size = (20f + Random.nextFloat() * 8f) * dpPx
                     val leftEdge = Random.nextBoolean()
-                    p.x = if (leftEdge) width * (Random.nextFloat() * 0.24f) else width * (0.76f + Random.nextFloat() * 0.24f)
+                    p.x = if (leftEdge) width * (Random.nextFloat() * 0.25f) else width * (0.75f + Random.nextFloat() * 0.25f)
                     p.y = if (initialSpread) Random.nextFloat() * height else -p.size * 1.5f
-                    p.vx = (-14f - Random.nextFloat() * 16f) * dpPx
-                    p.vy = (32f + Random.nextFloat() * 22f) * dpPx
-                    p.swayAmp = (16f + Random.nextFloat() * 16f) * dpPx
+                    p.vx = (-15f - Random.nextFloat() * 16f) * dpPx
+                    p.vy = (35f + Random.nextFloat() * 24f) * dpPx
+                    p.swayAmp = (17f + Random.nextFloat() * 16f) * dpPx
                     p.swayFreq = 1.3f + Random.nextFloat() * 0.8f
                     p.spin = (-56f + Random.nextFloat() * 112f)
                     p.maxLife = 24f
-                    p.baseAlpha = 0.62f + Random.nextFloat() * 0.24f
+                    p.baseAlpha = 0.66f + Random.nextFloat() * 0.24f
                 }
             }
         }
@@ -1292,7 +1292,7 @@ internal fun HolidayVectorOverlayContent(
                     if (activeHoliday != Holiday.NONE && ambientInitializedFor != initKey) {
                         ambientInitializedFor = initKey
                         val baseCap = if (activeHoliday == Holiday.NEW_YEAR) 10 else activeHoliday.maxParticles
-                        val maxCap = if (activeHoliday == Holiday.TET) 30 else 22
+                        val maxCap = if (activeHoliday == Holiday.TET) 38 else 22
                         val cap = (baseCap * intensity.particleScale * deviceTierScale).roundToInt().coerceIn(6, maxCap)
                         for (i in 0 until VECTOR_POOL_SIZE) {
                             if (i < cap && !pool[i].isBurst) {

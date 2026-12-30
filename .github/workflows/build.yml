@@ -145,16 +145,16 @@ jobs:
           set -euo pipefail
           mkdir -p release-assets
           ARM64_APK=$(ls app/build/outputs/apk/arm64Foss/release/*.apk | head -n 1)
-          cp "$ARM64_APK" release-assets/MochyMusic-v1.10.7_arm64-v8a.apk
+          cp "$ARM64_APK" release-assets/MochyMusic-v1.10.8_arm64-v8a.apk
           cp apk-generated/packs/mochy-spotify.mochypck release-assets/mochy-spotify.mochypck
           cp apk-generated/packs/mochy-soundcloud.mochypck release-assets/mochy-soundcloud.mochypck
-          TAG="v1.10.7"
-          TITLE="Mochy Music v1.10.7 (Nền Tết Quê Hương rực rỡ cho cả Hero Trang chủ & toàn ứng dụng)"
-          NOTES="Mochy Music v1.10.7 (${GITHUB_SHA::8}) — Bổ sung nền không khí Tết Quê Hương sống động (sinh bằng Gemini Nano Banana, nén WebP siêu nhẹ chỉ 69 KB, 0 FPS khi đứng yên):
+          TAG="v1.10.8"
+          TITLE="Mochy Music v1.10.8 (Nền Tết Quê Hương + Cánh hoa/tuyết rơi bám Dock & vuốt tay để gạt bay)"
+          NOTES="Mochy Music v1.10.8 (${GITHUB_SHA::8}) — Nâng cấp trọn bộ hiệu ứng mùa lễ & tương tác trực tiếp trên thanh Dock:
 
-          • Nền Tết Quê Hương tích hợp thẳng lên Hero Trang chủ (HolidayHeroBackdropOverlay): cành hoa mai vàng ngược sáng phía trên trái, mái hiên gỗ cùng đèn lồng đỏ & đèn dây bokeh ấm phía trên phải hòa trộn 2 lớp (Normal + Screen) lên ảnh bìa bài hát mà vẫn giữ chữ & nút Phát cực sắc nét nhờ lớp đệm đỏ trầm → đen OLED mượt.
-          • Toàn màn hình nền sau giao diện (HolidayBackgroundLayer trên Trang chủ, Tìm kiếm, Thư viện, Cá nhân): hiển thị trực tiếp nền Tết Quê Hương căn mép trên không cắt góc hoa mai hay đèn lồng, tự chỉnh độ đậm theo mức Nhẹ / Vừa / Rực rỡ và hỗ trợ cả giao diện Sáng/Tối.
-          • Hiệu ứng ánh nến hổ phách thở dịu ngay cụm đèn lồng nền + dời đèn lồng đỏ đung đưa xuống sát mép phải bên dưới thanh trên để không che nút Hồ sơ.
+          • Nền Tết Quê Hương sống động cho cả Hero Trang chủ & toàn ứng dụng (ảnh WebP siêu nhẹ 69 KB sinh từ Gemini Nano Banana, 0 FPS khi đứng yên): cành mai vàng ngược sáng, mái hiên gỗ + đèn lồng đỏ & đèn bokeh ấm hòa trộn mượt lên bìa nhạc mà vẫn giữ chữ & nút Phát rõ nét.
+          • Tăng mật độ hiệu ứng rơi toàn màn hình cho dịp Tết (36 hạt 3 lớp DOF với 60% cánh hoa mai vàng / hoa đào hồng & hoa 5 cánh rơi chéo lật 3D theo gió, 18% cánh mờ cận ống kính, 22% bụi vàng ấm).
+          • Rơi & bám thực tế lên thanh Dock + Live Capsule MiniPlayer, vuốt tay ngang qua để gạt bay: cánh hoa mai/đào (Tết) hay tuyết phủ 3D (Giáng sinh) rơi xuống bám dọc viền trên của Dock kèm bóng tiếp xúc nhẹ; vuốt ngón tay qua là hất văng các cánh hoa/tuyết bay tản ra theo đúng hướng vuốt kèm phản hồi rung nhẹ (không ảnh hưởng thao tác bấm tab hay kéo pill), sau đó cánh hoa/tuyết mới sẽ rơi xuống bám lại dần.
           • Giữ cố định versionCode = 11002 để nâng/hạ cấp trực tiếp không mất dữ liệu."
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \
             --title "$TITLE" \

@@ -63,6 +63,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import com.mochyy.mochymusic.ui.holiday.holidayDockSwipeBrush
+import com.mochyy.mochymusic.ui.holiday.rememberHolidayDockBrushState
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -803,6 +805,7 @@ private fun ColorOs17LiveCapsule(
     }
 
     val capsuleLamp = rememberFingerLamp()
+    val capsuleBrushState = rememberHolidayDockBrushState()
 
     Box(
         modifier = Modifier
@@ -844,6 +847,7 @@ private fun ColorOs17LiveCapsule(
                     )
                 }
             }
+            .holidayDockSwipeBrush(capsuleBrushState)
             .pointerInput(Unit) {
                 val limitXPx = 22.dp.toPx()
                 val limitYPx = 18.dp.toPx()
@@ -984,10 +988,6 @@ private fun ColorOs17LiveCapsule(
                 if (capsuleLamp != null) {
                     Spacer(Modifier.fillMaxSize().litBy(capsuleLamp))
                 }
-                com.mochyy.mochymusic.ui.holiday.HolidayDockOverlay(
-                    obscured = obscured,
-                    modifier = Modifier.fillMaxSize(),
-                )
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -1313,6 +1313,12 @@ private fun ColorOs17LiveCapsule(
                 }
             }
         }
+
+        com.mochyy.mochymusic.ui.holiday.HolidayDockOverlay(
+            brushState = capsuleBrushState,
+            obscured = obscured,
+            modifier = Modifier.fillMaxSize(),
+        )
     }
 }
 

@@ -84,7 +84,7 @@ class HolidayResolverTest {
             assertTrue("${holiday.name} should expose at least 2 vector drawables", resIds.size >= 2)
         }
         assertEquals(6, Holiday.TET.vectorDrawableResIds().size)
-        assertEquals(28, Holiday.TET.maxParticles)
+        assertEquals(36, Holiday.TET.maxParticles)
         assertTrue(Holiday.TET.usesFullColorSprites())
         assertTrue(!Holiday.CHRISTMAS.usesFullColorSprites())
         assertTrue(Holiday.TET.atmosphereDrawableRes() != 0)
@@ -97,5 +97,22 @@ class HolidayResolverTest {
                 assertTrue(r.sx.isFinite() && r.sy.isFinite() && r.qx.isFinite() && r.qy.isFinite() && r.ex.isFinite() && r.ey.isFinite())
             }
         }
+    }
+
+    @Test fun `dock brush state queues and drains swipe impulses without overflow`() {
+        val state = HolidayDockBrushState()
+        assertTrue(!state.hasPending())
+        repeat(20) { i ->
+            state.recordSwipe(i * 10f, 12f, 400f, -20f)
+        }
+        assertTrue(state.hasPending())
+        val xs = mutableListOf<Float>()
+        val drained = state.drainSwipes { x, _, _, _ -> xs.add(x) }
+        assertTrue(drained)
+        assertTrue(!state.hasPending())
+        // Ring buffer keeps the latest 16 impulses (indices 4..19)
+        assertEquals(16, xs.size)
+        assertEquals(40f, xs.first(), 0.001f)
+        assertEquals(190f, xs.last(), 0.001f)
     }
 }
