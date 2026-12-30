@@ -20,8 +20,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -65,6 +69,7 @@ import java.util.Locale
 
 internal const val AppLookHighlightKey = "App UI looks"
 internal const val MiniPlayerHighlightKey = "Mini player styles"
+internal const val SeasonalEffectsHighlightKey = "Seasonal effects"
 
 internal fun customVi(): Boolean = Locale.getDefault().language.equals("vi", ignoreCase = true)
 
@@ -838,5 +843,133 @@ internal fun MiniPlayerCustomiseCard(
             checked = showNext,
             onCheckedChange = setShowNext,
         )
+    }
+}
+
+/** Built-in Seasonal Effects switch & mode picker inside Customise (default Auto by date: Noel 1/12–6/1, Tet 20/1–12/2) */
+@Composable
+internal fun SeasonalEffectsCustomiseCard(
+    modifier: Modifier = Modifier,
+) {
+    val vi = customVi()
+    val context = LocalContext.current
+    val mode by com.mochyy.mochymusic.ui.holiday.HolidayEngine.mode.collectAsState()
+    val effective by com.mochyy.mochymusic.ui.holiday.HolidayEngine.effectiveHoliday.collectAsState()
+    val intensity by com.mochyy.mochymusic.ui.holiday.HolidayEngine.intensity.collectAsState()
+    val pausedBySystem = com.mochyy.mochymusic.ui.holiday.isSeasonalPausedBySystem()
+    val enabled = mode != com.mochyy.mochymusic.ui.holiday.HolidayMode.Off
+    val todaySeason = remember { com.mochyy.mochymusic.ui.holiday.HolidayResolver.detectByDate() }
+
+    val selectedModeIndex = when (val currentMode = mode) {
+        com.mochyy.mochymusic.ui.holiday.HolidayMode.Auto -> 0
+        is com.mochyy.mochymusic.ui.holiday.HolidayMode.Force -> when (currentMode.holiday) {
+            com.mochyy.mochymusic.ui.holiday.Holiday.CHRISTMAS -> 1
+            com.mochyy.mochymusic.ui.holiday.Holiday.TET -> 2
+            else -> 0
+        }
+        com.mochyy.mochymusic.ui.holiday.HolidayMode.Off -> 0
+    }
+
+    val statusText = when {
+        !enabled -> if (vi) "Đang tắt" else "Disabled"
+        pausedBySystem -> if (vi) {
+            "Đang tạm dừng do bật Tiết kiệm pin hoặc Giảm chuyển động"
+        } else {
+            "Paused while Battery Saver or Reduced Motion is enabled"
+        }
+        mode == com.mochyy.mochymusic.ui.holiday.HolidayMode.Auto -> if (vi) {
+            "Tự động theo ngày (hôm nay: ${todaySeason.localizedName(true)}) · Noel 01/12–06/01 · Tết 20/01–12/02"
+        } else {
+            "Auto by date (today: ${todaySeason.localizedName(false)}) · Noel Dec 1–Jan 6 · Tet Jan 20–Feb 12"
+        }
+        else -> if (vi) {
+            "Đang xem thử: ${effective.localizedName(true)} · Noel 01/12–06/01 · Tết 20/01–12/02"
+        } else {
+            "Previewing: ${effective.localizedName(false)} · Noel Dec 1–Jan 6 · Tet Jan 20–Feb 12"
+        }
+    }
+
+    LabCard(padding = 18.dp, modifier = modifier) {
+        Text(
+            text = if (vi) "Hiệu ứng theo mùa" else "Seasonal effects",
+            fontFamily = InterFontFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = 19.sp,
+            letterSpacing = (-0.02).em,
+            color = LabColors.Primary,
+        )
+        Text(
+            text = statusText,
+            fontFamily = InterFontFamily,
+            fontWeight = FontWeight.Medium,
+            fontSize = 12.sp,
+            color = LabColors.Secondary,
+            modifier = Modifier.padding(top = 2.dp),
+        )
+        Spacer(Modifier.height(10.dp))
+        LabToggleRow(
+            title = if (vi) "Bật hiệu ứng theo mùa (tự đổi theo ngày)" else "Enable seasonal effects (auto by date)",
+            checked = enabled,
+            onCheckedChange = { on ->
+                com.mochyy.mochymusic.ui.holiday.HolidayEngine.setMode(
+                    context,
+                    if (on) com.mochyy.mochymusic.ui.holiday.HolidayMode.Auto
+                    else com.mochyy.mochymusic.ui.holiday.HolidayMode.Off,
+                )
+            },
+        )
+        if (enabled) {
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = if (vi) "Chế độ mùa" else "Season mode",
+                fontFamily = InterFontFamily,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 13.sp,
+                color = LabColors.Primary,
+            )
+            Spacer(Modifier.height(8.dp))
+            SegmentedChoiceStrip(
+                options = if (vi) listOf("Tự động", "Noel", "Tết") else listOf("Auto", "Noel", "Tet"),
+                selectedIndex = selectedModeIndex,
+                onSelect = { idx ->
+                    val next = when (idx) {
+                        1 -> com.mochyy.mochymusic.ui.holiday.HolidayMode.Force(com.mochyy.mochymusic.ui.holiday.Holiday.CHRISTMAS)
+                        2 -> com.mochyy.mochymusic.ui.holiday.HolidayMode.Force(com.mochyy.mochymusic.ui.holiday.Holiday.TET)
+                        else -> com.mochyy.mochymusic.ui.holiday.HolidayMode.Auto
+                    }
+                    com.mochyy.mochymusic.ui.holiday.HolidayEngine.setMode(context, next)
+                },
+            )
+            Spacer(Modifier.height(12.dp))
+            Text(
+                text = if (vi) "Mật độ hiệu ứng" else "Effect density",
+                fontFamily = InterFontFamily,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 13.sp,
+                color = LabColors.Primary,
+            )
+            Spacer(Modifier.height(8.dp))
+            val levels = com.mochyy.mochymusic.ui.holiday.HolidayIntensity.entries
+            SegmentedChoiceStrip(
+                options = levels.map { it.label(vi) },
+                selectedIndex = levels.indexOf(intensity).coerceAtLeast(0),
+                onSelect = { idx ->
+                    com.mochyy.mochymusic.ui.holiday.HolidayEngine.setIntensity(context, levels[idx])
+                },
+            )
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = if (vi) {
+                    "Noel: chạm giữ trên tuyết đọng ở mini player hoặc thanh điều hướng để vo quả cầu, lăn to, ném và chồng 2 quả thành người tuyết."
+                } else {
+                    "Noel: press and hold snow on the mini player or nav bar to roll a snowball, throw it, and stack 2 balls into a snowman."
+                },
+                fontFamily = InterFontFamily,
+                fontWeight = FontWeight.Normal,
+                fontSize = 11.5.sp,
+                lineHeight = 16.sp,
+                color = LabColors.Secondary,
+            )
+        }
     }
 }

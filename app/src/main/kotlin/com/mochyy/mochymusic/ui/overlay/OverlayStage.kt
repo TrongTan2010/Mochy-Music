@@ -139,7 +139,7 @@ internal class OverlayStage(
         if (overlay.lands && width > MinEdge && abs((pillPile?.width ?: 0f) - width) > 1f) {
             pillPile = Pile(width, PillDepth, seed = 5, corner = shelf.radius).apply { if (gathers) settle(level * 0.8f) }
         }
-        bodies.shelves[1].solid = solid && navThere
+        bodies.shelves[1].solid = navThere && !hidden
         if (was && !solid) shakeOffPill()
         gatherEdges()
     }
@@ -160,7 +160,7 @@ internal class OverlayStage(
                 shelf.bottom = bar.bottom / density
                 shelf.radius = (shelf.bottom - shelf.top) / 2f
             }
-            shelf.solid = navThere && bodies.shelves[0].solid
+            shelf.solid = navThere && !hidden
             moved
         }
     }
@@ -234,6 +234,18 @@ internal class OverlayStage(
         }
     }
 
+    /** the nav bar's own snow pile under a finger, [x] and [y] in px */
+    fun tabBarAt(x: Float, y: Float, screen: Rect): OverlayEdgeNode? = caps.firstOrNull { cap ->
+        val pile = cap.pile
+        cap.isTabBar && pile != null && cap.locate(screen) && run {
+            val along = (x - cap.left) / density
+            if (along < 0f || along > pile.width) return@run false
+            val deep = pile.heightAt(along / pile.width)
+            val from = (y - cap.top) / density - pile.edgeAt(along)
+            deep > 1.2f && from > -deep - GrabAbove && from < GrabBelow
+        }
+    }
+
     /** whether the pill's own pile is under the finger, in dp */
     fun onPillPile(x: Float, y: Float): Boolean {
         val shelf = bodies.shelves[0]
@@ -241,7 +253,7 @@ internal class OverlayStage(
         if (!shelf.solid || x < shelf.left || x > shelf.right) return false
         val deep = pile.heightAt((x - shelf.left) / pile.width)
         val from = y - shelf.top - pile.edgeAt(x - shelf.left)
-        return deep > 1.5f && from > -deep - GrabAbove && from < GrabBelow * 0.6f
+        return deep > 1.2f && from > -deep - GrabAbove && from < GrabBelow
     }
 
     companion object {
@@ -253,7 +265,7 @@ internal class OverlayStage(
         private const val PillPiecesPerSecond = 3.2f
         private const val CoversPerTurn = 3
         private const val OpeningPush = 620f
-        private const val GrabAbove = 5f
-        private const val GrabBelow = 7f
+        private const val GrabAbove = 8f
+        private const val GrabBelow = 10f
     }
 }

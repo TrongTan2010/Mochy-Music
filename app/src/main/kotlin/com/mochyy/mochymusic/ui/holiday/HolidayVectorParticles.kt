@@ -1168,6 +1168,13 @@ internal fun HolidayVectorOverlayContent(
     val context = LocalContext.current
     val currentPlayerProgress by rememberUpdatedState(playerProgress)
     val activeHoliday by HolidayEngine.effectiveHoliday.collectAsState()
+    // When Mochy's native OverlaySurface + StackBodies engine runs interactive Noel snow (API 26+), avoid double snowfall
+    if (activeHoliday == Holiday.CHRISTMAS &&
+        android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O &&
+        com.mochyy.mochymusic.ui.overlay.Overlay.stage != null
+    ) {
+        return
+    }
     val backdropEnabled by HolidayEngine.backdropEnabled.collectAsState()
     val intensity by HolidayEngine.intensity.collectAsState()
     val lifecycleOwner = LocalLifecycleOwner.current

@@ -121,6 +121,7 @@
     <string name="customise_slower">chậm hơn</string>
     <string name="customise_faster">nhanh hơn</string>
     <string name="customise_bounce_title">Hiệu ứng nảy</string>
+    <string name="customise_seasonal_effects">Hiệu ứng theo mùa</string>
     <string name="customise_bounce_desc">Cuộn nảy đàn hồi kiểu iOS/ColorOS và chạm nảy lò xo trên nút, thẻ và bìa nhạc</string>
     <string name="customise_bounce_level">Độ nảy</string>
     <string name="customise_bounce_off">Tắt</string>

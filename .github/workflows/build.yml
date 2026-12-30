@@ -145,16 +145,18 @@ jobs:
           set -euo pipefail
           mkdir -p release-assets
           ARM64_APK=$(ls app/build/outputs/apk/arm64Foss/release/*.apk | head -n 1)
-          cp "$ARM64_APK" release-assets/MochyMusic-v1.10.9_arm64-v8a.apk
+          cp "$ARM64_APK" release-assets/MochyMusic-v1.10.10_arm64-v8a.apk
           cp apk-generated/packs/mochy-spotify.mochypck release-assets/mochy-spotify.mochypck
           cp apk-generated/packs/mochy-soundcloud.mochypck release-assets/mochy-soundcloud.mochypck
-          TAG="v1.10.9"
-          TITLE="Mochy Music v1.10.9 (Chạm đâu bắn pháo hoa tia sáng ngay đầu ngón tay + Hoa mai/đào 5 cánh rơi & gạt Dock)"
-          NOTES="Mochy Music v1.10.9 (${GITHUB_SHA::8}) — Tích hợp hiệu ứng chạm màn hình bắn tia pháo hoa kiểu TetBox trực tiếp vào hệ thống ngày lễ Mochy:
+          TAG="v1.10.10"
+          TITLE="Mochy Music v1.10.10 (Giai đoạn 1 — Hiệu ứng Noel tương tác: tuyết rơi nhiều lớp, vo quả cầu, ném & chồng 2 quả thành người tuyết)"
+          NOTES="Mochy Music v1.10.10 (${GITHUB_SHA::8}) — Giai đoạn 1 (NOEL 01/12 – 06/01) lấy cảm hứng từ hiệu ứng tuyết tương tác, tận dụng engine OverlaySurface chạy luồng riêng của Mochy cho độ mượt tối đa trên Redmi tầm trung:
 
-          • Chạm bất kỳ đâu trên màn hình (dịp Tết & Năm mới) sẽ bung ngay chùm 40 tia pháo hoa rực rỡ (vàng mai, đỏ lì xì, hồng đào, xanh băng) tỏa 360° rơi theo trọng lực ngay tại đầu ngón tay — dùng PointerEventPass.Initial chỉ quan sát không giành cảm ứng nên mọi nút bấm, cuộn trang & tab vẫn mượt nguyên, tự động tắt khi mở trình phát toàn màn hình.
-          • Tăng tỷ lệ bông hoa mai vàng & hoa đào hồng 5 cánh rơi xoay đều 50/50 kết hợp cánh hoa đơn lật 3D & bụi vàng bokeh ấm.
-          • Giữ trọn bộ nền Tết Quê Hương cho Hero Trang chủ & toàn app cùng hiệu ứng rơi bám lên thanh Dock / Live Capsule có thể vuốt ngang để gạt bay.
+          • Tuyết rơi nhiều lớp xa gần tự vẽ bằng Canvas (64 bông hoa tuyết & hạt tuyết có viền mờ mảnh nên rõ nét trên cả giao diện Sáng & Tối).
+          • Tuyết đọng tự nhiên theo cột (Pile) trên mép Mini Player và thanh điều hướng dưới (Navigation Bar).
+          • Chạm giữ trên mép tuyết (Mini Player hoặc thanh điều hướng) để vo quả cầu tuyết, giữ lâu để lăn to dần, kéo di chuyển & hất tay để ném, đặt nhẹ chồng 2 quả cầu lên nhau thành người tuyết hoàn chỉnh (tự bung mặt củ cà rốt, mắt than, khăn quàng đỏ, mũ len & tay cành cây — 100% tự vẽ).
+          • Chỉ giành cảm ứng khi chạm giữ trúng tuyết/quả cầu; bấm nút, đổi tab và cuộn trang hoạt động bình thường 100%.
+          • Công tắc Hiệu ứng theo mùa ngay trong Cài đặt → Tùy biến (mặc định tự đổi theo ngày: Noel 01/12–06/01, Tết 20/01–12/02), tự tắt hoàn toàn khi chạy nền, bật Giảm chuyển động hoặc bật Tiết kiệm pin.
           • Giữ cố định versionCode = 11002 để nâng/hạ cấp trực tiếp không mất dữ liệu."
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \
             --title "$TITLE" \

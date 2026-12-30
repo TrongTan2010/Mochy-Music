@@ -201,6 +201,7 @@
     <string name="customise_slower">slower</string>
     <string name="customise_faster">faster</string>
     <string name="customise_bounce_title">Bounce effect</string>
+    <string name="customise_seasonal_effects">Seasonal effects</string>
     <string name="customise_bounce_desc">Elastic iOS/ColorOS overscroll bounce &amp; spring press on buttons, cards and covers</string>
     <string name="customise_bounce_level">Bounce intensity</string>
     <string name="customise_bounce_off">Off</string>

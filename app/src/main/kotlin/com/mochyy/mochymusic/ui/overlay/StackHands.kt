@@ -19,6 +19,8 @@ internal object StackHands {
 
     /** what of the window can be reached: under the top bar and over the pills */
     val reach = Rect()
+    /** the full window bounds so the bottom nav bar's snow pile can also be scooped */
+    val window = Rect()
     var haptics: (HapticCue) -> Unit = {}
     var wake: () -> Unit = {}
 
@@ -76,13 +78,14 @@ internal object StackHands {
         downX = x
         downY = y
         pointer = event.getPointerId(0)
-        val found = stage.locked { bodies.ballAt(x / px, y / px, slack = 7f) }
+        val found = stage.locked { bodies.ballAt(x / px, y / px, slack = 8f) }
         val onPill = found == null && stage.locked { onPillPile(x / px, y / px) }
-        val onCover = if (found == null && !onPill && reach.contains(x.toInt(), y.toInt())) stage.coverAt(x, y, reach) else null
-        if (found == null && !onPill && onCover == null) return
+        val onTabBar = if (found == null && !onPill && !window.isEmpty) stage.tabBarAt(x, y, window) else null
+        val onCover = if (found == null && !onPill && onTabBar == null && reach.contains(x.toInt(), y.toInt())) stage.coverAt(x, y, reach) else null
+        if (found == null && !onPill && onTabBar == null && onCover == null) return
         this.stage = stage
         ball = found
-        cover = onCover
+        cover = onTabBar ?: onCover
         mode = if (found != null) Mode.OverBall else Mode.OverPile
         speed = VelocityTracker.obtain().also { it.addMovement(event) }
         handler.postDelayed(takeUp, HoldMillis)

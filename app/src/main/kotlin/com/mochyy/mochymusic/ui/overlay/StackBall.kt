@@ -43,15 +43,17 @@ internal class StackBall(var x: Float, var y: Float, var r: Float) {
 
 // one ball pressed onto another: it bends a little like a stiff spring, and lets go when it's bent or pulled too far
 internal class StackBond(
-    /** the ball below, or null when this one sits on the pill */
+    /** the ball below, or null when this one sits on the pill or nav bar */
     val below: StackBall?,
-    /** where they touch, from the lower ball's middle, or along the pill from its left end */
+    /** where they touch, from the lower ball's middle, or along the shelf from its left end */
     val lowerX: Float,
     val lowerY: Float,
     /** the same spot from the upper ball's middle */
     val upperX: Float,
     val upperY: Float,
     val restAngle: Float,
+    /** index into StackBodies.shelves (0 = mini player, 1 = nav bar) when below == null */
+    val shelfIndex: Int = 0,
 ) {
     var impulseX = 0f
     var impulseY = 0f

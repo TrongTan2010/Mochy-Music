@@ -2,9 +2,14 @@
 
 package com.mochyy.mochymusic.ui.holiday
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -19,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -26,6 +32,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
@@ -119,7 +126,7 @@ enum class Holiday(
     CHRISTMAS(
         viName = "Giáng sinh",
         enName = "Christmas",
-        dateHint = "20/12 – 26/12",
+        dateHint = "01/12 – 06/01",
         badgeText = "Noel",
         viGreeting = "Mochy chúc bạn Giáng sinh ấm áp",
         enGreeting = "Mochy wishes you a cozy Christmas",
@@ -141,7 +148,7 @@ enum class Holiday(
     TET(
         viName = "Tết Nguyên Đán",
         enName = "Lunar New Year",
-        dateHint = "28 Tết – Mùng 5",
+        dateHint = "20/01 – 12/02",
         badgeText = "Lì xì",
         viGreeting = "Chúc mừng năm mới — Nghe nhạc phát tài!",
         enGreeting = "Happy Lunar New Year — Good fortune ahead!",
@@ -263,19 +270,15 @@ object HolidayResolver {
         val month = today.monthValue
         val day = today.dayOfMonth
 
-        // 1. New Year: Dec 31 – Jan 2
-        if ((month == 12 && day == 31) || (month == 1 && day in 1..2)) {
-            return Holiday.NEW_YEAR
-        }
-        // 2. Christmas: Dec 20 – Dec 26
-        if (month == 12 && day in 20..26) {
+        // 1. Noel (Christmas season): Dec 1 – Jan 6
+        if (month == 12 || (month == 1 && day in 1..6)) {
             return Holiday.CHRISTMAS
         }
-        // 3. Tết Nguyên Đán: 28 Tết .. Mùng 5 (tetDate - 2 .. tetDate + 4)
+        // 2. Tết Nguyên Đán: 17 days before Mùng 1 through 6 days after (for 2027: Jan 20 – Feb 12)
         for (yearOffset in -1..1) {
             val tet = TetDates[today.year + yearOffset] ?: continue
-            val start = tet.minusDays(2)
-            val end = tet.plusDays(4)
+            val start = tet.minusDays(17)
+            val end = tet.plusDays(6)
             if (!today.isBefore(start) && !today.isAfter(end)) {
                 return Holiday.TET
             }
@@ -564,10 +567,42 @@ internal fun isReducedMotionEnabled(context: Context): Boolean = runCatching {
 }.getOrDefault(false)
 
 @Composable
+internal fun rememberHolidayPowerSave(): Boolean {
+    val context = LocalContext.current
+    val power = remember(context) { context.getSystemService(Context.POWER_SERVICE) as? PowerManager }
+    val state = remember(power) { mutableStateOf(power?.isPowerSaveMode == true) }
+    DisposableEffect(context, power) {
+        if (power == null) return@DisposableEffect onDispose { }
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context, intent: Intent) {
+                state.value = power.isPowerSaveMode
+            }
+        }
+        ContextCompat.registerReceiver(
+            context,
+            receiver,
+            IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED),
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        onDispose { runCatching { context.unregisterReceiver(receiver) } }
+    }
+    return state.value
+}
+
+@Composable
+internal fun isSeasonalPausedBySystem(): Boolean {
+    val context = LocalContext.current
+    val powerSave = rememberHolidayPowerSave()
+    val reducedMotion = remember(context) { isReducedMotionEnabled(context) }
+    return powerSave || reducedMotion || !com.mochyy.mochymusic.ui.utils.AppMotion.enabled
+}
+
+@Composable
 fun HolidayOverlay(
     modifier: Modifier = Modifier,
     playerProgress: () -> Float = { 0f },
 ) {
+    if (isSeasonalPausedBySystem()) return
     HolidayVectorOverlayContent(
         modifier = modifier,
         playerProgress = playerProgress,
@@ -1322,7 +1357,9 @@ fun HolidayPillSnowCap(
     alphaProvider: () -> Float = { 1f },
 ) {
     val activeHoliday by HolidayEngine.effectiveHoliday.collectAsState()
-    if (activeHoliday == Holiday.NONE) return
+    if (activeHoliday == Holiday.NONE || isSeasonalPausedBySystem()) return
+    // Avoid double snow caps when Mochy's native interactive snow Pile (OverlayHost) is active during Noel
+    if (activeHoliday == Holiday.CHRISTMAS && com.mochyy.mochymusic.ui.overlay.Overlay.stage != null) return
     val currentAlpha by rememberUpdatedState(alphaProvider)
     Spacer(
         modifier = modifier
@@ -1349,7 +1386,9 @@ fun HolidayDockOverlay(
 ) {
     val activeHoliday by HolidayEngine.effectiveHoliday.collectAsState()
     val intensity by HolidayEngine.intensity.collectAsState()
-    if (activeHoliday == Holiday.NONE) return
+    if (activeHoliday == Holiday.NONE || isSeasonalPausedBySystem()) return
+    // When native interactive Noel snow (OverlayHost + Pile + StackBodies) is active, let OverlayHost own the Dock snow pile
+    if (activeHoliday == Holiday.CHRISTMAS && com.mochyy.mochymusic.ui.overlay.Overlay.stage != null) return
 
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -1776,7 +1815,7 @@ fun HolidayBackgroundLayer(
     val activeHoliday by HolidayEngine.effectiveHoliday.collectAsState()
     val backdropEnabled by HolidayEngine.backdropEnabled.collectAsState()
     val intensity by HolidayEngine.intensity.collectAsState()
-    if (activeHoliday == Holiday.NONE || !backdropEnabled) return
+    if (activeHoliday == Holiday.NONE || !backdropEnabled || isSeasonalPausedBySystem()) return
 
     val palette = remember(activeHoliday, isDark) { activeHoliday.backdropPalette(isDark) }
     val atmosphereBmp = rememberHolidayAtmosphereBitmap(activeHoliday)
@@ -1878,7 +1917,7 @@ fun HolidayHeroBackdropOverlay(
     val activeHoliday by HolidayEngine.effectiveHoliday.collectAsState()
     val backdropEnabled by HolidayEngine.backdropEnabled.collectAsState()
     val intensity by HolidayEngine.intensity.collectAsState()
-    if (activeHoliday == Holiday.NONE || !backdropEnabled) return
+    if (activeHoliday == Holiday.NONE || !backdropEnabled || isSeasonalPausedBySystem()) return
 
     val atmosphereBmp = rememberHolidayAtmosphereBitmap(activeHoliday)
     val palette = remember(activeHoliday) { activeHoliday.backdropPalette(isDark = true) }

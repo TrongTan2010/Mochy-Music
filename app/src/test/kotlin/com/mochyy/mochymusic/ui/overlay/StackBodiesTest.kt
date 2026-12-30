@@ -86,6 +86,31 @@ class StackBodiesTest {
         assertTrue(pile.fullness > scooped)
     }
 
+    @Test
+    fun twoBallsStackIntoSnowmanOnNavBarWhenMiniPlayerDismissed() {
+        val snow = StackBodies(tallest = 5, seed = 2).apply {
+            shelves[0].solid = false
+            shelves[1].run {
+                left = 20f
+                top = Top + 72f
+                right = 380f
+                bottom = Top + 136f
+                radius = 32f
+                solid = true
+            }
+        }
+        repeat(2) {
+            val r = StackBodies.sizeFor(snow.standing)
+            val topY = snow.balls.filter { it.bond != null }.minOfOrNull { it.y - it.r } ?: (Top + 72f)
+            val ball = snow.scoop(200f, topY - r - 10f, r)
+            snow.run(0.2f)
+            snow.release(ball, 0f, 0f)
+            snow.run(1.2f)
+        }
+        assertEquals(2, snow.standing)
+        assertTrue(snow.balls.all { it.bond != null })
+    }
+
     private companion object {
         const val Top = 600f
     }

@@ -334,8 +334,9 @@ internal class StackBodies(private val tallest: Int = 7, seed: Int = 1) {
         }
         val up = turned(bond.upperX, bond.upperY, ball.angle)
         val low = lowerArm(bond)
-        val groundX = below?.x ?: (shelves[0].left + bond.lowerX)
-        val groundY = below?.y ?: shelves[0].top
+        val groundShelf = shelves[bond.shelfIndex.coerceIn(0, shelves.lastIndex)]
+        val groundX = below?.x ?: (groundShelf.left + bond.lowerX)
+        val groundY = below?.y ?: groundShelf.top
         val offX = ball.x + up.x - groundX - low.x
         val offY = ball.y + up.y - groundY - low.y
         val speedX = ball.vx - ball.spin * up.y - ((below?.vx ?: 0f) - (below?.spin ?: 0f) * low.y)
@@ -451,10 +452,11 @@ internal class StackBodies(private val tallest: Int = 7, seed: Int = 1) {
 
     private fun stickToShelf(ball: StackBall, c: Contact) {
         if (ball.bond != null || ball.held || ball.tumbled || c.ny > -0.9f) return
-        val shelf = shelves[0]
-        // only the mini player's top holds a stack, on the nav bar it would sit on the tabs
+        // Prefer the mini player's top when visible; fall back to the bottom nav bar when the mini player is dismissed
+        val targetIndex = if (shelves[0].solid) 0 else if (shelves[1].solid) 1 else return
+        val shelf = shelves[targetIndex]
         if (abs(ball.y + ball.r - shelf.top) > ball.r) return
-        ball.bond = StackBond(null, ball.x - shelf.left, 0f, 0f, ball.r * Pressed, ball.angle).also {
+        ball.bond = StackBond(null, ball.x - shelf.left, 0f, 0f, ball.r * Pressed, ball.angle, shelfIndex = targetIndex).also {
             // its own angle is where up is from now on
             ball.upright = ball.angle
         }.turnedBack(ball)
@@ -474,7 +476,7 @@ internal class StackBodies(private val tallest: Int = 7, seed: Int = 1) {
     // the arm is kept in the ball's own turn, or a ball that rolled first would be held by its side
     private fun StackBond.turnedBack(ball: StackBall): StackBond {
         val arm = turned(upperX, upperY, -ball.angle)
-        return StackBond(below, lowerX, lowerY, arm.x, arm.y, restAngle)
+        return StackBond(below, lowerX, lowerY, arm.x, arm.y, restAngle, shelfIndex)
     }
 
     private fun settle(ball: StackBall) {

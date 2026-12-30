@@ -8,28 +8,25 @@ import java.time.LocalDate
 
 class HolidayResolverTest {
 
-    @Test fun `detects Christmas between Dec 20 and Dec 26`() {
-        assertEquals(Holiday.CHRISTMAS, HolidayResolver.detectByDate(LocalDate.of(2026, 12, 20)))
+    @Test fun `detects Noel between Dec 1 and Jan 6`() {
+        assertEquals(Holiday.NONE, HolidayResolver.detectByDate(LocalDate.of(2026, 11, 30)))
+        assertEquals(Holiday.CHRISTMAS, HolidayResolver.detectByDate(LocalDate.of(2026, 12, 1)))
         assertEquals(Holiday.CHRISTMAS, HolidayResolver.detectByDate(LocalDate.of(2026, 12, 24)))
-        assertEquals(Holiday.CHRISTMAS, HolidayResolver.detectByDate(LocalDate.of(2026, 12, 26)))
-        assertEquals(Holiday.NONE, HolidayResolver.detectByDate(LocalDate.of(2026, 12, 27)))
+        assertEquals(Holiday.CHRISTMAS, HolidayResolver.detectByDate(LocalDate.of(2026, 12, 30)))
+        assertEquals(Holiday.CHRISTMAS, HolidayResolver.detectByDate(LocalDate.of(2026, 12, 31)))
+        assertEquals(Holiday.CHRISTMAS, HolidayResolver.detectByDate(LocalDate.of(2027, 1, 1)))
+        assertEquals(Holiday.CHRISTMAS, HolidayResolver.detectByDate(LocalDate.of(2027, 1, 6)))
+        assertEquals(Holiday.NONE, HolidayResolver.detectByDate(LocalDate.of(2027, 1, 7)))
     }
 
-    @Test fun `detects New Year between Dec 31 and Jan 2`() {
-        assertEquals(Holiday.NEW_YEAR, HolidayResolver.detectByDate(LocalDate.of(2026, 12, 31)))
-        assertEquals(Holiday.NEW_YEAR, HolidayResolver.detectByDate(LocalDate.of(2027, 1, 1)))
-        assertEquals(Holiday.NEW_YEAR, HolidayResolver.detectByDate(LocalDate.of(2027, 1, 2)))
-        assertEquals(Holiday.NONE, HolidayResolver.detectByDate(LocalDate.of(2027, 1, 3)))
-    }
-
-    @Test fun `detects Lunar New Year Tet 2026 to 2030`() {
-        // 2026 Tet: Feb 17 -> active Feb 15..Feb 21
-        assertEquals(Holiday.TET, HolidayResolver.detectByDate(LocalDate.of(2026, 2, 15)))
-        assertEquals(Holiday.TET, HolidayResolver.detectByDate(LocalDate.of(2026, 2, 17)))
-        assertEquals(Holiday.TET, HolidayResolver.detectByDate(LocalDate.of(2026, 2, 21)))
-        // 2027 Tet: Feb 6
+    @Test fun `detects Lunar New Year Tet 2027 exact window Jan 20 to Feb 12`() {
+        assertEquals(Holiday.NONE, HolidayResolver.detectByDate(LocalDate.of(2027, 1, 19)))
+        assertEquals(Holiday.TET, HolidayResolver.detectByDate(LocalDate.of(2027, 1, 20)))
         assertEquals(Holiday.TET, HolidayResolver.detectByDate(LocalDate.of(2027, 2, 6)))
-        // 2030 Tet: Feb 3
+        assertEquals(Holiday.TET, HolidayResolver.detectByDate(LocalDate.of(2027, 2, 12)))
+        assertEquals(Holiday.NONE, HolidayResolver.detectByDate(LocalDate.of(2027, 2, 13)))
+        // Also covers 2026 and 2030 Tet windows
+        assertEquals(Holiday.TET, HolidayResolver.detectByDate(LocalDate.of(2026, 2, 17)))
         assertEquals(Holiday.TET, HolidayResolver.detectByDate(LocalDate.of(2030, 2, 3)))
     }
 
