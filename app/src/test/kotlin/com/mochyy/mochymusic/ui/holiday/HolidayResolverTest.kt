@@ -124,29 +124,63 @@ class HolidayResolverTest {
     @Test fun `matches Google Calendar Vietnamese and English holiday titles accurately`() {
         assertEquals(Holiday.NEW_YEAR, GoogleCalendarHolidaySync.matchCalendarEventTitle("Đêm giao thừa"))
         assertEquals(Holiday.NEW_YEAR, GoogleCalendarHolidaySync.matchCalendarEventTitle("Tết dương lịch"))
+        assertEquals(Holiday.NEW_YEAR, GoogleCalendarHolidaySync.matchCalendarEventTitle("ngày nghỉ Tết dương lịch"))
         assertEquals(Holiday.NEW_YEAR, GoogleCalendarHolidaySync.matchCalendarEventTitle("New Year's Day"))
+        assertEquals(Holiday.TET, GoogleCalendarHolidaySync.matchCalendarEventTitle("Tết"))
+        assertEquals(Holiday.TET, GoogleCalendarHolidaySync.matchCalendarEventTitle("Tết đêm giao thừa"))
         assertEquals(Holiday.TET, GoogleCalendarHolidaySync.matchCalendarEventTitle("Tết Nguyên Đán"))
         assertEquals(Holiday.TET, GoogleCalendarHolidaySync.matchCalendarEventTitle("Mùng 1 Tết"))
         assertEquals(Holiday.TET, GoogleCalendarHolidaySync.matchCalendarEventTitle("Lunar New Year"))
-        assertEquals(Holiday.CHRISTMAS, GoogleCalendarHolidaySync.matchCalendarEventTitle("Lễ Giáng sinh"))
+        assertEquals(Holiday.CHRISTMAS, GoogleCalendarHolidaySync.matchCalendarEventTitle("Giáng sinh/Nôen"))
+        assertEquals(Holiday.CHRISTMAS, GoogleCalendarHolidaySync.matchCalendarEventTitle("Đêm Giáng sinh"))
         assertEquals(Holiday.VALENTINE, GoogleCalendarHolidaySync.matchCalendarEventTitle("Ngày Lễ Tình Nhân (Valentine)"))
         assertEquals(Holiday.MID_AUTUMN, GoogleCalendarHolidaySync.matchCalendarEventTitle("Tết Trung Thu"))
         assertEquals(Holiday.HALLOWEEN, GoogleCalendarHolidaySync.matchCalendarEventTitle("Halloween"))
+        // Compensatory working days & unrelated titles must never trigger holiday effects
+        assertNull(GoogleCalendarHolidaySync.matchCalendarEventTitle("Ngày làm việc (Tết Nguyên Đán)"))
         assertNull(GoogleCalendarHolidaySync.matchCalendarEventTitle("Họp nhóm dự án"))
     }
 
-    @Test fun `Google Calendar snapshot activates New Year on Dec 30 when Dec 31 and Jan 1 events exist`() {
+    @Test fun `parses official Google Calendar Vietnam ICS feed and activates New Year on Dec 30`() {
+        val sampleIcs = """
+            BEGIN:VCALENDAR
+            BEGIN:VEVENT
+            DTSTART;VALUE=DATE:20261225
+            SUMMARY:Giáng sinh/Nôen
+            END:VEVENT
+            BEGIN:VEVENT
+            DTSTART;VALUE=DATE:20261231
+            SUMMARY:Đêm giao thừa
+            END:VEVENT
+            BEGIN:VEVENT
+            DTSTART;VALUE=DATE:20270101
+            SUMMARY:Tết dương lịch
+            END:VEVENT
+            BEGIN:VEVENT
+            DTSTART;VALUE=DATE:20270205
+            SUMMARY:Tết đêm giao thừa
+            END:VEVENT
+            BEGIN:VEVENT
+            DTSTART;VALUE=DATE:20270206
+            SUMMARY:Tết Nguyên Đán
+            END:VEVENT
+            BEGIN:VEVENT
+            DTSTART;VALUE=DATE:20270214
+            SUMMARY:Ngày làm việc (Tết Nguyên Đán)
+            END:VEVENT
+            END:VCALENDAR
+        """.trimIndent()
         val today = LocalDate.of(2026, 12, 30)
-        val events = listOf(
-            CalendarHolidayEvent("Đêm giao thừa", Holiday.NEW_YEAR, LocalDate.of(2026, 12, 31), "Ngày lễ ở Việt Nam"),
-            CalendarHolidayEvent("Tết dương lịch", Holiday.NEW_YEAR, LocalDate.of(2027, 1, 1), "Ngày lễ ở Việt Nam"),
-            CalendarHolidayEvent("Tết Nguyên Đán", Holiday.TET, LocalDate.of(2027, 2, 6), "Ngày lễ ở Việt Nam"),
-        )
+        val events = GoogleCalendarHolidaySync.parseGoogleCalendarIcs(sampleIcs, today = today)
+        assertEquals(5, events.size)
         val snap = GoogleCalendarHolidaySync.resolveSnapshotFromEvents(events, today = today)
         assertEquals(Holiday.NEW_YEAR, snap.activeHoliday)
         assertEquals(Holiday.NEW_YEAR, HolidayResolver.resolve(HolidayMode.Auto, today = today, calendarHoliday = snap.activeHoliday))
-        assertEquals(3, snap.upcomingEvents.size)
-        val summary = GoogleCalendarHolidaySync.formatUpcomingSummary(snap, today = today, vi = true)
-        assertTrue("Expected Vietnamese countdown summary, got $summary", summary != null && summary.contains("Đêm giao thừa") && summary.contains("ngày mai"))
+
+        // On Jan 20, 2027 (17 days before Tet), Google Calendar Tet events activate Holiday.TET
+        val tetLeadDay = LocalDate.of(2027, 1, 20)
+        val tetEvents = GoogleCalendarHolidaySync.parseGoogleCalendarIcs(sampleIcs, today = tetLeadDay)
+        val tetSnap = GoogleCalendarHolidaySync.resolveSnapshotFromEvents(tetEvents, today = tetLeadDay)
+        assertEquals(Holiday.TET, tetSnap.activeHoliday)
     }
 }

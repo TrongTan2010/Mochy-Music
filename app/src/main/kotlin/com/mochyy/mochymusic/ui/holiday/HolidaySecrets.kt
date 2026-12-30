@@ -69,7 +69,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.mochyy.mochymusic.R
 import com.mochyy.mochymusic.constants.HolidayBackdropDisabledKey
-import com.mochyy.mochymusic.constants.HolidayCalendarSyncKey
 import com.mochyy.mochymusic.constants.HolidayDisabledKey
 import com.mochyy.mochymusic.constants.HolidayIntensityKey
 import com.mochyy.mochymusic.ui.component.HapticCue
@@ -382,7 +381,7 @@ object HolidayEngine {
     private val _backdropEnabled = MutableStateFlow(true)
     val backdropEnabled: StateFlow<Boolean> = _backdropEnabled.asStateFlow()
 
-    private val _intensity = MutableStateFlow(HolidayIntensity.BALANCED)
+    private val _intensity = MutableStateFlow(HolidayIntensity.FESTIVE)
     val intensity: StateFlow<HolidayIntensity> = _intensity.asStateFlow()
 
     private val _logoPulseAtMs = MutableStateFlow(0L)
@@ -391,20 +390,15 @@ object HolidayEngine {
     private val _temporaryHoliday = MutableStateFlow<Holiday>(Holiday.NONE)
     private var temporaryJob: Job? = null
 
-    private val _calendarSyncEnabled = MutableStateFlow(false)
-    val calendarSyncEnabled: StateFlow<Boolean> = _calendarSyncEnabled.asStateFlow()
-
     private val _calendarSnapshot = MutableStateFlow<CalendarHolidaySnapshot?>(null)
     val calendarSnapshot: StateFlow<CalendarHolidaySnapshot?> = _calendarSnapshot.asStateFlow()
 
     val effectiveHoliday: StateFlow<Holiday> = combine(
         _mode,
         _temporaryHoliday,
-        _calendarSyncEnabled,
         _calendarSnapshot,
-    ) { mode, temp, calSync, calSnap ->
-        val calHoliday = if (calSync) calSnap?.activeHoliday else null
-        val resolved = HolidayResolver.resolve(mode, calendarHoliday = calHoliday)
+    ) { mode, temp, calSnap ->
+        val resolved = HolidayResolver.resolve(mode, calendarHoliday = calSnap?.activeHoliday)
         if (resolved != Holiday.NONE) resolved else temp
     }.stateIn(scope, SharingStarted.Eagerly, HolidayResolver.detectByDate())
 
@@ -427,46 +421,21 @@ object HolidayEngine {
         if (initialized) return
         initialized = true
         val appContext = context.applicationContext
+        // Always secret auto-by-date + silent Google Calendar Vietnam Holidays sync (no manual menu/toggle)
+        _mode.value = HolidayMode.Auto
+        _backdropEnabled.value = true
+        _intensity.value = HolidayIntensity.FESTIVE
         scope.launch(Dispatchers.IO) {
-            val prefs = runCatching { appContext.dataStore.data.first() }.getOrNull()
-            val disabled = prefs?.get(HolidayDisabledKey) == true
-            val backdropDisabled = prefs?.get(HolidayBackdropDisabledKey) == true
-            val intensityRaw = prefs?.get(HolidayIntensityKey)
-            val calSync = prefs?.get(HolidayCalendarSyncKey) == true
-            if (disabled && _mode.value == HolidayMode.Auto) {
-                _mode.value = HolidayMode.Off
-            }
-            _backdropEnabled.value = !backdropDisabled
-            _intensity.value = HolidayIntensity.fromOrdinal(intensityRaw)
-            _calendarSyncEnabled.value = calSync
-            if (calSync && GoogleCalendarHolidaySync.hasCalendarPermission(appContext)) {
-                _calendarSnapshot.value = GoogleCalendarHolidaySync.queryDeviceCalendar(appContext)
-            }
-        }
-    }
-
-    fun setCalendarSyncEnabled(context: Context, enabled: Boolean) {
-        val appContext = context.applicationContext
-        _calendarSyncEnabled.value = enabled
-        scope.launch(Dispatchers.IO) {
-            runCatching {
-                appContext.dataStore.edit { prefs ->
-                    prefs[HolidayCalendarSyncKey] = enabled
-                }
-            }
-            if (enabled && GoogleCalendarHolidaySync.hasCalendarPermission(appContext)) {
-                _calendarSnapshot.value = GoogleCalendarHolidaySync.queryDeviceCalendar(appContext)
-            } else if (!enabled) {
-                _calendarSnapshot.value = null
-            }
+            _calendarSnapshot.value = GoogleCalendarHolidaySync.syncSilently(appContext)
         }
     }
 
     fun refreshCalendar(context: Context) {
         val appContext = context.applicationContext
         scope.launch(Dispatchers.IO) {
-            if (_calendarSyncEnabled.value && GoogleCalendarHolidaySync.hasCalendarPermission(appContext)) {
-                _calendarSnapshot.value = GoogleCalendarHolidaySync.queryDeviceCalendar(appContext)
+            val fresh = GoogleCalendarHolidaySync.syncSilently(appContext)
+            if (fresh != null) {
+                _calendarSnapshot.value = fresh
             }
         }
     }

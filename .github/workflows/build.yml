@@ -151,16 +151,17 @@ jobs:
           cp apk-generated/packs/mochy-spotify.mochypck release-assets/mochy-spotify.mochypck
           cp apk-generated/packs/mochy-soundcloud.mochypck release-assets/mochy-soundcloud.mochypck
           TAG="v1.10.13"
-          TITLE="Mochy Music v1.10.13 (Kết nối Google Lịch tự đồng bộ ngày lễ + Tết Dương lịch 30/12–02/01 pháo hoa giao thừa)"
-          NOTES="Mochy Music v1.10.13 (${GITHUB_SHA::8}) — Đồng bộ trực tiếp ngày lễ từ Google Lịch trên máy & bổ sung Tết Dương lịch / Đêm giao thừa:
+          TITLE="Mochy Music v1.10.13 (Secret theo mùa hoàn toàn ẩn, tự đồng bộ ngầm Google Lịch VN & Tết Dương lịch 30/12–02/01)"
+          NOTES="Mochy Music v1.10.13 (${GITHUB_SHA::8}) — Hiệu ứng mùa chuẩn secret (không menu, không công tắc — đến ngày tự xuất hiện) + đồng bộ ngầm trực tiếp với Google Lịch Việt Nam:
 
-          • KẾT NỐI GOOGLE LỊCH (Cài đặt → Tùy biến → Hiệu ứng theo mùa → Kết nối Google Lịch):
-            - Đọc trực tiếp sự kiện ngày lễ từ ứng dụng Google Lịch (CalendarProvider, gồm lịch Ngày lễ ở Việt Nam & lịch cá nhân) sau khi cấp quyền READ_CALENDAR — 100% nội bộ trên máy, không cần đăng nhập OAuth.
-            - Tự nhận diện Đêm giao thừa, Tết dương lịch, Tết Nguyên Đán, Giáng sinh, Valentine, Trung Thu, Halloween (tiếng Việt & tiếng Anh) và hiển thị đếm ngược ngày lễ sắp tới ngay trong thẻ Tùy biến.
-          • TẾT DƯƠNG LỊCH & ĐÊM GIAO THỪA (30/12 – 02/01):
-            - Không còn bị Noel che mất dịp cuối năm: từ 30/12 đến 02/01 tự động chuyển sang Tết Dương lịch với pháo hoa giao thừa PathMeasure & chạm vùng trống bắn thêm pháo hoa.
-            - Thêm tùy chọn xem thử trực tiếp 'Tết DL' ngay trên thanh Chế độ mùa (Tự động | Noel | Tết DL | Tết ÂL).
-          • Giữ nguyên toàn bộ cải tiến Noel (vo/lăn/chồng cầu tuyết, hết viền góc bo tròn) và Tết ÂL (hoa mai/đào/lá lộc non đọng mép ngoài không che chữ, 96 hạt dày đặc).
+          • 100% SECRET — KHÔNG CÓ TÙY CHỌN TRONG CÀI ĐẶT:
+            - Xóa sạch thẻ Hiệu ứng theo mùa khỏi Cài đặt → Tùy biến; đến đúng ngày lễ hiệu ứng tự bật ở mật độ đẹp sẵn, tự dừng khi app chạy nền, bật Tiết kiệm pin hoặc Giảm chuyển động.
+          • TỰ ĐỒNG BỘ NGẦM GOOGLE LỊCH VIỆT NAM (không cần quyền READ_CALENDAR, không cần đăng nhập):
+            - Tự tải & cache 24h lịch công khai chính thức của Google Calendar 'Ngày lễ ở Việt Nam' (vi.vietnamese#holiday@group.v.calendar.google.com), tự lọc bỏ ngày làm bù ('Ngày làm việc (Tết Nguyên Đán)') và có fallback lịch tích hợp khi offline.
+          • CÁC MÙA TỰ KÍCH HOẠT ĐÚNG NGÀY:
+            - Tết Dương lịch / Đêm giao thừa (30/12 – 02/01): pháo hoa giao thừa PathMeasure & chạm vùng trống bắn thêm pháo hoa.
+            - Noel (01/12 – 29/12 & 03/01 – 06/01): tuyết 3 lớp tương tác, giữ/lăn vo cầu tuyết xoay vân 3D, ném vỡ tung & chồng 2 quả thành người tuyết.
+            - Tết Nguyên Đán (20/01 – 12/02): 96 hạt hoa mai, hoa đào & lá lộc non vẽ bằng Path, đọng mép ngoài Mini Player / Live Capsule / thanh điều hướng (vuốt hất bay lên, không che chữ) + chạm vùng trống bắn pháo hoa nhỏ.
           • Giữ cố định versionCode = 11002 để nâng/hạ cấp trực tiếp không mất dữ liệu."
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \
             --title "$TITLE" \

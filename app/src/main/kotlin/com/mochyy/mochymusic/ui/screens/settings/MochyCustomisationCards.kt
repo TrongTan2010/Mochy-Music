@@ -2,13 +2,9 @@
 
 package com.mochyy.mochymusic.ui.screens.settings
 
-import android.Manifest
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,12 +20,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -73,7 +67,6 @@ import java.util.Locale
 
 internal const val AppLookHighlightKey = "App UI looks"
 internal const val MiniPlayerHighlightKey = "Mini player styles"
-internal const val SeasonalEffectsHighlightKey = "Seasonal effects"
 
 internal fun customVi(): Boolean = Locale.getDefault().language.equals("vi", ignoreCase = true)
 
@@ -847,193 +840,5 @@ internal fun MiniPlayerCustomiseCard(
             checked = showNext,
             onCheckedChange = setShowNext,
         )
-    }
-}
-
-/** Built-in Seasonal Effects switch, Google Calendar sync & mode picker inside Customise */
-@Composable
-internal fun SeasonalEffectsCustomiseCard(
-    modifier: Modifier = Modifier,
-) {
-    val vi = customVi()
-    val context = LocalContext.current
-    val mode by com.mochyy.mochymusic.ui.holiday.HolidayEngine.mode.collectAsState()
-    val effective by com.mochyy.mochymusic.ui.holiday.HolidayEngine.effectiveHoliday.collectAsState()
-    val intensity by com.mochyy.mochymusic.ui.holiday.HolidayEngine.intensity.collectAsState()
-    val calendarSyncEnabled by com.mochyy.mochymusic.ui.holiday.HolidayEngine.calendarSyncEnabled.collectAsState()
-    val calendarSnapshot by com.mochyy.mochymusic.ui.holiday.HolidayEngine.calendarSnapshot.collectAsState()
-    val pausedBySystem = com.mochyy.mochymusic.ui.holiday.isSeasonalPausedBySystem()
-    val enabled = mode != com.mochyy.mochymusic.ui.holiday.HolidayMode.Off
-    val hasCalendarPerm = com.mochyy.mochymusic.ui.holiday.GoogleCalendarHolidaySync.hasCalendarPermission(context)
-    val todaySeason = remember(calendarSyncEnabled, calendarSnapshot) {
-        val calHoliday = if (calendarSyncEnabled) calendarSnapshot?.activeHoliday else null
-        com.mochyy.mochymusic.ui.holiday.HolidayResolver.resolve(
-            com.mochyy.mochymusic.ui.holiday.HolidayMode.Auto,
-            calendarHoliday = calHoliday,
-        )
-    }
-
-    LaunchedEffect(calendarSyncEnabled, hasCalendarPerm) {
-        if (calendarSyncEnabled && hasCalendarPerm) {
-            com.mochyy.mochymusic.ui.holiday.HolidayEngine.refreshCalendar(context)
-        }
-    }
-
-    val calendarPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission(),
-    ) { granted ->
-        if (granted) {
-            com.mochyy.mochymusic.ui.holiday.HolidayEngine.setCalendarSyncEnabled(context, true)
-        } else {
-            com.mochyy.mochymusic.ui.holiday.HolidayEngine.setCalendarSyncEnabled(context, false)
-        }
-    }
-
-    val selectedModeIndex = when (val currentMode = mode) {
-        com.mochyy.mochymusic.ui.holiday.HolidayMode.Auto -> 0
-        is com.mochyy.mochymusic.ui.holiday.HolidayMode.Force -> when (currentMode.holiday) {
-            com.mochyy.mochymusic.ui.holiday.Holiday.CHRISTMAS -> 1
-            com.mochyy.mochymusic.ui.holiday.Holiday.NEW_YEAR -> 2
-            com.mochyy.mochymusic.ui.holiday.Holiday.TET -> 3
-            else -> 0
-        }
-        com.mochyy.mochymusic.ui.holiday.HolidayMode.Off -> 0
-    }
-
-    val calendarSummary = remember(calendarSnapshot, vi) {
-        com.mochyy.mochymusic.ui.holiday.GoogleCalendarHolidaySync.formatUpcomingSummary(calendarSnapshot, vi = vi)
-    }
-
-    val statusText = when {
-        !enabled -> if (vi) "Đang tắt" else "Disabled"
-        pausedBySystem -> if (vi) {
-            "Đang tạm dừng do bật Tiết kiệm pin hoặc Giảm chuyển động"
-        } else {
-            "Paused while Battery Saver or Reduced Motion is enabled"
-        }
-        mode == com.mochyy.mochymusic.ui.holiday.HolidayMode.Auto -> if (vi) {
-            val calTag = if (calendarSyncEnabled && calendarSnapshot?.activeEventTitle != null) {
-                " · theo Google Lịch: ${calendarSnapshot?.activeEventTitle}"
-            } else ""
-            "Tự động (hôm nay: ${todaySeason.localizedName(true)}$calTag) · Noel 01/12–29/12 · Tết DL 30/12–02/01 · Tết ÂL 20/01–12/02"
-        } else {
-            val calTag = if (calendarSyncEnabled && calendarSnapshot?.activeEventTitle != null) {
-                " · Google Calendar: ${calendarSnapshot?.activeEventTitle}"
-            } else ""
-            "Auto (today: ${todaySeason.localizedName(false)}$calTag) · Noel Dec 1–29 · New Year Dec 30–Jan 2 · Tet Jan 20–Feb 12"
-        }
-        else -> if (vi) {
-            "Đang xem thử: ${effective.localizedName(true)} · Noel 01/12–29/12 · Tết DL 30/12–02/01 · Tết ÂL 20/01–12/02"
-        } else {
-            "Previewing: ${effective.localizedName(false)} · Noel Dec 1–29 · New Year Dec 30–Jan 2 · Tet Jan 20–Feb 12"
-        }
-    }
-
-    val calendarToggleSubtitle = when {
-        calendarSyncEnabled && hasCalendarPerm && calendarSummary != null ->
-            if (vi) "Google Lịch: $calendarSummary" else "Google Calendar: $calendarSummary"
-        calendarSyncEnabled && hasCalendarPerm ->
-            if (vi) "Đã kết nối Google Lịch (không có ngày lễ trong 45 ngày tới)" else "Connected to Google Calendar (no holidays in next 45 days)"
-        else ->
-            if (vi) "Đọc trực tiếp ngày lễ từ app Google Lịch trên máy (Đêm giao thừa, Tết DL, Tết ÂL, Noel…)" else "Read holiday events directly from your device's Google Calendar app"
-    }
-
-    LabCard(padding = 18.dp, modifier = modifier) {
-        Text(
-            text = if (vi) "Hiệu ứng theo mùa" else "Seasonal effects",
-            fontFamily = InterFontFamily,
-            fontWeight = FontWeight.Bold,
-            fontSize = 19.sp,
-            letterSpacing = (-0.02).em,
-            color = LabColors.Primary,
-        )
-        Text(
-            text = statusText,
-            fontFamily = InterFontFamily,
-            fontWeight = FontWeight.Medium,
-            fontSize = 12.sp,
-            color = LabColors.Secondary,
-            modifier = Modifier.padding(top = 2.dp),
-        )
-        Spacer(Modifier.height(10.dp))
-        LabToggleRow(
-            title = if (vi) "Bật hiệu ứng theo mùa (tự đổi theo ngày)" else "Enable seasonal effects (auto by date)",
-            checked = enabled,
-            onCheckedChange = { on ->
-                com.mochyy.mochymusic.ui.holiday.HolidayEngine.setMode(
-                    context,
-                    if (on) com.mochyy.mochymusic.ui.holiday.HolidayMode.Auto
-                    else com.mochyy.mochymusic.ui.holiday.HolidayMode.Off,
-                )
-            },
-        )
-        if (enabled) {
-            LabToggleRow(
-                title = if (vi) "Kết nối Google Lịch" else "Sync with Google Calendar",
-                subtitle = calendarToggleSubtitle,
-                checked = calendarSyncEnabled && hasCalendarPerm,
-                onCheckedChange = { turnOn ->
-                    if (!turnOn) {
-                        com.mochyy.mochymusic.ui.holiday.HolidayEngine.setCalendarSyncEnabled(context, false)
-                    } else if (com.mochyy.mochymusic.ui.holiday.GoogleCalendarHolidaySync.hasCalendarPermission(context)) {
-                        com.mochyy.mochymusic.ui.holiday.HolidayEngine.setCalendarSyncEnabled(context, true)
-                    } else {
-                        calendarPermissionLauncher.launch(Manifest.permission.READ_CALENDAR)
-                    }
-                },
-            )
-            Spacer(Modifier.height(10.dp))
-            Text(
-                text = if (vi) "Chế độ mùa" else "Season mode",
-                fontFamily = InterFontFamily,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 13.sp,
-                color = LabColors.Primary,
-            )
-            Spacer(Modifier.height(8.dp))
-            SegmentedChoiceStrip(
-                options = if (vi) listOf("Tự động", "Noel", "Tết DL", "Tết ÂL") else listOf("Auto", "Noel", "New Year", "Tet"),
-                selectedIndex = selectedModeIndex,
-                onSelect = { idx ->
-                    val next = when (idx) {
-                        1 -> com.mochyy.mochymusic.ui.holiday.HolidayMode.Force(com.mochyy.mochymusic.ui.holiday.Holiday.CHRISTMAS)
-                        2 -> com.mochyy.mochymusic.ui.holiday.HolidayMode.Force(com.mochyy.mochymusic.ui.holiday.Holiday.NEW_YEAR)
-                        3 -> com.mochyy.mochymusic.ui.holiday.HolidayMode.Force(com.mochyy.mochymusic.ui.holiday.Holiday.TET)
-                        else -> com.mochyy.mochymusic.ui.holiday.HolidayMode.Auto
-                    }
-                    com.mochyy.mochymusic.ui.holiday.HolidayEngine.setMode(context, next)
-                },
-            )
-            Spacer(Modifier.height(12.dp))
-            Text(
-                text = if (vi) "Mật độ hiệu ứng" else "Effect density",
-                fontFamily = InterFontFamily,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 13.sp,
-                color = LabColors.Primary,
-            )
-            Spacer(Modifier.height(8.dp))
-            val levels = com.mochyy.mochymusic.ui.holiday.HolidayIntensity.entries
-            SegmentedChoiceStrip(
-                options = levels.map { it.label(vi) },
-                selectedIndex = levels.indexOf(intensity).coerceAtLeast(0),
-                onSelect = { idx ->
-                    com.mochyy.mochymusic.ui.holiday.HolidayEngine.setIntensity(context, levels[idx])
-                },
-            )
-            Spacer(Modifier.height(10.dp))
-            Text(
-                text = if (vi) {
-                    "Noel: giữ trên mép tuyết để vo & lăn cầu tuyết, ném mạnh vỡ tung hoặc chồng 2 quả thành người tuyết.\nTết DL: pháo hoa giao thừa & năm mới rực rỡ, chạm vùng trống bắn thêm pháo hoa.\nTết ÂL: hoa mai, hoa đào & lá lộc non đọng trên mép ngoài — vuốt qua hất bay lên, chạm vùng trống bắn pháo hoa nhỏ."
-                } else {
-                    "Noel: hold snow to roll a snowball, throw fast to shatter, or stack 2 balls into a snowman.\nNew Year: festive fireworks across the sky; tap empty space for extra bursts.\nTet: Path-drawn blossoms & spring leaves perch on top rims — swipe to lift, tap empty space for mini fireworks."
-                },
-                fontFamily = InterFontFamily,
-                fontWeight = FontWeight.Normal,
-                fontSize = 11.5.sp,
-                lineHeight = 16.sp,
-                color = LabColors.Secondary,
-            )
-        }
     }
 }

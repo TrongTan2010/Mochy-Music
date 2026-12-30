@@ -212,7 +212,6 @@ internal val SettingsIndex = listOf(
     SettingsEntry("Element blur", "Customisation", "customisation_settings", "lyrics line blur cover zoom title morph menu page wipe"),
     SettingsEntry("Animation", "Customisation", "customisation_settings", "transition motion off reduce disable"),
     SettingsEntry("Animation speed", "Customisation", "customisation_settings", "faster slower duration scale motion"),
-    SettingsEntry(SeasonalEffectsHighlightKey, "Customisation", "customisation_settings", "seasonal holiday noel christmas snow snowman tet blossom tuyet nguoi tuyet hoa dao hoa mai mua", R.string.customise_seasonal_effects),
     SettingsEntry("Bounce effect", "Customisation", "customisation_settings", "bounce spring overscroll elastic touch press ios coloros nay dan hoi lo xo cuon cham", R.string.customise_bounce_title),
     SettingsEntry("Animation curves", "Customisation", com.mochyy.mochymusic.ui.screens.gesture.MotionCurvesRoute, "curve easing bezier spring bounce smooth sheets player pages bars tabs taps fades motion ios"),
     SettingsEntry("Swipe a page to close", "Customisation", "customisation_settings", "swipe page close back follow finger cover playlist album shrink minimize gesture predictive"),

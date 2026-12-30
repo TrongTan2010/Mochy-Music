@@ -145,7 +145,6 @@ private enum class CustomiseSection(@StringRes val titleRes: Int, val keys: List
     LIQUID_GLASS(R.string.customise_liquid_glass, listOf(LiquidGlassHighlightKey, GlassPopupsHighlightKey, GlassControlsHighlightKey), "liquid glass pearmochy popup drop menu buttons lens switch slider segments frosted crystal kinh long giot kinh thau kinh"),
     ELEMENT_BLUR(R.string.customise_element_blur, listOf("Element blur"), "element blur lyrics lines cover zoom titles menus page swipes"),
     ANIMATION(R.string.appearance_animation, listOf("Animation", "Animation speed"), "animation speed motion transitions off faster slower curves spring bounce easing smooth"),
-    SEASONAL(R.string.customise_seasonal_effects, listOf(com.mochyy.mochymusic.ui.screens.settings.SeasonalEffectsHighlightKey), "seasonal holiday snow christmas noel snowman tet blossom mua tuyet nguoi tuyet hoa dao hoa mai"),
     BOUNCE(R.string.customise_bounce_title, listOf(BounceHighlightKey, "Bounce intensity"), "bounce spring overscroll elastic touch press ios coloros nay dan hoi lo xo cuon cham"),
     PAGE_SWIPE(R.string.customise_page_follows, listOf("Swipe a page to close"), "swipe page close back follow finger cover playlist album shrink minimize gesture predictive"),
     EDGE_BOUNCE(R.string.customise_edge_bounce, listOf("Edge bounce"), "edge bounce rubber band overscroll stretch top bottom cover zoom hero scroll spring"),
@@ -437,7 +436,6 @@ private fun CustomiseSectionContent(
         CustomiseSection.LIQUID_GLASS -> LiquidGlassSection()
         CustomiseSection.ELEMENT_BLUR -> ElementBlurSection()
         CustomiseSection.ANIMATION -> AnimationSection(onOpenCurves = onOpenCurves)
-        CustomiseSection.SEASONAL -> com.mochyy.mochymusic.ui.screens.settings.SeasonalEffectsCustomiseCard()
         CustomiseSection.BOUNCE -> BounceSection()
         CustomiseSection.PAGE_SWIPE -> PageSwipeSection()
         CustomiseSection.EDGE_BOUNCE -> EdgeBounceSection()
