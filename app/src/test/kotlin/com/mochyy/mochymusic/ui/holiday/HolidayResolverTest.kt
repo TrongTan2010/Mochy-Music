@@ -82,7 +82,7 @@ class HolidayResolverTest {
             assertTrue("${holiday.name} should expose at least 2 vector drawables", resIds.size >= 2)
         }
         assertEquals(6, Holiday.TET.vectorDrawableResIds().size)
-        assertEquals(62, Holiday.TET.maxParticles)
+        assertEquals(96, Holiday.TET.maxParticles)
         assertTrue(Holiday.TET.usesFullColorSprites())
         assertTrue(!Holiday.CHRISTMAS.usesFullColorSprites())
         assertTrue(Holiday.TET.supportsTapSparks())
