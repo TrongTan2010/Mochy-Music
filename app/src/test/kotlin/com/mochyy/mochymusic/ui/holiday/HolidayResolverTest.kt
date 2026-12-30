@@ -31,7 +31,8 @@ class HolidayResolverTest {
     }
 
     @Test fun `detects Valentine, Mid-Autumn, and Halloween`() {
-        assertEquals(Holiday.VALENTINE, HolidayResolver.detectByDate(LocalDate.of(2026, 2, 14)))
+        // In 2027, Tet ends on Feb 12 so Feb 14 cleanly resolves to Valentine
+        assertEquals(Holiday.VALENTINE, HolidayResolver.detectByDate(LocalDate.of(2027, 2, 14)))
         assertEquals(Holiday.MID_AUTUMN, HolidayResolver.detectByDate(LocalDate.of(2026, 9, 25)))
         assertEquals(Holiday.MID_AUTUMN, HolidayResolver.detectByDate(LocalDate.of(2026, 9, 23)))
         assertEquals(Holiday.HALLOWEEN, HolidayResolver.detectByDate(LocalDate.of(2026, 10, 30)))
@@ -81,7 +82,7 @@ class HolidayResolverTest {
             assertTrue("${holiday.name} should expose at least 2 vector drawables", resIds.size >= 2)
         }
         assertEquals(6, Holiday.TET.vectorDrawableResIds().size)
-        assertEquals(36, Holiday.TET.maxParticles)
+        assertEquals(62, Holiday.TET.maxParticles)
         assertTrue(Holiday.TET.usesFullColorSprites())
         assertTrue(!Holiday.CHRISTMAS.usesFullColorSprites())
         assertTrue(Holiday.TET.supportsTapSparks())

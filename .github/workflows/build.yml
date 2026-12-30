@@ -145,18 +145,21 @@ jobs:
           set -euo pipefail
           mkdir -p release-assets
           ARM64_APK=$(ls app/build/outputs/apk/arm64Foss/release/*.apk | head -n 1)
-          cp "$ARM64_APK" release-assets/MochyMusic-v1.10.10_arm64-v8a.apk
+          cp "$ARM64_APK" release-assets/MochyMusic-v1.10.11_arm64-v8a.apk
           cp apk-generated/packs/mochy-spotify.mochypck release-assets/mochy-spotify.mochypck
           cp apk-generated/packs/mochy-soundcloud.mochypck release-assets/mochy-soundcloud.mochypck
-          TAG="v1.10.10"
-          TITLE="Mochy Music v1.10.10 (Giai đoạn 1 — Hiệu ứng Noel tương tác: tuyết rơi nhiều lớp, vo quả cầu, ném & chồng 2 quả thành người tuyết)"
-          NOTES="Mochy Music v1.10.10 (${GITHUB_SHA::8}) — Giai đoạn 1 (NOEL 01/12 – 06/01) lấy cảm hứng từ hiệu ứng tuyết tương tác, tận dụng engine OverlaySurface chạy luồng riêng của Mochy cho độ mượt tối đa trên Redmi tầm trung:
+          TAG="v1.10.11"
+          TITLE="Mochy Music v1.10.11 (Hiệu ứng Noel & Tết chuẩn đồ họa Demo: tuyết 3 lớp, cầu tuyết xoay vỡ tung + hoa mai/đào/lá lộc non dày đặc)"
+          NOTES="Mochy Music v1.10.11 (${GITHUB_SHA::8}) — Port trọn bộ chất lượng đồ họa đã duyệt từ bản Demo vào Mochy Music (cả giao diện Sáng & Tối, mượt trên Redmi tầm trung):
 
-          • Tuyết rơi nhiều lớp xa gần tự vẽ bằng Canvas (64 bông hoa tuyết & hạt tuyết có viền mờ mảnh nên rõ nét trên cả giao diện Sáng & Tối).
-          • Tuyết đọng tự nhiên theo cột (Pile) trên mép Mini Player và thanh điều hướng dưới (Navigation Bar).
-          • Chạm giữ trên mép tuyết (Mini Player hoặc thanh điều hướng) để vo quả cầu tuyết, giữ lâu để lăn to dần, kéo di chuyển & hất tay để ném, đặt nhẹ chồng 2 quả cầu lên nhau thành người tuyết hoàn chỉnh (tự bung mặt củ cà rốt, mắt than, khăn quàng đỏ, mũ len & tay cành cây — 100% tự vẽ).
-          • Chỉ giành cảm ứng khi chạm giữ trúng tuyết/quả cầu; bấm nút, đổi tab và cuộn trang hoạt động bình thường 100%.
-          • Công tắc Hiệu ứng theo mùa ngay trong Cài đặt → Tùy biến (mặc định tự đổi theo ngày: Noel 01/12–06/01, Tết 20/01–12/02), tự tắt hoàn toàn khi chạy nền, bật Giảm chuyển động hoặc bật Tiết kiệm pin.
+          • NOEL (01/12 – 06/01, chạy trên OverlaySurface luồng riêng):
+            - Tuyết 3 lớp xa–trung–gần viền mềm (sương tuyết → sao băng mờ → bông tuyết 6 nhánh kép), không dùng hình tròn trơn một màu.
+            - Mặt tuyết đọng vẽ đường cong quadraticTo mịn kèm bóng đổ nhẹ & viền sáng đỉnh trên mép Mini Player và thanh điều hướng.
+            - Quả cầu tuyết khối 3D có vân tuyết xoay rõ khi lăn, bóng tiếp xúc dưới đáy trên thanh bên dưới, ném nhanh vào tường/thanh là vỡ tung thành mảnh tuyết đa giác + sương mù, đặt nhẹ chồng 2 quả thành người tuyết hoàn chỉnh.
+          • TẾT (20/01/2027 – 12/02/2027, dày đặc hơn — 62 hạt 3 lớp):
+            - Hoa mai vàng 5 cánh, hoa đào hồng có khía đầu cánh và lá lộc non xanh nhạt vẽ hoàn toàn bằng Path (cubic Bézier + gân lá + nhị hoa, không ghép hình tròn), chao nghiêng 3D theo gió đổi chiều có quán tính.
+            - Hoa lá đọng dày trên mép thanh dưới kèm bóng mềm, vuốt ngang để hất bay vút lên; chạm vùng trống (PointerEventPass.Final, không ảnh hưởng nút/cuộn) bắn pháo hoa tia sao băng nhỏ phát sáng.
+          • Công tắc Hiệu ứng theo mùa ngay trong Cài đặt → Tùy biến (mặc định Tự động theo ngày, có chế độ xem thử Noel / Tết), tự tắt khi chạy nền, bật Giảm chuyển động hoặc Tiết kiệm pin.
           • Giữ cố định versionCode = 11002 để nâng/hạ cấp trực tiếp không mất dữ liệu."
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \
             --title "$TITLE" \

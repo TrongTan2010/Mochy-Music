@@ -431,6 +431,12 @@ internal class StackBodies(private val tallest: Int = 7, seed: Int = 1) {
         }
         for (ball in balls.toList()) {
             if (ball.bond != null || ball.held) continue
+            // Fast throws into screen edges shatter into a burst of snow chunks + powder!
+            if (wide > 0f && (ball.x - ball.r <= 0f || ball.x + ball.r >= wide) && hypot(ball.vx, ball.vy) > WallSplatSpeed) {
+                ball.x = ball.x.coerceIn(ball.r, (wide - ball.r).coerceAtLeast(ball.r))
+                splat(ball)
+                continue
+            }
             ball.loose += Tick
             // whatever is left lying around after a fall melts back into the pile instead of piling up on the player
             if (ball.loose > MeltAfter && hypot(ball.vx, ball.vy) < 40f) {
@@ -446,7 +452,7 @@ internal class StackBodies(private val tallest: Int = 7, seed: Int = 1) {
     }
 
     private fun splat(ball: StackBall) {
-        onPowder(ball.x, ball.y, ball.vx * 0.25f, ball.vy * 0.25f - 90f, 16)
+        onPowder(ball.x, ball.y, ball.vx * 0.25f, ball.vy * 0.25f - 105f, 24)
         drop(ball)
     }
 
@@ -533,7 +539,8 @@ internal class StackBodies(private val tallest: Int = 7, seed: Int = 1) {
         private const val SetDownReach = 70f
         private const val SweepSpeed = 700f
         private const val CrackSpeed = 330f
-        private const val SplatSpeed = 1_050f
+        private const val SplatSpeed = 640f
+        private const val WallSplatSpeed = 480f
         // how much of itself the ball keeps when it's pressed on, the rest squashes in
         private const val Pressed = 0.9f
         // within about fifty degrees of straight up counts as on top

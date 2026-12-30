@@ -112,11 +112,11 @@ internal fun buildSeasonalNoelOverlay(intensity: HolidayIntensity): SkinOverlay 
  * 100% self-drawn with Android Canvas primitives — crisp on both Dark and Light themes.
  */
 internal fun buildSeasonalNoelArt(): OverlayArt = OverlayArt(
+    // 3 distinct depth-tier sprites (far soft mist -> mid soft frost star -> near 6-branch dendrite snowflake) — zero flat solid circles
     pieces = listOf(
-        drawSnowflakeCrystal(64, branched = true),
-        drawSnowflakeCrystal(64, branched = false),
-        drawSoftSnowOrb(48),
-        drawSnowStar(56),
+        drawFarSnowMist(36),
+        drawMidFrostStar(52),
+        drawSnowflakeCrystal(76),
     ),
     ball = drawShadedSnowball(128),
     parts = listOf(
@@ -127,24 +127,88 @@ internal fun buildSeasonalNoelArt(): OverlayArt = OverlayArt(
     ),
 )
 
-private fun drawSnowflakeCrystal(size: Int, branched: Boolean): Bitmap {
+private fun drawFarSnowMist(size: Int): Bitmap {
     val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
     val c = Canvas(bmp)
     val cx = size * 0.5f
-    val cy = size * 0.5f
-    val r = size * 0.40f
+    val r = size * 0.45f
+    val halo = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader = RadialGradient(
+            cx, cx, r,
+            intArrayOf(0xF5FFFFFF.toInt(), 0x99E1F1FF.toInt(), 0x2CBADCFF, 0x00BADCFF),
+            floatArrayOf(0f, 0.44f, 0.78f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+    }
+    c.drawCircle(cx, cx, r, halo)
+    return bmp
+}
 
+private fun drawMidFrostStar(size: Int): Bitmap {
+    val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val c = Canvas(bmp)
+    val cx = size * 0.5f
+    val r = size * 0.44f
+    val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader = RadialGradient(
+            cx, cx, r,
+            intArrayOf(0xF5FFFFFF.toInt(), 0x9EE4F3FF.toInt(), 0x26B0D6FA, 0x00B0D6FA),
+            floatArrayOf(0f, 0.36f, 0.74f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+    }
+    c.drawCircle(cx, cx, r, glow)
+
+    val armR = size * 0.28f
     val shadow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
-        color = 0x3A1E3A5F
-        strokeWidth = size * 0.085f
+        color = 0x361E3A5F
+        strokeWidth = size * 0.068f
     }
     val core = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
-        color = 0xFFFFFFFF.toInt()
-        strokeWidth = size * 0.052f
+        color = 0xF5FFFFFF.toInt()
+        strokeWidth = size * 0.038f
+    }
+    for (p in arrayOf(shadow, core)) {
+        for (i in 0 until 6) {
+            val rad = i * (PI / 3.0)
+            c.drawLine(cx, cx, cx + cos(rad).toFloat() * armR, cx + sin(rad).toFloat() * armR, p)
+        }
+    }
+    return bmp
+}
+
+private fun drawSnowflakeCrystal(size: Int): Bitmap {
+    val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val c = Canvas(bmp)
+    val cx = size * 0.5f
+    val cy = size * 0.5f
+    val haloR = size * 0.45f
+    val halo = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader = RadialGradient(
+            cx, cy, haloR,
+            intArrayOf(0x88FFFFFF.toInt(), 0x30CDE8FF, 0x00CDE8FF),
+            floatArrayOf(0f, 0.55f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+    }
+    c.drawCircle(cx, cy, haloR, halo)
+
+    val r = size * 0.36f
+    val shadow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        color = 0x4818345C
+        strokeWidth = size * 0.056f
+    }
+    val core = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        color = 0xFAFFFFFF.toInt()
+        strokeWidth = size * 0.030f
     }
 
     fun paintArms(p: Paint) {
@@ -153,71 +217,21 @@ private fun drawSnowflakeCrystal(size: Int, branched: Boolean): Bitmap {
             val cosA = cos(rad).toFloat()
             val sinA = sin(rad).toFloat()
             c.drawLine(cx, cy, cx + cosA * r, cy + sinA * r, p)
-            if (branched) {
-                val midX = cx + cosA * r * 0.60f
-                val midY = cy + sinA * r * 0.60f
-                val bLen = r * 0.30f
-                val leftRad = rad - 0.68
-                val rightRad = rad + 0.68
-                c.drawLine(midX, midY, midX + cos(leftRad).toFloat() * bLen, midY + sin(leftRad).toFloat() * bLen, p)
-                c.drawLine(midX, midY, midX + cos(rightRad).toFloat() * bLen, midY + sin(rightRad).toFloat() * bLen, p)
+            // Two pairs of dendrite side-twigs along each arm
+            for ((frac, lenMul) in arrayOf(0.48f to 0.30f, 0.74f to 0.21f)) {
+                val mx = cx + cosA * r * frac
+                val my = cy + sinA * r * frac
+                val bLen = r * lenMul
+                val leftRad = rad - 0.66
+                val rightRad = rad + 0.66
+                c.drawLine(mx, my, mx + cos(leftRad).toFloat() * bLen, my + sin(leftRad).toFloat() * bLen, p)
+                c.drawLine(mx, my, mx + cos(rightRad).toFloat() * bLen, my + sin(rightRad).toFloat() * bLen, p)
             }
         }
     }
 
     paintArms(shadow)
     paintArms(core)
-
-    val centerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFEBF6FF.toInt() }
-    c.drawCircle(cx, cy, size * 0.07f, centerPaint)
-    return bmp
-}
-
-private fun drawSoftSnowOrb(size: Int): Bitmap {
-    val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-    val c = Canvas(bmp)
-    val cx = size * 0.5f
-    val r = size * 0.44f
-    val halo = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        shader = RadialGradient(
-            cx, cx, r,
-            intArrayOf(0xFFFFFFFF.toInt(), 0xE6E4F3FF.toInt(), 0x44A8D1F5, 0x00A8D1F5),
-            floatArrayOf(0f, 0.45f, 0.78f, 1f),
-            Shader.TileMode.CLAMP,
-        )
-    }
-    c.drawCircle(cx, cx, r, halo)
-    val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = size * 0.03f
-        color = 0x2625456B
-    }
-    c.drawCircle(cx, cx, r * 0.70f, outline)
-    return bmp
-}
-
-private fun drawSnowStar(size: Int): Bitmap {
-    val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-    val c = Canvas(bmp)
-    val cx = size * 0.5f
-    val r = size * 0.40f
-    val path = Path()
-    for (i in 0 until 12) {
-        val rad = i * (PI / 6.0) - PI / 2.0
-        val dist = if (i % 2 == 0) r else r * 0.34f
-        val x = cx + cos(rad).toFloat() * dist
-        val y = cx + sin(rad).toFloat() * dist
-        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-    }
-    path.close()
-    val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = size * 0.045f
-        color = 0x331E3A5F
-    }
-    val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xF8F4FAFF.toInt() }
-    c.drawPath(path, stroke)
-    c.drawPath(path, fill)
     return bmp
 }
 
@@ -228,25 +242,47 @@ private fun drawShadedSnowball(size: Int): Bitmap {
     val r = size * 0.45f
     val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         shader = RadialGradient(
-            cx - r * 0.28f, cx - r * 0.30f, r * 1.32f,
-            intArrayOf(0xFFFFFFFF.toInt(), 0xFFF2F8FF.toInt(), 0xFFD0E3FA.toInt(), 0xFFB0CAE8.toInt()),
-            floatArrayOf(0f, 0.48f, 0.82f, 1f),
+            cx - r * 0.30f, cx - r * 0.32f, r * 1.32f,
+            intArrayOf(0xFFFFFFFF.toInt(), 0xFFEDF5FF.toInt(), 0xFFC3DAF6.toInt(), 0xFF9AB9DF.toInt()),
+            floatArrayOf(0f, 0.50f, 0.84f, 1f),
             Shader.TileMode.CLAMP,
         )
     }
     c.drawCircle(cx, cx, r, fill)
 
-    // Delicate cool-slate outline so snowballs stay crisp even over bright Light-mode cards
+    // Subtle packed-snow dimples, speckles & crescent texture so rolling rotation is clearly visible!
+    val dimpleDark = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x5282A8D6 }
+    val dimpleLight = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xA8FFFFFF.toInt() }
+    val specks = arrayOf(
+        Triple(0.35f, -0.34f, 0.11f),
+        Triple(-0.42f, 0.24f, 0.12f),
+        Triple(0.18f, 0.44f, 0.10f),
+        Triple(-0.16f, -0.46f, 0.09f),
+        Triple(0.50f, 0.10f, 0.085f),
+        Triple(-0.48f, -0.18f, 0.085f),
+    )
+    specks.forEachIndexed { idx, (ox, oy, sr) ->
+        val px = cx + ox * r
+        val py = cx + oy * r
+        val rad = sr * r
+        val oval = RectF(px - rad * 1.3f, py - rad * 0.85f, px + rad * 1.3f, py + rad * 0.85f)
+        c.drawOval(oval, if (idx % 2 == 0) dimpleDark else dimpleLight)
+    }
+    val arcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeWidth = size * 0.032f
+        color = 0x4C94B8E0
+    }
+    c.drawArc(RectF(cx - r * 0.58f, cx - r * 0.58f, cx + r * 0.58f, cx + r * 0.58f), 18f, 66f, false, arcPaint)
+
+    // Crisp subtle slate rim so snowballs stand out cleanly on Light theme too
     val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = size * 0.025f
-        color = 0x30264468
+        strokeWidth = size * 0.026f
+        color = 0x3C264872
     }
     c.drawCircle(cx, cx, r - rim.strokeWidth * 0.5f, rim)
-
-    // Subtle soft sparkle highlight on upper-left crown
-    val gleam = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xCCFFFFFF.toInt() }
-    c.drawCircle(cx - r * 0.30f, cx - r * 0.30f, r * 0.16f, gleam)
     return bmp
 }
 

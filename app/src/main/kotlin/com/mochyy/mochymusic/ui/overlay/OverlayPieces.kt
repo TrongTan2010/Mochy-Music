@@ -38,8 +38,20 @@ internal class OverlayPieces(private val stage: OverlayStage) {
             if (sky.turn[i] != 0f) canvas.rotate(sky.turn[i])
             val face = sky.faceOf(i)
             if (face != 1f) canvas.scale(face, 1f)
-            val asShape = pictures.isEmpty() || shape == OverlayShape.Dot && sky.sizeOf(i) < SmallestPicture
-            if (asShape) drawShape(canvas, half, paints[sky.kind[i] % paints.size], shown) else drawPicture(canvas, half, pictures[sky.kind[i] % pictures.size], shown)
+            if (pictures.isEmpty()) {
+                drawShape(canvas, half, paints[sky.kind[i] % paints.size], shown)
+            } else if (shape == OverlayShape.Dot && pictures.size == 3) {
+                // Depth-mapped 3-layer soft snow sprites (far mist -> mid soft frost star -> near 6-branch dendrite snowflake)
+                val tier = when {
+                    sky.near[i] < 0.34f -> 0
+                    sky.near[i] < 0.70f -> 1
+                    else -> 2
+                }
+                drawPicture(canvas, half, pictures[tier], shown)
+            } else {
+                val asShape = shape == OverlayShape.Dot && sky.sizeOf(i) < SmallestPicture
+                if (asShape) drawShape(canvas, half, paints[sky.kind[i] % paints.size], shown) else drawPicture(canvas, half, pictures[sky.kind[i] % pictures.size], shown)
+            }
             canvas.restore()
         }
     }

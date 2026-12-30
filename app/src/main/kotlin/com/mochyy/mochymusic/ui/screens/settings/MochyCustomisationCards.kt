@@ -960,9 +960,9 @@ internal fun SeasonalEffectsCustomiseCard(
             Spacer(Modifier.height(10.dp))
             Text(
                 text = if (vi) {
-                    "Noel: chạm giữ trên tuyết đọng ở mini player hoặc thanh điều hướng để vo quả cầu, lăn to, ném và chồng 2 quả thành người tuyết."
+                    "Noel: giữ trên mép tuyết để vo & lăn cầu tuyết, ném mạnh vỡ tung hoặc chồng 2 quả thành người tuyết.\nTết: hoa mai, hoa đào & lá lộc non rơi đọng trên mép thanh — vuốt qua để hất bay lên, chạm vùng trống bắn pháo hoa nhỏ."
                 } else {
-                    "Noel: press and hold snow on the mini player or nav bar to roll a snowball, throw it, and stack 2 balls into a snowman."
+                    "Noel: hold snow to roll a snowball, throw fast to shatter, or stack 2 balls into a snowman.\nTet: Path-drawn blossoms & spring leaves settle on bars — swipe to lift them, tap empty space for mini fireworks."
                 },
                 fontFamily = InterFontFamily,
                 fontWeight = FontWeight.Normal,

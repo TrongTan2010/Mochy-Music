@@ -152,7 +152,7 @@ enum class Holiday(
         badgeText = "Lì xì",
         viGreeting = "Chúc mừng năm mới — Nghe nhạc phát tài!",
         enGreeting = "Happy Lunar New Year — Good fortune ahead!",
-        maxParticles = 36,
+        maxParticles = 62,
         accentColor = Color(0xFFFFD54F),
         palette = listOf(Color(0xFFFFD54F), Color(0xFFFFB300), Color(0xFFFF80AB), Color(0xFFFFCDD2), Color(0xFFD32F2F)),
     ),
@@ -610,14 +610,31 @@ fun HolidayOverlay(
 }
 
 /**
- * Passive root-level tap observer (PointerEventPass.Initial, never consumes touches)
- * that triggers a 360-degree firework spark burst right at the user's fingertip during
- * Tet / New Year without affecting buttons, tabs, sliders, or scrolling.
+ * Passive root-level empty-space tap observer (PointerEventPass.Final, never steals touches).
+ * Interactive buttons, tabs, songs, and scrolling consume gestures in Main pass, so only genuine
+ * empty-space taps trigger a delicate mini firework burst during Tet / New Year.
  */
 fun Modifier.holidayTapSparks(): Modifier = pointerInput(Unit) {
+    val touchSlopSq = viewConfiguration.touchSlop * viewConfiguration.touchSlop
     awaitEachGesture {
-        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-        HolidayEngine.fireTapSpark(down.position)
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Final)
+        val start = down.position
+        var movedFar = false
+        var consumed = down.isConsumed
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Final)
+            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+            if (change.isConsumed) consumed = true
+            val dx = change.position.x - start.x
+            val dy = change.position.y - start.y
+            if (dx * dx + dy * dy > touchSlopSq) movedFar = true
+            if (!change.pressed) {
+                if (!movedFar && !consumed) {
+                    HolidayEngine.fireTapSpark(change.position)
+                }
+                break
+            }
+        }
     }
 }
 
@@ -862,9 +879,9 @@ private fun buildHolidayMotifPath(holiday: Holiday, w: Float, h: Float): Path = 
 
 
 private const val DOCK_RIM_BUCKETS = 24
-private const val DOCK_FALLING_COUNT = 12
-private const val DOCK_SETTLED_COUNT = 22
-private const val DOCK_SCATTER_COUNT = 32
+private const val DOCK_FALLING_COUNT = 16
+private const val DOCK_SETTLED_COUNT = 30
+private const val DOCK_SCATTER_COUNT = 42
 private const val DOCK_SWIPE_RING_SIZE = 16
 
 /**
@@ -992,12 +1009,14 @@ private fun pickDockSpriteIndex(holiday: Holiday, iconCount: Int, rng: Random): 
     if (iconCount <= 1) return 0
     return when (holiday) {
         Holiday.TET -> {
+            // Path-drawn Hoa Mai (0), Hoa Dao (1), La Loc Non (2), single Mai petal (3), single Dao petal (4)
             val roll = rng.nextFloat()
             when {
-                roll < 0.44f -> 2 // golden hoa mai petal
-                roll < 0.76f -> 3 // pink hoa dao petal
-                roll < 0.92f -> 0 // full golden 5-petal hoa mai
-                else -> 1 // full pink 5-petal hoa dao
+                roll < 0.24f -> 0
+                roll < 0.48f -> 1
+                roll < 0.72f -> 2
+                roll < 0.87f -> 3
+                else -> 4
             }.coerceAtMost(iconCount - 1)
         }
         else -> rng.nextInt(iconCount)
@@ -1047,16 +1066,16 @@ private class DockAccumulationSim(holiday: Holiday) {
         for (f in falling) {
             resetDockFallingPiece(f, holiday, iconCount, rng, initialSpread = true)
         }
-        // Pre-seed clinging petals/snowflakes along the top rim so accumulation is immediately visible & swipeable
-        val initialSettled = if (holiday == Holiday.TET) 12 else 9
+        // Pre-seed clinging petals, blossoms & spring leaves along the top rim so accumulation is rich & swipeable
+        val initialSettled = if (holiday == Holiday.TET) 18 else 10
         for (i in 0 until initialSettled.coerceAtMost(DOCK_SETTLED_COUNT)) {
             val s = settled[i]
             s.active = true
-            val lane = (i + 0.22f + rng.nextFloat() * 0.56f) / initialSettled.toFloat()
-            s.xFrac = (0.05f + lane * 0.90f).coerceIn(0.05f, 0.95f)
-            s.yDp = 3.2f + rng.nextFloat() * 7.8f
-            s.sizeDp = if (holiday == Holiday.TET) 9.5f + rng.nextFloat() * 5.5f else 8.5f + rng.nextFloat() * 5.5f
-            s.angle = -38f + rng.nextFloat() * 76f
+            val lane = (i + 0.18f + rng.nextFloat() * 0.64f) / initialSettled.toFloat()
+            s.xFrac = (0.04f + lane * 0.92f).coerceIn(0.04f, 0.96f)
+            s.yDp = 2.8f + rng.nextFloat() * 8.2f
+            s.sizeDp = if (holiday == Holiday.TET) 10.5f + rng.nextFloat() * 6.0f else 8.5f + rng.nextFloat() * 5.5f
+            s.angle = -42f + rng.nextFloat() * 84f
             s.iconIndex = pickDockSpriteIndex(holiday, iconCount, rng)
             s.alpha = 1f
         }
@@ -1076,14 +1095,14 @@ private class DockAccumulationSim(holiday: Holiday) {
         slot.active = true
         slot.x = x
         slot.y = y
-        slot.vx = vx * 0.36f + (-42f + Random.nextFloat() * 84f) * dpPx
-        slot.vy = (-58f - Random.nextFloat() * 88f) * dpPx + vy * 0.14f
+        slot.vx = vx * 0.42f + (-50f + Random.nextFloat() * 100f) * dpPx
+        slot.vy = (-115f - Random.nextFloat() * 115f) * dpPx + vy * 0.18f
         slot.sizePx = sizePx
         slot.angle = angle
-        slot.spin = (if (vx >= 0f) 1f else -1f) * (220f + Random.nextFloat() * 340f)
+        slot.spin = (if (vx >= 0f) 1f else -1f) * (240f + Random.nextFloat() * 360f)
         slot.iconIndex = iconIndex
         slot.life = 0f
-        slot.maxLife = 0.55f + Random.nextFloat() * 0.42f
+        slot.maxLife = 0.85f + Random.nextFloat() * 0.50f
     }
 
     fun hasActiveScatter(): Boolean {
@@ -1409,9 +1428,9 @@ fun HolidayDockOverlay(
         val reducedMotion = isReducedMotionEnabled(context)
         val iconCount = activeHoliday.vectorDrawableResIds().size.coerceAtLeast(1)
         val rng = Random(activeHoliday.ordinal * 9137 + 11)
-        val targetSettledCap = ((if (activeHoliday == Holiday.TET) 20 else 15) * intensity.particleScale)
+        val targetSettledCap = ((if (activeHoliday == Holiday.TET) 28 else 16) * intensity.particleScale)
             .roundToInt()
-            .coerceIn(7, DOCK_SETTLED_COUNT)
+            .coerceIn(10, DOCK_SETTLED_COUNT)
         val activeFallingCount = (DOCK_FALLING_COUNT * intensity.particleScale)
             .roundToInt()
             .coerceIn(5, DOCK_FALLING_COUNT)
@@ -1730,11 +1749,18 @@ fun HolidayDockOverlay(
                 val half = px / 2
                 val a = (s.alpha * capAlpha).coerceIn(0f, 0.96f)
 
-                // Soft contact shadow so perched petals/snowflakes visibly sit ON TOP of the glass
+                // Soft radial contact shadow so perched petals/leaves visibly sit ON TOP of the glass (dark & light themes)
+                val shadowR = px * 0.42f
+                val shadowCenter = Offset(sx + 0.6f * dpPx, sy + 1.6f * dpPx)
                 drawCircle(
-                    color = Color.Black.copy(alpha = 0.28f * a),
-                    radius = px * 0.34f,
-                    center = Offset(sx + 0.8f * dpPx, sy + 1.4f * dpPx),
+                    brush = Brush.radialGradient(
+                        0.0f to Color.Black.copy(alpha = 0.34f * a),
+                        1.0f to Color.Transparent,
+                        center = shadowCenter,
+                        radius = shadowR,
+                    ),
+                    radius = shadowR,
+                    center = shadowCenter,
                 )
                 if (icons != null && icons.isNotEmpty()) {
                     val sprite = icons[s.iconIndex % icons.size]
@@ -1760,14 +1786,16 @@ fun HolidayDockOverlay(
                 val prog = (p.life / p.maxLife).coerceIn(0f, 1f)
                 val alpha = (1f - prog * prog).coerceIn(0f, 1f)
                 if (alpha <= 0.02f) continue
-                val scale = (1f + prog * 0.25f)
+                val scale = (1f + prog * 0.22f)
                 val px = (p.sizePx * scale).roundToInt().coerceAtLeast(6)
                 val half = px / 2
+                val flutterY = if (activeHoliday == Holiday.TET) 0.36f + 0.64f * abs(cos(p.life * 7.5f + p.x * 0.05f)) else 1f
                 if (icons != null && icons.isNotEmpty()) {
                     val sprite = icons[p.iconIndex % icons.size]
                     withTransform({
                         translate(left = p.x, top = p.y)
                         rotate(degrees = p.angle, pivot = Offset.Zero)
+                        if (flutterY != 1f) scale(scaleX = 1f, scaleY = flutterY, pivot = Offset.Zero)
                     }) {
                         drawImage(
                             image = sprite,
