@@ -1,0 +1,79 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="48dp"
+    android:height="54dp"
+    android:viewportWidth="64"
+    android:viewportHeight="72">
+    <!-- Hanging gold silk cord from top pivot (32, 0) -->
+    <path
+        android:pathData="M32,0 L32,16"
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFDE68A"
+        android:strokeWidth="2.0"
+        android:strokeLineCap="round" />
+    <!-- Top metallic gold cap (#FDE68A -> #B45309) -->
+    <path android:pathData="M21,15 L43,15 L41,20.5 L23,20.5 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="21"
+                android:startY="17"
+                android:endX="43"
+                android:endY="17"
+                android:startColor="#FFB45309"
+                android:centerColor="#FFFDE68A"
+                android:endColor="#FFB45309" />
+        </aapt:attr>
+    </path>
+    <!-- Glowing red silk lantern body with off-center internal candle radial gradient -->
+    <path android:pathData="M22.5,20.5 C7.5,25.5 7.5,57.5 22.5,62.5 L41.5,62.5 C56.5,57.5 56.5,25.5 41.5,20.5 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="29"
+                android:centerY="39"
+                android:gradientRadius="26"
+                android:startColor="#FFFFB347"
+                android:centerColor="#FFDC2626"
+                android:endColor="#FF7F1D1D" />
+        </aapt:attr>
+    </path>
+    <!-- Translucent silk highlight arc along lit left curve -->
+    <path
+        android:pathData="M21,24 C13.8,31.5 13.8,51.5 21,59"
+        android:fillColor="#00000000"
+        android:strokeColor="#48FDE68A"
+        android:strokeWidth="2.0"
+        android:strokeLineCap="round" />
+    <!-- Curved bamboo lantern ribs following spherical volume -->
+    <path
+        android:pathData="M32,20.5 L32,62.5 M25,21 C18.2,30 18.2,53 25,62 M39,21 C45.8,30 45.8,53 39,62"
+        android:fillColor="#00000000"
+        android:strokeColor="#52450A0A"
+        android:strokeWidth="1.4" />
+    <!-- Subtle traditional gold diamond emblem in center (inspired by Tet lantern motifs) -->
+    <path
+        android:pathData="M32,33.5 L39.5,41.5 L32,49.5 L24.5,41.5 Z"
+        android:fillColor="#2EFDE68A"
+        android:strokeColor="#AAFDE68A"
+        android:strokeWidth="1.1" />
+    <path
+        android:pathData="M32,41.5 m-2.1,0 a2.1,2.1 0 1,0 4.2,0 a2.1,2.1 0 1,0 -4.2,0"
+        android:fillColor="#CCFDE68A" />
+    <!-- Bottom metallic gold cap -->
+    <path android:pathData="M22.5,62.5 L41.5,62.5 L39.5,68 L24.5,68 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="22.5"
+                android:startY="65"
+                android:endX="41.5"
+                android:endY="65"
+                android:startColor="#FFB45309"
+                android:centerColor="#FFFDE68A"
+                android:endColor="#FFB45309" />
+        </aapt:attr>
+    </path>
+    <!-- Gold knot bead at bottom pivot -->
+    <path android:pathData="M32,70 m-2.6,0 a2.6,2.6 0 1,0 5.2,0 a2.6,2.6 0 1,0 -5.2,0" android:fillColor="#FFFBBF24" />
+</vector>

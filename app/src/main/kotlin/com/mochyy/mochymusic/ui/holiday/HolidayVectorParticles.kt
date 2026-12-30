@@ -31,6 +31,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
@@ -115,47 +116,107 @@ internal fun Holiday.vectorDrawableResIds(): IntArray = when (this) {
 internal fun Holiday.usesFullColorSprites(): Boolean = this == Holiday.TET
 
 /**
- * Pre-bakes a vector drawable (full-color when [tintArgb] == 0, or tinted monochrome otherwise)
- * ONCE off-thread into a compact ImageBitmap so Compose Canvas blits with ZERO ColorFilter
- * allocations, ZERO GPU shader switches, and 1 draw call per particle.
+ * Fast pure-Kotlin 2-pass separable box blur executed ONCE off-thread during sprite atlas baking
+ * (zero realtime GPU blur cost, identical optical foreground DOF bokeh across Android API 24–37).
  */
-private fun rasterizeTintedSprite(
+private fun boxBlurBitmap(src: Bitmap, radius: Int): Bitmap {
+    val w = src.width
+    val h = src.height
+    if (radius <= 0 || w <= 2 || h <= 2) return src
+    var cur = IntArray(w * h)
+    src.getPixels(cur, 0, w, 0, 0, w, h)
+    var tmp = IntArray(w * h)
+    val div = radius * 2 + 1
+
+    repeat(2) {
+        // Horizontal pass
+        for (y in 0 until h) {
+            val row = y * w
+            var aSum = 0; var rSum = 0; var gSum = 0; var bSum = 0
+            for (k in -radius..radius) {
+                val p = cur[row + k.coerceIn(0, w - 1)]
+                aSum += (p ushr 24) and 0xFF
+                rSum += (p ushr 16) and 0xFF
+                gSum += (p ushr 8) and 0xFF
+                bSum += p and 0xFF
+            }
+            for (x in 0 until w) {
+                tmp[row + x] = ((aSum / div) shl 24) or ((rSum / div) shl 16) or ((gSum / div) shl 8) or (bSum / div)
+                val outP = cur[row + (x - radius).coerceIn(0, w - 1)]
+                val inP = cur[row + (x + radius + 1).coerceIn(0, w - 1)]
+                aSum += ((inP ushr 24) and 0xFF) - ((outP ushr 24) and 0xFF)
+                rSum += ((inP ushr 16) and 0xFF) - ((outP ushr 16) and 0xFF)
+                gSum += ((inP ushr 8) and 0xFF) - ((outP ushr 8) and 0xFF)
+                bSum += (inP and 0xFF) - (outP and 0xFF)
+            }
+        }
+        // Vertical pass
+        for (x in 0 until w) {
+            var aSum = 0; var rSum = 0; var gSum = 0; var bSum = 0
+            for (k in -radius..radius) {
+                val p = tmp[k.coerceIn(0, h - 1) * w + x]
+                aSum += (p ushr 24) and 0xFF
+                rSum += (p ushr 16) and 0xFF
+                gSum += (p ushr 8) and 0xFF
+                bSum += p and 0xFF
+            }
+            for (y in 0 until h) {
+                cur[y * w + x] = ((aSum / div) shl 24) or ((rSum / div) shl 16) or ((gSum / div) shl 8) or (bSum / div)
+                val outP = tmp[(y - radius).coerceIn(0, h - 1) * w + x]
+                val inP = tmp[(y + radius + 1).coerceIn(0, h - 1) * w + x]
+                aSum += ((inP ushr 24) and 0xFF) - ((outP ushr 24) and 0xFF)
+                rSum += ((inP ushr 16) and 0xFF) - ((outP ushr 16) and 0xFF)
+                gSum += ((inP ushr 8) and 0xFF) - ((outP ushr 8) and 0xFF)
+                bSum += (inP and 0xFF) - (outP and 0xFF)
+            }
+        }
+    }
+
+    val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+    out.setPixels(cur, 0, w, 0, 0, w, h)
+    return out
+}
+
+private fun rasterizeRawBitmap(
     context: Context,
     @DrawableRes resId: Int,
     tintArgb: Int,
-    sizePx: Int,
+    widthPx: Int,
+    heightPx: Int = widthPx,
     glowArgb: Int = 0,
-): ImageBitmap? {
+): Bitmap? {
     val drawable = ContextCompat.getDrawable(context, resId)?.mutate() ?: return null
-    val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+    val bmp = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
     val canvas = AndroidCanvas(bmp)
-    val half = sizePx * 0.5f
+    val halfW = widthPx * 0.5f
+    val halfH = heightPx * 0.5f
+    val rad = min(halfW, halfH)
     if (glowArgb != 0) {
         val glowPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
             shader = AndroidRadialGradient(
-                half, half, half,
+                halfW, halfH, rad,
                 intArrayOf(glowArgb, (glowArgb and 0x00FFFFFF) or 0x22000000, 0x00000000),
                 floatArrayOf(0f, 0.48f, 1f),
                 Shader.TileMode.CLAMP,
             )
         }
-        canvas.drawCircle(half, half, half, glowPaint)
+        canvas.drawCircle(halfW, halfH, rad, glowPaint)
     }
-    val inset = if (glowArgb != 0) (sizePx * 0.14f).roundToInt() else (sizePx * 0.04f).roundToInt()
+    val insetX = if (glowArgb != 0) (widthPx * 0.14f).roundToInt() else (widthPx * 0.04f).roundToInt()
+    val insetY = if (glowArgb != 0) (heightPx * 0.14f).roundToInt() else (heightPx * 0.04f).roundToInt()
     if (tintArgb != 0) {
         drawable.colorFilter = PorterDuffColorFilter(tintArgb, PorterDuff.Mode.SRC_IN)
     }
-    drawable.setBounds(inset, inset, sizePx - inset, sizePx - inset)
+    drawable.setBounds(insetX, insetY, widthPx - insetX, heightPx - insetY)
     drawable.draw(canvas)
-    return bmp.asImageBitmap()
+    return bmp
 }
 
 private fun drawBakedTetCanopy(c: AndroidCanvas, w: Float, h: Float, isDark: Boolean) {
-    val alphaScale = if (isDark) 1.0f else 0.68f
+    val alphaScale = if (isDark) 1.0f else 0.65f
     val branchPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
         style = AndroidPaint.Style.STROKE
         strokeCap = AndroidPaint.Cap.ROUND
-        color = if (isDark) 0xFF3E2216.toInt() else 0xFF5D3322.toInt()
     }
     val fillPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
         style = AndroidPaint.Style.FILL
@@ -165,7 +226,7 @@ private fun drawBakedTetCanopy(c: AndroidCanvas, w: Float, h: Float, isDark: Boo
         fillPaint.shader = AndroidRadialGradient(
             cx, cy, radius,
             intArrayOf(argbInner, argbMid, 0x00000000),
-            floatArrayOf(0f, 0.52f, 1f),
+            floatArrayOf(0f, 0.50f, 1f),
             Shader.TileMode.CLAMP,
         )
         c.drawCircle(cx, cy, radius, fillPaint)
@@ -176,131 +237,101 @@ private fun drawBakedTetCanopy(c: AndroidCanvas, w: Float, h: Float, isDark: Boo
         val aInt = (alpha * alphaScale * 255f).roundToInt().coerceIn(0, 255)
         fillPaint.color = (petalColor and 0x00FFFFFF) or (aInt shl 24)
         for (i in 0 until 5) {
-            val rad = Math.toRadians(-90.0 + i * 72.0)
+            val rad = Math.toRadians(-90.0 + i * 72.0 + (i % 2) * 3.0)
             val px = cx + (cos(rad) * r * 0.54).toFloat()
             val py = cy + (sin(rad) * r * 0.54).toFloat()
-            c.drawCircle(px, py, r * 0.44f, fillPaint)
+            c.drawCircle(px, py, r * (0.42f + (i % 2) * 0.04f), fillPaint)
         }
         val cAlpha = (alpha * alphaScale * 255f * 1.05f).roundToInt().coerceIn(0, 255)
         fillPaint.color = (centerColor and 0x00FFFFFF) or (cAlpha shl 24)
-        c.drawCircle(cx, cy, r * 0.28f, fillPaint)
+        c.drawCircle(cx, cy, r * 0.27f, fillPaint)
     }
 
-    fun drawHangingLantern(anchorX: Float, anchorY: Float, cordLen: Float, bodyW: Float, bodyH: Float, alpha: Float) {
-        val cx = anchorX
-        val topY = anchorY + cordLen
-        val cy = topY + bodyH * 0.5f
-        val a = (alpha * alphaScale).coerceIn(0f, 1f)
+    // Warm golden backlight behind the top-left Hoa Mai canopy (gives translucent sunlit depth like Tet Que Huong)
+    drawWarmHalo(
+        cx = w * 0.16f,
+        cy = h * 0.11f,
+        radius = w * 0.44f,
+        argbInner = ((0.22f * alphaScale * 255f).roundToInt().coerceIn(0, 255) shl 24) or 0x00FF9E44,
+        argbMid = ((0.09f * alphaScale * 255f).roundToInt().coerceIn(0, 255) shl 24) or 0x00F59E0B,
+    )
 
-        // Warm lantern candle halo radiating behind the red silk lantern
-        val haloA = (a * 110f).roundToInt().coerceIn(0, 255)
-        val haloMid = (a * 42f).roundToInt().coerceIn(0, 255)
-        drawWarmHalo(
-            cx = cx,
-            cy = cy,
-            radius = bodyW * 2.5f,
-            argbInner = (haloA shl 24) or 0x00F59E0B,
-            argbMid = (haloMid shl 24) or 0x00DC2626,
-        )
+    // Distant blurred warm crimson lantern ambience on upper-right (foreground lanterns sway live in HolidayOverlay)
+    drawWarmHalo(
+        cx = w * 0.85f,
+        cy = h * 0.11f,
+        radius = w * 0.42f,
+        argbInner = ((0.20f * alphaScale * 255f).roundToInt().coerceIn(0, 255) shl 24) or 0x00DC2626,
+        argbMid = ((0.08f * alphaScale * 255f).roundToInt().coerceIn(0, 255) shl 24) or 0x00FF7A00,
+    )
 
-        // Gold hanging cord
-        branchPaint.strokeWidth = 1.6f
-        branchPaint.color = ((a * 185f).roundToInt().coerceIn(0, 255) shl 24) or 0x00FDE047
-        c.drawLine(cx, anchorY, cx, topY, branchPaint)
-
-        // Glowing crimson lantern body
-        val bodyRect = android.graphics.RectF(cx - bodyW * 0.5f, topY, cx + bodyW * 0.5f, topY + bodyH)
-        fillPaint.shader = AndroidRadialGradient(
-            cx, cy, bodyH * 0.62f,
-            intArrayOf(
-                ((a * 235f).roundToInt().coerceIn(0, 255) shl 24) or 0x00FFF176,
-                ((a * 215f).roundToInt().coerceIn(0, 255) shl 24) or 0x00EF4444,
-                ((a * 195f).roundToInt().coerceIn(0, 255) shl 24) or 0x00991B1B,
-            ),
-            floatArrayOf(0f, 0.52f, 1f),
-            Shader.TileMode.CLAMP,
-        )
-        c.drawOval(bodyRect, fillPaint)
-        fillPaint.shader = null
-
-        // Subtle curved ribs
-        branchPaint.strokeWidth = 1.1f
-        branchPaint.color = ((a * 115f).roundToInt().coerceIn(0, 255) shl 24) or 0x007F1D1D
-        c.drawLine(cx, topY + 2f, cx, topY + bodyH - 2f, branchPaint)
-        val innerRib = android.graphics.RectF(cx - bodyW * 0.27f, topY + 1f, cx + bodyW * 0.27f, topY + bodyH - 1f)
-        c.drawOval(innerRib, branchPaint)
-
-        // Top & bottom golden caps
-        val capAlpha = (a * 220f).roundToInt().coerceIn(0, 255)
-        fillPaint.color = (capAlpha shl 24) or 0x00FACC15
-        c.drawRoundRect(cx - bodyW * 0.24f, topY - 2.4f, cx + bodyW * 0.24f, topY + 2.4f, 2f, 2f, fillPaint)
-        c.drawRoundRect(cx - bodyW * 0.22f, topY + bodyH - 2.2f, cx + bodyW * 0.22f, topY + bodyH + 2.6f, 2f, 2f, fillPaint)
-
-        // Flowing red-gold silk tassel
-        branchPaint.strokeWidth = 1.5f
-        branchPaint.color = ((a * 195f).roundToInt().coerceIn(0, 255) shl 24) or 0x00DC2626
-        val tasselTop = topY + bodyH + 2.6f
-        val tasselLen = bodyH * 0.44f
-        c.drawLine(cx, tasselTop, cx, tasselTop + tasselLen, branchPaint)
-        c.drawLine(cx, tasselTop + 1f, cx - bodyW * 0.10f, tasselTop + tasselLen * 0.85f, branchPaint)
-        c.drawLine(cx, tasselTop + 1f, cx + bodyW * 0.10f, tasselTop + tasselLen * 0.85f, branchPaint)
-    }
-
-    // 1. Arching Hoa Mai branch from top-left corner
+    // 1. Gnarled dark-mahogany Hoa Mai branch from top-left + subtle warm golden rim highlight on sunlit edge
     val leftBranch = android.graphics.Path().apply {
-        moveTo(-w * 0.04f, h * 0.06f)
-        cubicTo(w * 0.12f, h * 0.085f, w * 0.24f, h * 0.065f, w * 0.40f, h * 0.128f)
+        moveTo(-w * 0.04f, h * 0.055f)
+        cubicTo(w * 0.12f, h * 0.088f, w * 0.25f, h * 0.062f, w * 0.42f, h * 0.130f)
         moveTo(w * 0.11f, h * 0.078f)
-        quadTo(w * 0.18f, h * 0.118f, w * 0.24f, h * 0.155f)
-        moveTo(w * 0.26f, h * 0.088f)
-        quadTo(w * 0.31f, h * 0.062f, w * 0.38f, h * 0.056f)
+        quadTo(w * 0.18f, h * 0.122f, w * 0.24f, h * 0.160f)
+        moveTo(w * 0.26f, h * 0.086f)
+        quadTo(w * 0.32f, h * 0.058f, w * 0.39f, h * 0.052f)
     }
-    branchPaint.strokeWidth = 4.2f
-    branchPaint.color = ((0.30f * alphaScale * 255f).roundToInt().coerceIn(0, 255) shl 24) or 0x004E2A1A
+    branchPaint.strokeWidth = 4.6f
+    branchPaint.color = ((0.36f * alphaScale * 255f).roundToInt().coerceIn(0, 255) shl 24) or 0x003E2723
+    c.drawPath(leftBranch, branchPaint)
+    branchPaint.strokeWidth = 1.4f
+    branchPaint.color = ((0.22f * alphaScale * 255f).roundToInt().coerceIn(0, 255) shl 24) or 0x00FDE68A
     c.drawPath(leftBranch, branchPaint)
 
-    // Golden Hoa Mai blossom clusters along the left branch
+    // Backlit golden Hoa Mai clusters along top-left branch
     val maiBlossoms = listOf(
-        Triple(w * 0.08f, h * 0.082f, 11.5f),
-        Triple(w * 0.16f, h * 0.068f, 9.5f),
-        Triple(w * 0.22f, h * 0.110f, 12.0f),
-        Triple(w * 0.14f, h * 0.132f, 8.5f),
-        Triple(w * 0.24f, h * 0.154f, 10.0f),
-        Triple(w * 0.32f, h * 0.084f, 10.5f),
-        Triple(w * 0.39f, h * 0.126f, 9.0f),
-        Triple(w * 0.37f, h * 0.058f, 7.8f),
+        Triple(w * 0.07f, h * 0.080f, 12.0f),
+        Triple(w * 0.16f, h * 0.068f, 10.0f),
+        Triple(w * 0.22f, h * 0.112f, 12.5f),
+        Triple(w * 0.13f, h * 0.134f, 8.8f),
+        Triple(w * 0.24f, h * 0.158f, 10.5f),
+        Triple(w * 0.33f, h * 0.084f, 10.8f),
+        Triple(w * 0.40f, h * 0.128f, 9.2f),
+        Triple(w * 0.38f, h * 0.055f, 8.0f),
     )
     for ((bx, by, br) in maiBlossoms) {
-        drawWarmHalo(bx, by, br * 2.1f, ((0.16f * alphaScale * 255f).roundToInt() shl 24) or 0x00FDE047, 0x00000000)
-        drawFivePetalBlossom(bx, by, br, 0xFFFACC15.toInt(), 0xFFEA580C.toInt(), 0.28f)
+        drawWarmHalo(bx, by, br * 2.3f, ((0.18f * alphaScale * 255f).roundToInt() shl 24) or 0x00FEF08A, 0x00000000)
+        drawFivePetalBlossom(bx, by, br, 0xFFFBBF24.toInt(), 0xFF92400E.toInt(), 0.29f)
     }
 
-    // 2. Arching Hoa Dao branch from top-right corner with 2 glowing hanging red Tet lanterns
+    // 2. Delicate arching peach blossom twig on upper-right (framing behind the 2 live swaying red lanterns)
     val rightBranch = android.graphics.Path().apply {
-        moveTo(w * 1.04f, h * 0.055f)
-        cubicTo(w * 0.88f, h * 0.095f, w * 0.76f, h * 0.070f, w * 0.62f, h * 0.132f)
-        moveTo(w * 0.86f, h * 0.082f)
-        quadTo(w * 0.80f, h * 0.118f, w * 0.74f, h * 0.148f)
+        moveTo(w * 1.04f, h * 0.052f)
+        cubicTo(w * 0.88f, h * 0.092f, w * 0.76f, h * 0.068f, w * 0.62f, h * 0.128f)
+        moveTo(w * 0.86f, h * 0.078f)
+        quadTo(w * 0.80f, h * 0.115f, w * 0.74f, h * 0.144f)
     }
     branchPaint.strokeWidth = 3.8f
-    branchPaint.color = ((0.28f * alphaScale * 255f).roundToInt().coerceIn(0, 255) shl 24) or 0x004E2A1A
+    branchPaint.color = ((0.30f * alphaScale * 255f).roundToInt().coerceIn(0, 255) shl 24) or 0x003E2723
     c.drawPath(rightBranch, branchPaint)
 
     val daoBlossoms = listOf(
-        Triple(w * 0.93f, h * 0.074f, 10.5f),
-        Triple(w * 0.81f, h * 0.084f, 9.5f),
-        Triple(w * 0.74f, h * 0.146f, 8.8f),
-        Triple(w * 0.64f, h * 0.130f, 10.0f),
-        Triple(w * 0.70f, h * 0.098f, 8.0f),
+        Triple(w * 0.94f, h * 0.070f, 10.2f),
+        Triple(w * 0.81f, h * 0.080f, 9.2f),
+        Triple(w * 0.74f, h * 0.142f, 8.5f),
+        Triple(w * 0.64f, h * 0.126f, 9.8f),
+        Triple(w * 0.70f, h * 0.094f, 7.8f),
     )
     for ((bx, by, br) in daoBlossoms) {
-        drawWarmHalo(bx, by, br * 1.9f, ((0.14f * alphaScale * 255f).roundToInt() shl 24) or 0x00F472B6, 0x00000000)
-        drawFivePetalBlossom(bx, by, br, 0xFFF9A8D4.toInt(), 0xFFDB2777.toInt(), 0.26f)
+        drawWarmHalo(bx, by, br * 2.0f, ((0.13f * alphaScale * 255f).roundToInt() shl 24) or 0x00F472B6, 0x00000000)
+        drawFivePetalBlossom(bx, by, br, 0xFFFBCFE8.toInt(), 0xFFDB2777.toInt(), 0.24f)
     }
 
-    // Two staggered traditional glowing red lanterns suspended from the right branch
-    drawHangingLantern(anchorX = w * 0.87f, anchorY = h * 0.082f, cordLen = 14f, bodyW = 28f, bodyH = 34f, alpha = 0.34f)
-    drawHangingLantern(anchorX = w * 0.72f, anchorY = h * 0.092f, cordLen = 22f, bodyW = 21f, bodyH = 26f, alpha = 0.26f)
+    // 3. Smooth vertical vignette in dark mode so center titles stay crisp and lower feed transitions cleanly to pure black
+    if (isDark) {
+        val vignette = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+            shader = android.graphics.LinearGradient(
+                0f, h * 0.36f, 0f, h * 0.86f,
+                intArrayOf(0x00000000, 0x66000000, 0xCC000000.toInt()),
+                floatArrayOf(0f, 0.55f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+        }
+        c.drawRect(0f, h * 0.36f, w, h, vignette)
+    }
 }
 
 private fun bakeHolidayBackdropBitmap(holiday: Holiday, isDark: Boolean): ImageBitmap? {
@@ -364,6 +395,9 @@ private fun bakeHolidayBackdropBitmap(holiday: Holiday, isDark: Boolean): ImageB
 
 internal class HolidayVectorSpriteAtlas(
     val icons: List<ImageBitmap>,
+    val blurredIcons: List<ImageBitmap> = emptyList(),
+    val lanternBody: ImageBitmap? = null,
+    val lanternTassel: ImageBitmap? = null,
 )
 
 /**
@@ -391,27 +425,42 @@ object HolidayVectorAtlasCache {
         }
         val fullColor = holiday.usesFullColorSprites()
         val appContext = context.applicationContext ?: context
-        val bitmaps = buildList(ids.size) {
-            for (i in ids.indices) {
-                val tintArgb = if (fullColor) 0 else palette[i % palette.size].toArgb()
-                val glowArgb = when (holiday) {
-                    Holiday.CHRISTMAS -> 0x44B3E5FC
-                    Holiday.MID_AUTUMN -> 0x66FFAB00
-                    Holiday.TET -> when (i) {
-                        0 -> 0x38FFD54F
-                        1 -> 0x30FF80AB
-                        2 -> 0x26FACC15
-                        3 -> 0x22F472B6
-                        5 -> 0x38EF4444
-                        else -> 0
-                    }
+        val sharpBitmaps = mutableListOf<ImageBitmap>()
+        val blurredBitmaps = mutableListOf<ImageBitmap>()
+        for (i in ids.indices) {
+            val tintArgb = if (fullColor) 0 else palette[i % palette.size].toArgb()
+            val glowArgb = when (holiday) {
+                Holiday.CHRISTMAS -> 0x44B3E5FC
+                Holiday.MID_AUTUMN -> 0x66FFAB00
+                Holiday.TET -> when (i) {
+                    0 -> 0x36FFD54F
+                    1 -> 0x2EFF80AB
+                    2 -> 0x24FACC15
+                    3 -> 0x20F472B6
+                    5 -> 0x38EF4444
                     else -> 0
                 }
-                rasterizeTintedSprite(appContext, ids[i], tintArgb, rasterSize, glowArgb)?.let(::add)
+                else -> 0
+            }
+            val raw = rasterizeRawBitmap(appContext, ids[i], tintArgb, rasterSize, rasterSize, glowArgb) ?: continue
+            sharpBitmaps += raw.asImageBitmap()
+            if (holiday == Holiday.TET) {
+                blurredBitmaps += boxBlurBitmap(raw, radius = 3).asImageBitmap()
             }
         }
-        if (bitmaps.isEmpty()) return null
-        val atlas = HolidayVectorSpriteAtlas(bitmaps)
+        if (sharpBitmaps.isEmpty()) return null
+        val lanternBody = if (holiday == Holiday.TET) {
+            rasterizeRawBitmap(appContext, R.drawable.ic_holiday_tet_lantern_body, tintArgb = 0, widthPx = 96, heightPx = 108)?.asImageBitmap()
+        } else null
+        val lanternTassel = if (holiday == Holiday.TET) {
+            rasterizeRawBitmap(appContext, R.drawable.ic_holiday_tet_lantern_tassel, tintArgb = 0, widthPx = 48, heightPx = 54)?.asImageBitmap()
+        } else null
+        val atlas = HolidayVectorSpriteAtlas(
+            icons = sharpBitmaps,
+            blurredIcons = blurredBitmaps,
+            lanternBody = lanternBody,
+            lanternTassel = lanternTassel,
+        )
         return cache.putIfAbsent(holiday, atlas) ?: atlas
     }
 
@@ -595,70 +644,63 @@ private fun spawnVectorAmbient(
             p.baseAlpha = 0.55f + Random.nextFloat() * 0.35f
         }
         Holiday.TET -> {
-            // Weighted Tet mix: Hoa Mai Vang (0), Hoa Dao Hong (1), canh hoa mai (2), canh hoa dao (3), bui vang lap lanh (4)
-            // Bao li xi (5) is reserved for festive Tet bursts so calm browsing stays poetic like Tet Que Huong.
-            val kindRoll = Random.nextFloat()
-            val pickedIndex = when {
-                kindRoll < 0.17f -> 0
-                kindRoll < 0.32f -> 1
-                kindRoll < 0.53f -> 2
-                kindRoll < 0.72f -> 3
-                else -> 4
-            }.coerceAtMost((iconCount - 1).coerceAtLeast(0))
-            p.iconIndex = pickedIndex
-
-            when (pickedIndex) {
-                // Warm floating golden lantern dust (bui vang lap lanh)
-                4 -> {
-                    p.size = (8f + Random.nextFloat() * 9f) * depthScale * dpPx
+            // Cinematic 3-layer DOF mix (40% warm golden background dust, 45% crisp midground single petals, 15% blurred foreground edge petals).
+            // Bao li xi (5) is reserved for festive bursts so calm browsing mirrors Tet Que Huong.
+            val layerRoll = Random.nextFloat()
+            when {
+                // Layer 2 (Background — 40%): tiny warm golden dust & bokeh embers drifting gently upward
+                layerRoll < 0.40f -> {
+                    p.depth = 2
+                    p.iconIndex = 4.coerceAtMost((iconCount - 1).coerceAtLeast(0))
+                    p.size = (3.5f + Random.nextFloat() * 4.5f) * (if (compactStage) 0.8f else 1f) * dpPx
                     p.x = Random.nextFloat() * width
-                    p.y = if (initialSpread) Random.nextFloat() * height else height * (0.18f + Random.nextFloat() * 0.78f)
-                    p.vx = (-5f + Random.nextFloat() * 10f) * speedScale * dpPx
-                    p.vy = -(5f + Random.nextFloat() * 10f) * speedScale * dpPx
-                    p.swayAmp = (8f + Random.nextFloat() * 10f) * dpPx
-                    p.swayFreq = 0.75f + Random.nextFloat() * 0.65f
-                    p.spin = (-14f + Random.nextFloat() * 28f)
-                    p.maxLife = 4.6f + Random.nextFloat() * 4.2f
+                    p.y = if (initialSpread) Random.nextFloat() * height else height * (0.14f + Random.nextFloat() * 0.82f)
+                    p.vx = (-4f + Random.nextFloat() * 9f) * dpPx
+                    p.vy = -(4.5f + Random.nextFloat() * 8.5f) * dpPx
+                    p.swayAmp = (6f + Random.nextFloat() * 8f) * dpPx
+                    p.swayFreq = 0.70f + Random.nextFloat() * 0.65f
+                    p.spin = (-10f + Random.nextFloat() * 20f)
+                    p.maxLife = 4.8f + Random.nextFloat() * 4.4f
                     p.life = if (initialSpread) Random.nextFloat() * p.maxLife else 0f
-                    p.baseAlpha = when (p.depth) {
-                        0 -> 0.88f
-                        1 -> 0.68f
-                        else -> 0.44f
-                    }
+                    p.baseAlpha = 0.24f + Random.nextFloat() * 0.26f
                 }
-                // Falling individual golden & pink petals with lively 3D flutter
-                2, 3 -> {
-                    p.size = (11f + Random.nextFloat() * 7.5f) * depthScale * dpPx
-                    p.x = if (initialSpread) Random.nextFloat() * width else width * (0.04f + Random.nextFloat() * 1.08f)
-                    p.y = if (initialSpread) Random.nextFloat() * height else -p.size * 1.4f
-                    p.vx = (-12f - Random.nextFloat() * 16f) * speedScale * dpPx
-                    p.vy = (20f + Random.nextFloat() * 24f) * speedScale * dpPx
-                    p.swayAmp = (14f + Random.nextFloat() * 16f) * dpPx
-                    p.swayFreq = 1.2f + Random.nextFloat() * 0.9f
-                    p.spin = (-48f + Random.nextFloat() * 96f)
-                    p.maxLife = 24f
-                    p.baseAlpha = when (p.depth) {
-                        0 -> 0.94f
-                        1 -> 0.78f
-                        else -> 0.52f
-                    }
-                }
-                // Full 5-petal Hoa Mai Vang & Hoa Dao Hong blossoms drifting gracefully top-to-bottom
-                else -> {
-                    p.size = (17f + Random.nextFloat() * 10f) * depthScale * dpPx
+                // Layer 1 (Midground — 45%): crisp single petals (~56% golden mai, ~36% blush pink dao, ~8% rare full blossom)
+                layerRoll < 0.85f -> {
+                    p.depth = 1
+                    val kindRoll = Random.nextFloat()
+                    p.iconIndex = when {
+                        kindRoll < 0.56f -> 2 // golden hoa mai petal
+                        kindRoll < 0.92f -> 3 // blush pink hoa dao petal
+                        kindRoll < 0.97f -> 0 // rare golden 5-petal hoa mai
+                        else -> 1 // rare pink 5-petal hoa dao
+                    }.coerceAtMost((iconCount - 1).coerceAtLeast(0))
+                    val isFullBlossom = p.iconIndex <= 1
+                    p.size = (if (isFullBlossom) 14f + Random.nextFloat() * 4.5f else 9f + Random.nextFloat() * 6f) * dpPx
                     p.x = if (initialSpread) Random.nextFloat() * width else width * (0.04f + Random.nextFloat() * 1.06f)
-                    p.y = if (initialSpread) Random.nextFloat() * height else -p.size * 1.5f
-                    p.vx = (-10f - Random.nextFloat() * 14f) * speedScale * dpPx
-                    p.vy = (16f + Random.nextFloat() * 20f) * speedScale * dpPx
-                    p.swayAmp = (11f + Random.nextFloat() * 13f) * dpPx
-                    p.swayFreq = 0.85f + Random.nextFloat() * 0.65f
-                    p.spin = (-28f + Random.nextFloat() * 56f)
+                    p.y = if (initialSpread) Random.nextFloat() * height else -p.size * 1.4f
+                    p.vx = (-9f - Random.nextFloat() * 13f) * dpPx
+                    p.vy = (18f + Random.nextFloat() * 18f) * dpPx
+                    p.swayAmp = (12f + Random.nextFloat() * 15f) * dpPx
+                    p.swayFreq = 1.1f + Random.nextFloat() * 0.85f
+                    p.spin = (-44f + Random.nextFloat() * 88f)
                     p.maxLife = 24f
-                    p.baseAlpha = when (p.depth) {
-                        0 -> 0.95f
-                        1 -> 0.80f
-                        else -> 0.55f
-                    }
+                    p.baseAlpha = 0.78f + Random.nextFloat() * 0.18f
+                }
+                // Layer 0 (Foreground DOF — 15%): larger pre-blurred bokeh petals framing left & right edges (1.55x faster)
+                else -> {
+                    p.depth = 0
+                    p.iconIndex = (if (Random.nextFloat() < 0.58f) 2 else 3).coerceAtMost((iconCount - 1).coerceAtLeast(0))
+                    p.size = (18f + Random.nextFloat() * 8f) * dpPx
+                    val leftEdge = Random.nextBoolean()
+                    p.x = if (leftEdge) width * (Random.nextFloat() * 0.24f) else width * (0.76f + Random.nextFloat() * 0.24f)
+                    p.y = if (initialSpread) Random.nextFloat() * height else -p.size * 1.5f
+                    p.vx = (-14f - Random.nextFloat() * 16f) * dpPx
+                    p.vy = (32f + Random.nextFloat() * 22f) * dpPx
+                    p.swayAmp = (16f + Random.nextFloat() * 16f) * dpPx
+                    p.swayFreq = 1.3f + Random.nextFloat() * 0.8f
+                    p.spin = (-56f + Random.nextFloat() * 112f)
+                    p.maxLife = 24f
+                    p.baseAlpha = 0.62f + Random.nextFloat() * 0.24f
                 }
             }
         }
@@ -836,6 +878,106 @@ private fun DrawScope.drawFireworkTrimBurst(
     }
 }
 
+private fun DrawScope.drawSwingingTetLanterns(
+    atlas: HolidayVectorSpriteAtlas,
+    timeSec: Float,
+    dpPx: Float,
+    intensityAlpha: Float,
+) {
+    val body = atlas.lanternBody ?: return
+    val tassel = atlas.lanternTassel ?: return
+    val w = size.width
+    if (w <= 0f || intensityAlpha <= 0.02f) return
+
+    val twoPi = (2.0 * PI).toFloat()
+
+    fun drawPendulumLantern(
+        anchorX: Float,
+        anchorY: Float,
+        bodyW: Float,
+        bodyH: Float,
+        periodSec: Float,
+        maxSwingDeg: Float,
+        phaseOffset: Float,
+        alpha: Float,
+    ) {
+        val omega = twoPi / periodSec
+        val bodyAngle = sin(timeSec * omega + phaseOffset) * maxSwingDeg
+        // Silk tassel follows the lantern with a realistic +0.35s pendulum phase lag
+        val tasselLagAngle = sin((timeSec - 0.35f) * omega + phaseOffset) * (maxSwingDeg * 1.55f) - bodyAngle
+        val glowPulse = 0.15f + 0.11f * (0.5f + 0.5f * sin(timeSec * 1.7f + phaseOffset))
+
+        // Breathing warm amber candlelight halo radiating behind the swaying lantern
+        val haloCx = anchorX + sin(bodyAngle * PI.toFloat() / 180f) * bodyH * 0.58f
+        val haloCy = anchorY + bodyH * 0.58f
+        val haloR = bodyW * 2.25f
+        drawCircle(
+            brush = Brush.radialGradient(
+                0.0f to Color(0xFFFF7A00).copy(alpha = (glowPulse * alpha).coerceIn(0f, 0.34f)),
+                0.55f to Color(0xFFDC2626).copy(alpha = (glowPulse * 0.38f * alpha).coerceIn(0f, 0.16f)),
+                1.0f to Color.Transparent,
+                center = Offset(haloCx, haloCy),
+                radius = haloR,
+            ),
+            radius = haloR,
+            center = Offset(haloCx, haloCy),
+        )
+
+        val bw = bodyW.roundToInt().coerceAtLeast(12)
+        val bh = bodyH.roundToInt().coerceAtLeast(14)
+        val tw = (bodyW * 0.46f).roundToInt().coerceAtLeast(8)
+        val th = (bodyH * 0.42f).roundToInt().coerceAtLeast(10)
+
+        withTransform({
+            translate(left = anchorX, top = anchorY)
+            rotate(degrees = bodyAngle, pivot = Offset.Zero)
+        }) {
+            drawImage(
+                image = body,
+                dstOffset = IntOffset(-bw / 2, 0),
+                dstSize = IntSize(bw, bh),
+                alpha = alpha,
+            )
+            withTransform({
+                translate(left = 0f, top = bh * 0.94f)
+                rotate(degrees = tasselLagAngle, pivot = Offset.Zero)
+            }) {
+                drawImage(
+                    image = tassel,
+                    dstOffset = IntOffset(-tw / 2, 0),
+                    dstSize = IntSize(tw, th),
+                    alpha = alpha * 0.94f,
+                )
+            }
+        }
+    }
+
+    val baseAlpha = (0.76f * intensityAlpha).coerceIn(0.32f, 0.86f)
+    val topY = 26f * dpPx
+    // Primary foreground lantern near upper-right edge (4.8s cycle)
+    drawPendulumLantern(
+        anchorX = w * 0.885f,
+        anchorY = topY,
+        bodyW = 34f * dpPx,
+        bodyH = 39f * dpPx,
+        periodSec = 4.8f,
+        maxSwingDeg = 2.8f,
+        phaseOffset = 0f,
+        alpha = baseAlpha,
+    )
+    // Secondary depth lantern tucked slightly left & lower (6.2s out-of-phase cycle)
+    drawPendulumLantern(
+        anchorX = w * 0.770f,
+        anchorY = topY + 6f * dpPx,
+        bodyW = 23f * dpPx,
+        bodyH = 26.5f * dpPx,
+        periodSec = 6.2f,
+        maxSwingDeg = 2.2f,
+        phaseOffset = 1.65f,
+        alpha = baseAlpha * 0.72f,
+    )
+}
+
 private fun DrawScope.drawTintedVectorParticle(
     p: VectorParticle,
     atlas: HolidayVectorSpriteAtlas,
@@ -843,7 +985,12 @@ private fun DrawScope.drawTintedVectorParticle(
     timeSec: Float,
 ) {
     if (atlas.icons.isEmpty() || alpha <= 0.01f) return
-    val icon = atlas.icons[p.iconIndex % atlas.icons.size]
+    val useBlurredDof = p.holidayOrdinal == Holiday.TET.ordinal &&
+        !p.isBurst &&
+        p.depth == 0 &&
+        atlas.blurredIcons.isNotEmpty()
+    val sourceIcons = if (useBlurredDof) atlas.blurredIcons else atlas.icons
+    val icon = sourceIcons[p.iconIndex % sourceIcons.size]
     val d = p.size.roundToInt().coerceAtLeast(8)
     val half = d / 2
     val clampedAlpha = alpha.coerceIn(0f, 1f)
@@ -941,6 +1088,7 @@ internal fun HolidayVectorOverlayContent(
     val context = LocalContext.current
     val currentPlayerProgress by rememberUpdatedState(playerProgress)
     val activeHoliday by HolidayEngine.effectiveHoliday.collectAsState()
+    val backdropEnabled by HolidayEngine.backdropEnabled.collectAsState()
     val intensity by HolidayEngine.intensity.collectAsState()
     val lifecycleOwner = LocalLifecycleOwner.current
     val windowInfo = LocalWindowInfo.current
@@ -1082,7 +1230,8 @@ internal fun HolidayVectorOverlayContent(
                     if (activeHoliday != Holiday.NONE && ambientInitializedFor != initKey) {
                         ambientInitializedFor = initKey
                         val baseCap = if (activeHoliday == Holiday.NEW_YEAR) 10 else activeHoliday.maxParticles
-                        val cap = (baseCap * intensity.particleScale * deviceTierScale).roundToInt().coerceIn(6, 22)
+                        val maxCap = if (activeHoliday == Holiday.TET) 30 else 22
+                        val cap = (baseCap * intensity.particleScale * deviceTierScale).roundToInt().coerceIn(6, maxCap)
                         for (i in 0 until VECTOR_POOL_SIZE) {
                             if (i < cap && !pool[i].isBurst) {
                                 spawnVectorAmbient(pool[i], activeHoliday, iconCount, w, h, dpPx, initialSpread = true, compactStage = false)
@@ -1212,8 +1361,18 @@ internal fun HolidayVectorOverlayContent(
             }
         }
 
-        // 3. Tinted #FFFFFF VectorDrawable particles
+        // 3. Living pendulum red lanterns + breathing candlelight glow in top-right (Tet only; outside glassRoot so 0 blur thrash)
         val activeAtlas = atlas ?: return@Canvas
+        if (activeHoliday == Holiday.TET && backdropEnabled) {
+            drawSwingingTetLanterns(
+                atlas = activeAtlas,
+                timeSec = timeSec,
+                dpPx = dpPx,
+                intensityAlpha = intensity.canopyAlpha,
+            )
+        }
+
+        // 4. Multi-color / tinted VectorDrawable particles (with pre-baked DOF foreground bokeh for Tet)
         for (p in pool) {
             if (!p.active) continue
             if (p.holidayOrdinal != activeHoliday.ordinal && !p.isBurst) continue

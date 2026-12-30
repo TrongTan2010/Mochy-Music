@@ -145,17 +145,17 @@ jobs:
           set -euo pipefail
           mkdir -p release-assets
           ARM64_APK=$(ls app/build/outputs/apk/arm64Foss/release/*.apk | head -n 1)
-          cp "$ARM64_APK" release-assets/MochyMusic-v1.10.5_arm64-v8a.apk
+          cp "$ARM64_APK" release-assets/MochyMusic-v1.10.6_arm64-v8a.apk
           cp apk-generated/packs/mochy-spotify.mochypck release-assets/mochy-spotify.mochypck
           cp apk-generated/packs/mochy-soundcloud.mochypck release-assets/mochy-soundcloud.mochypck
-          TAG="v1.10.5"
-          TITLE="Mochy Music v1.10.5 (Làm lại toàn bộ hiệu ứng Tết Nguyên Đán đa sắc & 3D)"
-          NOTES="Mochy Music v1.10.5 (${GITHUB_SHA::8}) — Thiết kế lại hoàn toàn hiệu ứng Tết Nguyên Đán phong cách Tết Quê Hương:
+          TAG="v1.10.6"
+          TITLE="Mochy Music v1.10.6 (Hiệu ứng Tết chuẩn điện ảnh: DOF 3 lớp, đèn lồng đung đưa & Liquid Glass vàng champagne)"
+          NOTES="Mochy Music v1.10.6 (${GITHUB_SHA::8}) — Tinh chỉnh hiệu ứng Tết theo phong cách Tết Quê Hương cùng phản hồi thẩm mỹ từ Gemini & vector mở trên mạng:
 
-          • Thay bộ icon vector Tết đơn sắc cũ bằng bộ vector đa sắc mới (Hoa Mai vàng 5 cánh nhị đỏ-vàng, Hoa Đào hồng chuyển sắc từ Noto Emoji Apache-2.0, cánh hoa mai/đào cong tự nhiên, bụi vàng lấp lánh và bao Lì Xì đỏ viền vàng).
-          • Nâng cấp vật lý hạt rơi Tết: cánh hoa lật 3D theo làn gió xuân, hoa mai/đào trôi mượt xuyên màn hình không bị tắt đột ngột giữa chừng, bụi vàng lấp lánh nhẹ như ánh đèn lồng, và burst Tết tung bao lì xì kèm pháo hoa đỏ-vàng.
-          • Làm lại nền Tết phía sau với cành hoa mai/đào nở rộ, cặp đèn lồng đỏ phát sáng ấm áp và bokeh vàng kim (bake sẵn bitmap nên 0 FPS overhead).
-          • Làm lại viền trang trí Tết trên thanh dock/mini player thành hoa mai & hoa đào 5 cánh mini cùng ánh kim dịu và nâng cấp charm logo Tết.
+          • Hạt rơi chiều sâu điện ảnh 3 lớp (DOF): 40% bụi vàng bokeh ấm li ti trôi nhẹ, 45% cánh hoa đơn sắc nét (~56% mai vàng, ~36% đào hồng phớt, ~8% hoa 5 cánh) lật 3D theo gió, 15% cánh hoa cận ống kính được bake sẵn hiệu ứng mờ Gaussian ở 2 mép màn hình (0 GPU blur realtime).
+          • Cặp đèn lồng đỏ Tết đung đưa sống động kiểu con lắc góc trên phải (lệch pha 4.8s & 6.2s, tua rua lắc trễ pha +0.35s, ánh nến hổ phách thở dịu phía sau), vẽ ngoài glassRoot nên không gây tải blur.
+          • Nâng cấp vector hoa mai vàng bất đối xứng chuyển sắc hướng tâm 3 mốc (#D97706 → #FBBF24 → #FEF08A), cánh đào hồng tương phản cao, cành mai ngược sáng ấm và vignette đen mượt ở phần dưới.
+          • Giữ thanh Dock & Mini Player Liquid Glass trong sạch sang trọng với viền phản quang vàng champagne ấm; gắn 1 bông hoa mai vàng mini nép bên phải nút Phát ở trang chủ (xoay nhẹ khi chạm).
           • Giữ cố định versionCode = 11002 để nâng/hạ cấp trực tiếp không mất dữ liệu."
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \
             --title "$TITLE" \

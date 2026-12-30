@@ -4,7 +4,7 @@
     android:height="32dp"
     android:viewportWidth="48"
     android:viewportHeight="64">
-    <!-- Warm ambient glow behind the traditional Tet red lantern -->
+    <!-- Warm candlelight halo behind logo Tet lantern -->
     <path android:pathData="M24,28 m-22,0 a22,22 0 1,0 44,0 a22,22 0 1,0 -44,0">
         <aapt:attr name="android:fillColor">
             <gradient
@@ -12,19 +12,19 @@
                 android:centerX="24"
                 android:centerY="28"
                 android:gradientRadius="22"
-                android:startColor="#66F59E0B"
-                android:centerColor="#2AEF4444"
-                android:endColor="#00EF4444" />
+                android:startColor="#55FF9E44"
+                android:centerColor="#24DC2626"
+                android:endColor="#00DC2626" />
         </aapt:attr>
     </path>
-    <!-- Gold hanging cord & knot -->
+    <!-- Gold cord -->
     <path
         android:pathData="M24,1 L24,11"
         android:fillColor="#00000000"
-        android:strokeColor="#FFFDE047"
-        android:strokeWidth="2.0"
+        android:strokeColor="#FFFDE68A"
+        android:strokeWidth="1.9"
         android:strokeLineCap="round" />
-    <!-- Top gold cap -->
+    <!-- Top metallic gold cap -->
     <path android:pathData="M16,10 L32,10 L30.5,14 L17.5,14 Z">
         <aapt:attr name="android:fillColor">
             <gradient
@@ -33,38 +33,37 @@
                 android:startY="12"
                 android:endX="32"
                 android:endY="12"
-                android:startColor="#FFD97706"
-                android:centerColor="#FFFFF59D"
-                android:endColor="#FFD97706" />
+                android:startColor="#FFB45309"
+                android:centerColor="#FFFDE68A"
+                android:endColor="#FFB45309" />
         </aapt:attr>
     </path>
-    <!-- Rich crimson lantern silhouette with glowing golden candle interior (adapted from Noto red-paper-lantern) -->
+    <!-- Rich glowing crimson lantern with off-center amber candle core -->
     <path android:pathData="M17.5,14 C7,17.5 7,38.5 17.5,42 L30.5,42 C41,38.5 41,17.5 30.5,14 Z">
         <aapt:attr name="android:fillColor">
             <gradient
                 android:type="radial"
-                android:centerX="24"
-                android:centerY="28"
-                android:gradientRadius="16"
-                android:startColor="#FFFFF176"
-                android:centerColor="#FFEF4444"
-                android:endColor="#FF991B1B" />
+                android:centerX="22"
+                android:centerY="26"
+                android:gradientRadius="17"
+                android:startColor="#FFFF9E44"
+                android:centerColor="#FFDC2626"
+                android:endColor="#FF7F1D1D" />
         </aapt:attr>
     </path>
-    <!-- Curved bamboo lantern ribs -->
+    <!-- Curved ribs + subtle silk glint -->
     <path
         android:pathData="M24,14 L24,42 M19,14.5 C14.2,21 14.2,35 19,41.5 M29,14.5 C33.8,21 33.8,35 29,41.5"
         android:fillColor="#00000000"
-        android:strokeColor="#887F1D1D"
+        android:strokeColor="#52450A0A"
         android:strokeWidth="1.2" />
-    <!-- Center decorative gold band -->
     <path
-        android:pathData="M10.5,28 C16,29.8 32,29.8 37.5,28"
+        android:pathData="M16.5,17 C12.5,22 12.5,34 16.5,39"
         android:fillColor="#00000000"
-        android:strokeColor="#AAFFF176"
-        android:strokeWidth="1.1"
+        android:strokeColor="#48FDE68A"
+        android:strokeWidth="1.3"
         android:strokeLineCap="round" />
-    <!-- Bottom gold cap -->
+    <!-- Bottom metallic gold cap -->
     <path android:pathData="M17.5,42 L30.5,42 L29,46 L19,46 Z">
         <aapt:attr name="android:fillColor">
             <gradient
@@ -73,23 +72,17 @@
                 android:startY="44"
                 android:endX="30.5"
                 android:endY="44"
-                android:startColor="#FFD97706"
-                android:centerColor="#FFFFF59D"
-                android:endColor="#FFD97706" />
+                android:startColor="#FFB45309"
+                android:centerColor="#FFFDE68A"
+                android:endColor="#FFB45309" />
         </aapt:attr>
     </path>
-    <!-- Gold bead & flowing crimson-gold silk tassel -->
-    <path android:pathData="M24,48 m-2.3,0 a2.3,2.3 0 1,0 4.6,0 a2.3,2.3 0 1,0 -4.6,0" android:fillColor="#FFFACC15" />
+    <!-- Gold knot & tassel -->
+    <path android:pathData="M24,48 m-2.1,0 a2.1,2.1 0 1,0 4.2,0 a2.1,2.1 0 1,0 -4.2,0" android:fillColor="#FFFBBF24" />
     <path
         android:pathData="M24,50 L24,62 M21.5,50 L19.8,60 M26.5,50 L28.2,60"
         android:fillColor="#00000000"
         android:strokeColor="#FFDC2626"
-        android:strokeWidth="1.8"
-        android:strokeLineCap="round" />
-    <path
-        android:pathData="M24,50 L24,58"
-        android:fillColor="#00000000"
-        android:strokeColor="#88FACC15"
-        android:strokeWidth="1.0"
+        android:strokeWidth="1.7"
         android:strokeLineCap="round" />
 </vector>

@@ -135,7 +135,7 @@ enum class Holiday(
         badgeText = "Lì xì",
         viGreeting = "Chúc mừng năm mới — Nghe nhạc phát tài!",
         enGreeting = "Happy Lunar New Year — Good fortune ahead!",
-        maxParticles = 22,
+        maxParticles = 28,
         accentColor = Color(0xFFFFD54F),
         palette = listOf(Color(0xFFFFD54F), Color(0xFFFFB300), Color(0xFFFF80AB), Color(0xFFFFCDD2), Color(0xFFD32F2F)),
     ),
@@ -911,71 +911,39 @@ private fun Modifier.holidaySnowCap(
                 }
             }
             Holiday.TET -> {
-                val depth = (if (compact) 4.2f else 6.8f) * dpPx
-                val wash = Brush.verticalGradient(
-                    0.0f to Color(0x88FDE047),
-                    0.46f to Color(0x3AF472B6),
-                    0.82f to Color(0x18DC2626),
+                // Clean luxury Liquid Glass treatment: subtle warm amber-velvet tint + champagne-gold specular top rim
+                // (avoids cluttering translucent glass pills/dock with busy flower dots)
+                val depth = (if (compact) 3.4f else 5.0f) * dpPx
+                val warmGlassTint = Brush.verticalGradient(
+                    0.0f to Color(0x301A1109),
+                    0.45f to Color(0x20FF9E44),
                     1.0f to Color.Transparent,
                     startY = 0f,
                     endY = depth,
                 )
-                val crestStart = Offset(w * 0.06f, 0.9f * dpPx)
-                val crestEnd = Offset(w * 0.94f, 0.9f * dpPx)
-                val crestStroke = 1.15f * dpPx
-                val bloomCount = if (compact) 2 else 5
-                val bloomCenters = Array(bloomCount) { i ->
-                    val frac = if (bloomCount == 1) 0.5f else 0.11f + i * (0.78f / (bloomCount - 1))
-                    Offset(w * frac, (2.2f + (i % 2) * 1.4f) * dpPx)
-                }
-                val bloomR = (if (compact) 2.2f else 3.0f) * dpPx
-                val petalR = bloomR * 0.52f
-                val petalDist = bloomR * 0.58f
-                val sparkCount = if (compact) 2 else 6
-                val sparks = Array(sparkCount) { i ->
-                    Offset(
-                        w * (0.07f + ((i * 37 + seed * 13) % 86) / 100f),
-                        (1.2f + (i % 3) * 1.2f) * dpPx,
-                    )
-                }
-                val sparkR = 1.05f * dpPx
+                val champagneRim = Brush.horizontalGradient(
+                    0.0f to Color(0x66FFE8B6),
+                    0.50f to Color(0x22FFFFFF),
+                    1.0f to Color(0x44FF9E64),
+                    startX = w * 0.04f,
+                    endX = w * 0.96f,
+                )
+                val rimStart = Offset(w * 0.05f, 0.85f * dpPx)
+                val rimEnd = Offset(w * 0.95f, 0.85f * dpPx)
+                val rimStroke = (if (compact) 0.85f else 1.0f) * dpPx
 
                 onDrawBehind {
                     val a = alphaProvider().coerceIn(0f, 1f)
                     if (a <= 0.01f) return@onDrawBehind
-                    drawRect(brush = wash, size = Size(w, depth), alpha = a)
+                    drawRect(brush = warmGlassTint, size = Size(w, depth), alpha = a)
                     drawLine(
-                        color = Color(0xFFFFF59D),
-                        start = crestStart,
-                        end = crestEnd,
-                        strokeWidth = crestStroke,
+                        brush = champagneRim,
+                        start = rimStart,
+                        end = rimEnd,
+                        strokeWidth = rimStroke,
                         cap = StrokeCap.Round,
-                        alpha = 0.74f * a,
+                        alpha = 0.92f * a,
                     )
-                    // Miniature 5-petal golden Hoa Mai & pink Hoa Dao blooms perched softly along the glass rim
-                    for (i in bloomCenters.indices) {
-                        val center = bloomCenters[i]
-                        val isMai = (i + seed) % 2 == 0
-                        val petalColor = if (isMai) Color(0xFFFDE047) else Color(0xFFF9A8D4)
-                        val coreColor = if (isMai) Color(0xFFEA580C) else Color(0xFFDB2777)
-                        for (k in 0 until 5) {
-                            val rad = (k * 72.0 - 90.0) * PI / 180.0
-                            drawCircle(
-                                color = petalColor,
-                                radius = petalR,
-                                center = Offset(
-                                    center.x + (cos(rad) * petalDist).toFloat(),
-                                    center.y + (sin(rad) * petalDist).toFloat(),
-                                ),
-                                alpha = 0.90f * a,
-                            )
-                        }
-                        drawCircle(color = coreColor, radius = bloomR * 0.34f, center = center, alpha = 0.95f * a)
-                    }
-                    // Warm golden sparkle motes
-                    for (sp in sparks) {
-                        drawCircle(color = Color(0xFFFFFBEB), radius = sparkR, center = sp, alpha = 0.85f * a)
-                    }
                 }
             }
             Holiday.NEW_YEAR -> {
@@ -1165,13 +1133,18 @@ fun HolidayDockOverlay(
                 val px = (f.sizeDp * dpPx).roundToInt().coerceAtLeast(4)
                 val half = px / 2
                 if (icons != null && icons.isNotEmpty()) {
-                    val ambientIconCount = if (activeHoliday == Holiday.TET && icons.size > 5) 5 else icons.size
-                    val sprite = icons[i % ambientIconCount]
+                    // For Tet, keep Liquid Glass dock crisp & subtle: only light golden/pink single petals & warm dust motes
+                    val sprite = if (activeHoliday == Holiday.TET && icons.size >= 5) {
+                        icons[2 + (i % 3)]
+                    } else {
+                        icons[i % icons.size]
+                    }
+                    val drawAlpha = if (activeHoliday == Holiday.TET) edgeAlpha * 0.46f else edgeAlpha
                     drawImage(
                         image = sprite,
                         dstOffset = IntOffset(x.roundToInt() - half, y.roundToInt() - half),
                         dstSize = IntSize(px, px),
-                        alpha = edgeAlpha,
+                        alpha = drawAlpha,
                     )
                 } else {
                     drawCircle(color = Color.White.copy(alpha = edgeAlpha), radius = px * 0.24f, center = Offset(x, y))
@@ -1298,6 +1271,35 @@ fun BoxScope.HolidayLogoBackCharm(
         )
         else -> Unit
     }
+}
+
+/**
+ * Signature delicate golden Hoa Mai blossom tucked neatly on the right edge of the Home Hero Play button
+ * (matches Tet Que Huong aesthetic; rotates softly by 15 deg on tap with 0 FPS idle overhead).
+ */
+@Composable
+fun BoxScope.HolidayHeroPlayCharm(
+    tapCount: Int = 0,
+) {
+    val holiday by HolidayEngine.effectiveHoliday.collectAsState()
+    if (holiday != Holiday.TET) return
+    val rot = remember { Animatable(0f) }
+    LaunchedEffect(tapCount) {
+        if (tapCount <= 0) return@LaunchedEffect
+        rot.animateTo(18f, animationSpec = spring(dampingRatio = 0.50f, stiffness = Spring.StiffnessMedium))
+        rot.animateTo(0f, animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessLow))
+    }
+    Image(
+        painter = painterResource(R.drawable.ic_holiday_tet_blossom_1),
+        contentDescription = null,
+        modifier = Modifier
+            .align(Alignment.CenterEnd)
+            .size(18.dp)
+            .offset(x = 7.dp, y = 1.dp)
+            .graphicsLayer {
+                rotationZ = rot.value
+            },
+    )
 }
 
 /**

@@ -61,6 +61,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -1288,85 +1289,92 @@ internal fun HeroPill(
 ) {
     val haptics = LocalMochyHaptics.current
     val interaction = remember { MutableInteractionSource() }
-    Box(
-        modifier = Modifier
-            .pressBounce(interaction)
-            .height(33.dp)
-            .overlayEdge(RoundedCornerShape(50), deepest = 5.dp)
-            .clip(RoundedCornerShape(50))
-            .background(HeroPillFill)
-            .clickable(interactionSource = interaction, indication = RemoteFocus, enabled = enabled) {
-                val cue = when (kind) {
-                    HeroPillKind.Play -> HapticCue.PLAY
-                    HeroPillKind.Pause -> HapticCue.PAUSE
-                    HeroPillKind.Roll, HeroPillKind.Random, HeroPillKind.Summon -> HapticCue.CONFIRM
-                    else -> HapticCue.TAP
+    var tapCount by remember { mutableIntStateOf(0) }
+    Box(contentAlignment = Alignment.Center) {
+        Box(
+            modifier = Modifier
+                .pressBounce(interaction)
+                .height(33.dp)
+                .overlayEdge(RoundedCornerShape(50), deepest = 5.dp)
+                .clip(RoundedCornerShape(50))
+                .background(HeroPillFill)
+                .clickable(interactionSource = interaction, indication = RemoteFocus, enabled = enabled) {
+                    tapCount++
+                    val cue = when (kind) {
+                        HeroPillKind.Play -> HapticCue.PLAY
+                        HeroPillKind.Pause -> HapticCue.PAUSE
+                        HeroPillKind.Roll, HeroPillKind.Random, HeroPillKind.Summon -> HapticCue.CONFIRM
+                        else -> HapticCue.TAP
+                    }
+                    haptics.play(cue)
+                    onClick()
                 }
-                haptics.play(cue)
-                onClick()
-            }
-    ) {
-        AnimatedContent(
-            targetState = kind,
-            transitionSpec = { heroGlyphSwap() },
-            label = "heroPill",
-        ) { current ->
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .height(33.dp)
-                    .padding(
-                        start = when (current) {
-                            HeroPillKind.Play, HeroPillKind.Pause -> 21.dp
-                            HeroPillKind.View, HeroPillKind.Summon, HeroPillKind.Share -> 17.dp
-                            HeroPillKind.Roll, HeroPillKind.Rolling, HeroPillKind.Random, HeroPillKind.Picking -> 11.dp
+        ) {
+            AnimatedContent(
+                targetState = kind,
+                transitionSpec = { heroGlyphSwap() },
+                label = "heroPill",
+            ) { current ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .height(33.dp)
+                        .padding(
+                            start = when (current) {
+                                HeroPillKind.Play, HeroPillKind.Pause -> 21.dp
+                                HeroPillKind.View, HeroPillKind.Summon, HeroPillKind.Share -> 17.dp
+                                HeroPillKind.Roll, HeroPillKind.Rolling, HeroPillKind.Random, HeroPillKind.Picking -> 11.dp
+                            },
+                            end = if (current.hasDie) 13.dp else 17.dp,
+                        )
+                ) {
+                    when (current) {
+                        HeroPillKind.Play, HeroPillKind.Pause -> {
+                            Icon(
+                                painter = painterResource(
+                                    if (current == HeroPillKind.Pause) R.drawable.ic_untitled_pause else R.drawable.ic_untitled_play
+                                ),
+                                contentDescription = null,
+                                tint = HeroPillContent,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(Modifier.width(9.dp))
+                        }
+                        HeroPillKind.Roll, HeroPillKind.Rolling, HeroPillKind.Random, HeroPillKind.Picking -> {
+                            GachaDie(spinning = current == HeroPillKind.Rolling || current == HeroPillKind.Picking)
+                            Spacer(Modifier.width(8.dp))
+                        }
+                        HeroPillKind.View, HeroPillKind.Summon, HeroPillKind.Share -> Unit
+                    }
+                    Text(
+                        text = when (current) {
+                            HeroPillKind.Play -> stringResource(R.string.play)
+                            HeroPillKind.Pause -> stringResource(R.string.pause)
+                            HeroPillKind.View -> stringResource(R.string.pc_hero_view)
+                            HeroPillKind.Roll -> stringResource(R.string.pc_hero_roll)
+                            HeroPillKind.Rolling -> stringResource(R.string.pc_hero_rolling)
+                            HeroPillKind.Summon -> stringResource(R.string.speed_dial_summon)
+                            HeroPillKind.Random -> stringResource(R.string.speed_dial_random)
+                            HeroPillKind.Picking -> stringResource(R.string.speed_dial_picking)
+                            HeroPillKind.Share -> stringResource(R.string.rw_hero_share)
                         },
-                        end = if (current.hasDie) 13.dp else 17.dp,
+                        style = HomeLabelStyle,
+                        color = HeroPillContent,
                     )
-            ) {
-                when (current) {
-                    HeroPillKind.Play, HeroPillKind.Pause -> {
+                    if (current == HeroPillKind.View || current == HeroPillKind.Summon) {
+                        Spacer(Modifier.width(5.dp))
                         Icon(
-                            painter = painterResource(
-                                if (current == HeroPillKind.Pause) R.drawable.ic_untitled_pause else R.drawable.ic_untitled_play
-                            ),
+                            painter = painterResource(R.drawable.arrow_forward),
                             contentDescription = null,
                             tint = HeroPillContent,
-                            modifier = Modifier.size(15.dp)
+                            modifier = Modifier.size(16.dp)
                         )
-                        Spacer(Modifier.width(9.dp))
                     }
-                    HeroPillKind.Roll, HeroPillKind.Rolling, HeroPillKind.Random, HeroPillKind.Picking -> {
-                        GachaDie(spinning = current == HeroPillKind.Rolling || current == HeroPillKind.Picking)
-                        Spacer(Modifier.width(8.dp))
-                    }
-                    HeroPillKind.View, HeroPillKind.Summon, HeroPillKind.Share -> Unit
-                }
-                Text(
-                    text = when (current) {
-                        HeroPillKind.Play -> stringResource(R.string.play)
-                        HeroPillKind.Pause -> stringResource(R.string.pause)
-                        HeroPillKind.View -> stringResource(R.string.pc_hero_view)
-                        HeroPillKind.Roll -> stringResource(R.string.pc_hero_roll)
-                        HeroPillKind.Rolling -> stringResource(R.string.pc_hero_rolling)
-                        HeroPillKind.Summon -> stringResource(R.string.speed_dial_summon)
-                        HeroPillKind.Random -> stringResource(R.string.speed_dial_random)
-                        HeroPillKind.Picking -> stringResource(R.string.speed_dial_picking)
-                        HeroPillKind.Share -> stringResource(R.string.rw_hero_share)
-                    },
-                    style = HomeLabelStyle,
-                    color = HeroPillContent,
-                )
-                if (current == HeroPillKind.View || current == HeroPillKind.Summon) {
-                    Spacer(Modifier.width(5.dp))
-                    Icon(
-                        painter = painterResource(R.drawable.arrow_forward),
-                        contentDescription = null,
-                        tint = HeroPillContent,
-                        modifier = Modifier.size(16.dp)
-                    )
                 }
             }
+        }
+        if (kind == HeroPillKind.Play || kind == HeroPillKind.Pause) {
+            com.mochyy.mochymusic.ui.holiday.HolidayHeroPlayCharm(tapCount = tapCount)
         }
     }
 }

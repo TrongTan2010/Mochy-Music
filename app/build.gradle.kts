@@ -38,7 +38,7 @@ extensions.configure<ApplicationExtension> {
         // in-place upgrades and downgrades between any v1.10.2+ releases without uninstalling or losing data.
         // GithubUpdates compares versionName (FullVersion), not versionCode.
         versionCode = 11002
-        versionName = "1.10.5"
+        versionName = "1.10.6"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
