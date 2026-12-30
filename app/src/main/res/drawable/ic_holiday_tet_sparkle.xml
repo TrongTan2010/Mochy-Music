@@ -1,0 +1,27 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="32dp"
+    android:height="32dp"
+    android:viewportWidth="64"
+    android:viewportHeight="64">
+    <!-- Warm golden bokeh dust halo (like Tet Que Huong floating lantern embers) -->
+    <path android:pathData="M32,32 m-30,0 a30,30 0 1,0 60,0 a30,30 0 1,0 -60,0">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="32"
+                android:centerY="32"
+                android:gradientRadius="30"
+                android:startColor="#E6FFF9C4"
+                android:centerColor="#66F59E0B"
+                android:endColor="#00F59E0B" />
+        </aapt:attr>
+    </path>
+    <!-- Crisp 4-point starlight glint -->
+    <path
+        android:fillColor="#FFFFFEF0"
+        android:pathData="M32,12 C33,24 40,31 52,32 C40,33 33,40 32,52 C31,40 24,33 12,32 C24,31 31,24 32,12 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M32,32 m-4.5,0 a4.5,4.5 0 1,0 9,0 a4.5,4.5 0 1,0 -9,0" />
+</vector>

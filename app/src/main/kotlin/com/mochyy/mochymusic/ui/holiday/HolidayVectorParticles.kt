@@ -89,6 +89,8 @@ internal fun Holiday.vectorDrawableResIds(): IntArray = when (this) {
         R.drawable.ic_holiday_tet_blossom_2,
         R.drawable.ic_holiday_tet_petal_1,
         R.drawable.ic_holiday_tet_petal_2,
+        R.drawable.ic_holiday_tet_sparkle,
+        R.drawable.ic_holiday_tet_lixi,
     )
     Holiday.VALENTINE -> intArrayOf(
         R.drawable.ic_holiday_valentine_heart_1,
@@ -110,10 +112,12 @@ internal fun Holiday.vectorDrawableResIds(): IntArray = when (this) {
     Holiday.NONE -> IntArray(0)
 }
 
+internal fun Holiday.usesFullColorSprites(): Boolean = this == Holiday.TET
+
 /**
- * Pre-bakes a tinted (and optionally soft-glowed) Android VectorDrawable ONCE off-thread into
- * a compact 64x64 ImageBitmap so Compose Canvas blits with ZERO ColorFilter allocations,
- * ZERO GPU shader switches, and 1 draw call per particle.
+ * Pre-bakes a vector drawable (full-color when [tintArgb] == 0, or tinted monochrome otherwise)
+ * ONCE off-thread into a compact ImageBitmap so Compose Canvas blits with ZERO ColorFilter
+ * allocations, ZERO GPU shader switches, and 1 draw call per particle.
  */
 private fun rasterizeTintedSprite(
     context: Context,
@@ -137,17 +141,172 @@ private fun rasterizeTintedSprite(
         }
         canvas.drawCircle(half, half, half, glowPaint)
     }
-    val inset = if (glowArgb != 0) (sizePx * 0.16f).roundToInt() else (sizePx * 0.04f).roundToInt()
-    drawable.colorFilter = PorterDuffColorFilter(tintArgb, PorterDuff.Mode.SRC_IN)
+    val inset = if (glowArgb != 0) (sizePx * 0.14f).roundToInt() else (sizePx * 0.04f).roundToInt()
+    if (tintArgb != 0) {
+        drawable.colorFilter = PorterDuffColorFilter(tintArgb, PorterDuff.Mode.SRC_IN)
+    }
     drawable.setBounds(inset, inset, sizePx - inset, sizePx - inset)
     drawable.draw(canvas)
     return bmp.asImageBitmap()
 }
 
+private fun drawBakedTetCanopy(c: AndroidCanvas, w: Float, h: Float, isDark: Boolean) {
+    val alphaScale = if (isDark) 1.0f else 0.68f
+    val branchPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+        style = AndroidPaint.Style.STROKE
+        strokeCap = AndroidPaint.Cap.ROUND
+        color = if (isDark) 0xFF3E2216.toInt() else 0xFF5D3322.toInt()
+    }
+    val fillPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+        style = AndroidPaint.Style.FILL
+    }
+
+    fun drawWarmHalo(cx: Float, cy: Float, radius: Float, argbInner: Int, argbMid: Int) {
+        fillPaint.shader = AndroidRadialGradient(
+            cx, cy, radius,
+            intArrayOf(argbInner, argbMid, 0x00000000),
+            floatArrayOf(0f, 0.52f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+        c.drawCircle(cx, cy, radius, fillPaint)
+        fillPaint.shader = null
+    }
+
+    fun drawFivePetalBlossom(cx: Float, cy: Float, r: Float, petalColor: Int, centerColor: Int, alpha: Float) {
+        val aInt = (alpha * alphaScale * 255f).roundToInt().coerceIn(0, 255)
+        fillPaint.color = (petalColor and 0x00FFFFFF) or (aInt shl 24)
+        for (i in 0 until 5) {
+            val rad = Math.toRadians(-90.0 + i * 72.0)
+            val px = cx + (cos(rad) * r * 0.54).toFloat()
+            val py = cy + (sin(rad) * r * 0.54).toFloat()
+            c.drawCircle(px, py, r * 0.44f, fillPaint)
+        }
+        val cAlpha = (alpha * alphaScale * 255f * 1.05f).roundToInt().coerceIn(0, 255)
+        fillPaint.color = (centerColor and 0x00FFFFFF) or (cAlpha shl 24)
+        c.drawCircle(cx, cy, r * 0.28f, fillPaint)
+    }
+
+    fun drawHangingLantern(anchorX: Float, anchorY: Float, cordLen: Float, bodyW: Float, bodyH: Float, alpha: Float) {
+        val cx = anchorX
+        val topY = anchorY + cordLen
+        val cy = topY + bodyH * 0.5f
+        val a = (alpha * alphaScale).coerceIn(0f, 1f)
+
+        // Warm lantern candle halo radiating behind the red silk lantern
+        val haloA = (a * 110f).roundToInt().coerceIn(0, 255)
+        val haloMid = (a * 42f).roundToInt().coerceIn(0, 255)
+        drawWarmHalo(
+            cx = cx,
+            cy = cy,
+            radius = bodyW * 2.5f,
+            argbInner = (haloA shl 24) or 0x00F59E0B,
+            argbMid = (haloMid shl 24) or 0x00DC2626,
+        )
+
+        // Gold hanging cord
+        branchPaint.strokeWidth = 1.6f
+        branchPaint.color = ((a * 185f).roundToInt().coerceIn(0, 255) shl 24) or 0x00FDE047
+        c.drawLine(cx, anchorY, cx, topY, branchPaint)
+
+        // Glowing crimson lantern body
+        val bodyRect = android.graphics.RectF(cx - bodyW * 0.5f, topY, cx + bodyW * 0.5f, topY + bodyH)
+        fillPaint.shader = AndroidRadialGradient(
+            cx, cy, bodyH * 0.62f,
+            intArrayOf(
+                ((a * 235f).roundToInt().coerceIn(0, 255) shl 24) or 0x00FFF176,
+                ((a * 215f).roundToInt().coerceIn(0, 255) shl 24) or 0x00EF4444,
+                ((a * 195f).roundToInt().coerceIn(0, 255) shl 24) or 0x00991B1B,
+            ),
+            floatArrayOf(0f, 0.52f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+        c.drawOval(bodyRect, fillPaint)
+        fillPaint.shader = null
+
+        // Subtle curved ribs
+        branchPaint.strokeWidth = 1.1f
+        branchPaint.color = ((a * 115f).roundToInt().coerceIn(0, 255) shl 24) or 0x007F1D1D
+        c.drawLine(cx, topY + 2f, cx, topY + bodyH - 2f, branchPaint)
+        val innerRib = android.graphics.RectF(cx - bodyW * 0.27f, topY + 1f, cx + bodyW * 0.27f, topY + bodyH - 1f)
+        c.drawOval(innerRib, branchPaint)
+
+        // Top & bottom golden caps
+        val capAlpha = (a * 220f).roundToInt().coerceIn(0, 255)
+        fillPaint.color = (capAlpha shl 24) or 0x00FACC15
+        c.drawRoundRect(cx - bodyW * 0.24f, topY - 2.4f, cx + bodyW * 0.24f, topY + 2.4f, 2f, 2f, fillPaint)
+        c.drawRoundRect(cx - bodyW * 0.22f, topY + bodyH - 2.2f, cx + bodyW * 0.22f, topY + bodyH + 2.6f, 2f, 2f, fillPaint)
+
+        // Flowing red-gold silk tassel
+        branchPaint.strokeWidth = 1.5f
+        branchPaint.color = ((a * 195f).roundToInt().coerceIn(0, 255) shl 24) or 0x00DC2626
+        val tasselTop = topY + bodyH + 2.6f
+        val tasselLen = bodyH * 0.44f
+        c.drawLine(cx, tasselTop, cx, tasselTop + tasselLen, branchPaint)
+        c.drawLine(cx, tasselTop + 1f, cx - bodyW * 0.10f, tasselTop + tasselLen * 0.85f, branchPaint)
+        c.drawLine(cx, tasselTop + 1f, cx + bodyW * 0.10f, tasselTop + tasselLen * 0.85f, branchPaint)
+    }
+
+    // 1. Arching Hoa Mai branch from top-left corner
+    val leftBranch = android.graphics.Path().apply {
+        moveTo(-w * 0.04f, h * 0.06f)
+        cubicTo(w * 0.12f, h * 0.085f, w * 0.24f, h * 0.065f, w * 0.40f, h * 0.128f)
+        moveTo(w * 0.11f, h * 0.078f)
+        quadTo(w * 0.18f, h * 0.118f, w * 0.24f, h * 0.155f)
+        moveTo(w * 0.26f, h * 0.088f)
+        quadTo(w * 0.31f, h * 0.062f, w * 0.38f, h * 0.056f)
+    }
+    branchPaint.strokeWidth = 4.2f
+    branchPaint.color = ((0.30f * alphaScale * 255f).roundToInt().coerceIn(0, 255) shl 24) or 0x004E2A1A
+    c.drawPath(leftBranch, branchPaint)
+
+    // Golden Hoa Mai blossom clusters along the left branch
+    val maiBlossoms = listOf(
+        Triple(w * 0.08f, h * 0.082f, 11.5f),
+        Triple(w * 0.16f, h * 0.068f, 9.5f),
+        Triple(w * 0.22f, h * 0.110f, 12.0f),
+        Triple(w * 0.14f, h * 0.132f, 8.5f),
+        Triple(w * 0.24f, h * 0.154f, 10.0f),
+        Triple(w * 0.32f, h * 0.084f, 10.5f),
+        Triple(w * 0.39f, h * 0.126f, 9.0f),
+        Triple(w * 0.37f, h * 0.058f, 7.8f),
+    )
+    for ((bx, by, br) in maiBlossoms) {
+        drawWarmHalo(bx, by, br * 2.1f, ((0.16f * alphaScale * 255f).roundToInt() shl 24) or 0x00FDE047, 0x00000000)
+        drawFivePetalBlossom(bx, by, br, 0xFFFACC15.toInt(), 0xFFEA580C.toInt(), 0.28f)
+    }
+
+    // 2. Arching Hoa Dao branch from top-right corner with 2 glowing hanging red Tet lanterns
+    val rightBranch = android.graphics.Path().apply {
+        moveTo(w * 1.04f, h * 0.055f)
+        cubicTo(w * 0.88f, h * 0.095f, w * 0.76f, h * 0.070f, w * 0.62f, h * 0.132f)
+        moveTo(w * 0.86f, h * 0.082f)
+        quadTo(w * 0.80f, h * 0.118f, w * 0.74f, h * 0.148f)
+    }
+    branchPaint.strokeWidth = 3.8f
+    branchPaint.color = ((0.28f * alphaScale * 255f).roundToInt().coerceIn(0, 255) shl 24) or 0x004E2A1A
+    c.drawPath(rightBranch, branchPaint)
+
+    val daoBlossoms = listOf(
+        Triple(w * 0.93f, h * 0.074f, 10.5f),
+        Triple(w * 0.81f, h * 0.084f, 9.5f),
+        Triple(w * 0.74f, h * 0.146f, 8.8f),
+        Triple(w * 0.64f, h * 0.130f, 10.0f),
+        Triple(w * 0.70f, h * 0.098f, 8.0f),
+    )
+    for ((bx, by, br) in daoBlossoms) {
+        drawWarmHalo(bx, by, br * 1.9f, ((0.14f * alphaScale * 255f).roundToInt() shl 24) or 0x00F472B6, 0x00000000)
+        drawFivePetalBlossom(bx, by, br, 0xFFF9A8D4.toInt(), 0xFFDB2777.toInt(), 0.26f)
+    }
+
+    // Two staggered traditional glowing red lanterns suspended from the right branch
+    drawHangingLantern(anchorX = w * 0.87f, anchorY = h * 0.082f, cordLen = 14f, bodyW = 28f, bodyH = 34f, alpha = 0.34f)
+    drawHangingLantern(anchorX = w * 0.72f, anchorY = h * 0.092f, cordLen = 22f, bodyW = 21f, bodyH = 26f, alpha = 0.26f)
+}
+
 private fun bakeHolidayBackdropBitmap(holiday: Holiday, isDark: Boolean): ImageBitmap? {
     if (holiday == Holiday.NONE) return null
-    val w = 180
-    val h = 360
+    val w = if (holiday == Holiday.TET) 360 else 180
+    val h = if (holiday == Holiday.TET) 720 else 360
     val palette = holiday.backdropPalette(isDark)
     val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
     val c = AndroidCanvas(bmp)
@@ -168,31 +327,37 @@ private fun bakeHolidayBackdropBitmap(holiday: Holiday, isDark: Boolean): ImageB
     }
 
     drawRadialGlow(w * 0.88f, h * 0.08f, minDim * 0.90f, palette.primaryGlow, palette.primaryAlpha)
-    drawRadialGlow(w * 0.10f, h * 0.22f, minDim * 0.76f, palette.secondaryGlow, palette.secondaryAlpha)
+    drawRadialGlow(w * 0.10f, h * 0.20f, minDim * 0.80f, palette.secondaryGlow, palette.secondaryAlpha)
     drawRadialGlow(w * 0.50f, h * 0.96f, minDim * 0.68f, palette.accentGlow, palette.accentAlpha)
 
+    val scale = w / 180f
     val rng = Random(holiday.ordinal * 7919 + 37)
     val spotPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG)
-    for (idx in 0 until 10) {
-        val topCorner = idx < 7
+    val spotCount = if (holiday == Holiday.TET) 18 else 10
+    for (idx in 0 until spotCount) {
+        val topCorner = idx < (spotCount * 7 / 10)
         val bx = if (topCorner) {
-            if (idx % 2 == 0) w * (0.62f + rng.nextFloat() * 0.34f) else w * (0.04f + rng.nextFloat() * 0.32f)
+            if (idx % 2 == 0) w * (0.58f + rng.nextFloat() * 0.38f) else w * (0.04f + rng.nextFloat() * 0.36f)
         } else {
-            w * (0.12f + rng.nextFloat() * 0.76f)
+            w * (0.08f + rng.nextFloat() * 0.84f)
         }
         val by = if (topCorner) {
-            h * (0.03f + rng.nextFloat() * 0.20f)
+            h * (0.03f + rng.nextFloat() * 0.24f)
         } else {
-            h * (0.82f + rng.nextFloat() * 0.15f)
+            h * (0.78f + rng.nextFloat() * 0.18f)
         }
-        val rad = 1.5f + rng.nextFloat() * 6.5f
+        val rad = (1.6f + rng.nextFloat() * 6.8f) * scale
         val col = when (idx % 3) {
             0 -> palette.primaryGlow
             1 -> palette.secondaryGlow
             else -> palette.motifStroke
         }
-        spotPaint.color = col.copy(alpha = 0.045f + rng.nextFloat() * 0.065f).toArgb()
+        spotPaint.color = col.copy(alpha = 0.055f + rng.nextFloat() * 0.075f).toArgb()
         c.drawCircle(bx, by, rad, spotPaint)
+    }
+
+    if (holiday == Holiday.TET) {
+        drawBakedTetCanopy(c, w.toFloat(), h.toFloat(), isDark)
     }
     return bmp.asImageBitmap()
 }
@@ -220,18 +385,28 @@ object HolidayVectorAtlasCache {
         if (ids.isEmpty()) return null
         val palette = holiday.palette.ifEmpty { listOf(Color.White) }
         val rasterSize = when (holiday) {
+            Holiday.TET -> 84
             Holiday.MID_AUTUMN -> 72
             else -> 64
         }
-        val glowArgb = when (holiday) {
-            Holiday.CHRISTMAS -> 0x44B3E5FC
-            Holiday.MID_AUTUMN -> 0x66FFAB00
-            else -> 0
-        }
+        val fullColor = holiday.usesFullColorSprites()
         val appContext = context.applicationContext ?: context
         val bitmaps = buildList(ids.size) {
             for (i in ids.indices) {
-                val tintArgb = palette[i % palette.size].toArgb()
+                val tintArgb = if (fullColor) 0 else palette[i % palette.size].toArgb()
+                val glowArgb = when (holiday) {
+                    Holiday.CHRISTMAS -> 0x44B3E5FC
+                    Holiday.MID_AUTUMN -> 0x66FFAB00
+                    Holiday.TET -> when (i) {
+                        0 -> 0x38FFD54F
+                        1 -> 0x30FF80AB
+                        2 -> 0x26FACC15
+                        3 -> 0x22F472B6
+                        5 -> 0x38EF4444
+                        else -> 0
+                    }
+                    else -> 0
+                }
                 rasterizeTintedSprite(appContext, ids[i], tintArgb, rasterSize, glowArgb)?.let(::add)
             }
         }
@@ -420,19 +595,72 @@ private fun spawnVectorAmbient(
             p.baseAlpha = 0.55f + Random.nextFloat() * 0.35f
         }
         Holiday.TET -> {
-            // Hoa đào / hoa mai rơi nhẹ, fade in/out mượt mà
-            val isPetal = p.iconIndex >= 2
-            p.size = (if (isPetal) 12f + Random.nextFloat() * 8f else 20f + Random.nextFloat() * 12f) * depthScale * dpPx
-            p.x = if (initialSpread) Random.nextFloat() * width else width * (0.05f + Random.nextFloat() * 1.05f)
-            p.y = if (initialSpread) Random.nextFloat() * height else -p.size * 1.3f
-            p.vx = (-18f - Random.nextFloat() * 18f) * speedScale * dpPx
-            p.vy = (22f + Random.nextFloat() * 24f) * speedScale * dpPx
-            p.swayAmp = (12f + Random.nextFloat() * 14f) * dpPx
-            p.swayFreq = 1.25f + Random.nextFloat() * 0.85f
-            p.spin = (-36f + Random.nextFloat() * 72f)
-            p.maxLife = 5.2f + Random.nextFloat() * 3.8f
-            p.life = if (initialSpread) Random.nextFloat() * p.maxLife else 0f
-            p.baseAlpha = 0.72f + Random.nextFloat() * 0.24f
+            // Weighted Tet mix: Hoa Mai Vang (0), Hoa Dao Hong (1), canh hoa mai (2), canh hoa dao (3), bui vang lap lanh (4)
+            // Bao li xi (5) is reserved for festive Tet bursts so calm browsing stays poetic like Tet Que Huong.
+            val kindRoll = Random.nextFloat()
+            val pickedIndex = when {
+                kindRoll < 0.17f -> 0
+                kindRoll < 0.32f -> 1
+                kindRoll < 0.53f -> 2
+                kindRoll < 0.72f -> 3
+                else -> 4
+            }.coerceAtMost((iconCount - 1).coerceAtLeast(0))
+            p.iconIndex = pickedIndex
+
+            when (pickedIndex) {
+                // Warm floating golden lantern dust (bui vang lap lanh)
+                4 -> {
+                    p.size = (8f + Random.nextFloat() * 9f) * depthScale * dpPx
+                    p.x = Random.nextFloat() * width
+                    p.y = if (initialSpread) Random.nextFloat() * height else height * (0.18f + Random.nextFloat() * 0.78f)
+                    p.vx = (-5f + Random.nextFloat() * 10f) * speedScale * dpPx
+                    p.vy = -(5f + Random.nextFloat() * 10f) * speedScale * dpPx
+                    p.swayAmp = (8f + Random.nextFloat() * 10f) * dpPx
+                    p.swayFreq = 0.75f + Random.nextFloat() * 0.65f
+                    p.spin = (-14f + Random.nextFloat() * 28f)
+                    p.maxLife = 4.6f + Random.nextFloat() * 4.2f
+                    p.life = if (initialSpread) Random.nextFloat() * p.maxLife else 0f
+                    p.baseAlpha = when (p.depth) {
+                        0 -> 0.88f
+                        1 -> 0.68f
+                        else -> 0.44f
+                    }
+                }
+                // Falling individual golden & pink petals with lively 3D flutter
+                2, 3 -> {
+                    p.size = (11f + Random.nextFloat() * 7.5f) * depthScale * dpPx
+                    p.x = if (initialSpread) Random.nextFloat() * width else width * (0.04f + Random.nextFloat() * 1.08f)
+                    p.y = if (initialSpread) Random.nextFloat() * height else -p.size * 1.4f
+                    p.vx = (-12f - Random.nextFloat() * 16f) * speedScale * dpPx
+                    p.vy = (20f + Random.nextFloat() * 24f) * speedScale * dpPx
+                    p.swayAmp = (14f + Random.nextFloat() * 16f) * dpPx
+                    p.swayFreq = 1.2f + Random.nextFloat() * 0.9f
+                    p.spin = (-48f + Random.nextFloat() * 96f)
+                    p.maxLife = 24f
+                    p.baseAlpha = when (p.depth) {
+                        0 -> 0.94f
+                        1 -> 0.78f
+                        else -> 0.52f
+                    }
+                }
+                // Full 5-petal Hoa Mai Vang & Hoa Dao Hong blossoms drifting gracefully top-to-bottom
+                else -> {
+                    p.size = (17f + Random.nextFloat() * 10f) * depthScale * dpPx
+                    p.x = if (initialSpread) Random.nextFloat() * width else width * (0.04f + Random.nextFloat() * 1.06f)
+                    p.y = if (initialSpread) Random.nextFloat() * height else -p.size * 1.5f
+                    p.vx = (-10f - Random.nextFloat() * 14f) * speedScale * dpPx
+                    p.vy = (16f + Random.nextFloat() * 20f) * speedScale * dpPx
+                    p.swayAmp = (11f + Random.nextFloat() * 13f) * dpPx
+                    p.swayFreq = 0.85f + Random.nextFloat() * 0.65f
+                    p.spin = (-28f + Random.nextFloat() * 56f)
+                    p.maxLife = 24f
+                    p.baseAlpha = when (p.depth) {
+                        0 -> 0.95f
+                        1 -> 0.80f
+                        else -> 0.55f
+                    }
+                }
+            }
         }
         Holiday.VALENTINE -> {
             // Tim rơi nhẹ, lắc dịu, fade in/out mềm mại
@@ -499,16 +727,17 @@ private fun spawnFireworkTrimBurst(
     dpPx: Float,
     patternIndex: Int = Random.nextInt(HolidayFireworkPaths.patterns.size),
     duration: Float = 1.25f + Random.nextFloat() * 0.45f,
+    palette: List<Color> = Holiday.NEW_YEAR.palette,
 ) {
     val slot = pool.firstOrNull { !it.active } ?: pool.maxByOrNull { it.age } ?: return
-    val palette = Holiday.NEW_YEAR.palette
+    val colors = palette.ifEmpty { Holiday.NEW_YEAR.palette }
     slot.active = true
     slot.cx = cx
     slot.cy = cy
     slot.radius = radius
     slot.patternIndex = patternIndex % HolidayFireworkPaths.patterns.size
-    slot.primaryColor = palette[Random.nextInt(palette.size)]
-    slot.secondaryColor = palette[Random.nextInt(palette.size)]
+    slot.primaryColor = colors[Random.nextInt(colors.size)]
+    slot.secondaryColor = colors[Random.nextInt(colors.size)]
     slot.rotationRad = (Random.nextFloat() - 0.5f) * 0.35f
     slot.age = 0f
     slot.duration = duration
@@ -643,7 +872,30 @@ private fun DrawScope.drawTintedVectorParticle(
             rotDeg = sin(timeSec * 1.4f + p.phase) * 12f
         }
         Holiday.TET.ordinal -> {
-            scaleY = 0.62f + 0.38f * abs(cos(timeSec * 2.1f + p.phase))
+            when (p.iconIndex) {
+                // Individual petals tumble & flip smoothly in 3D as they catch the spring breeze
+                2, 3 -> {
+                    scaleX = 0.70f + 0.30f * abs(sin(timeSec * 1.65f + p.phase))
+                    scaleY = 0.30f + 0.70f * abs(cos(timeSec * 2.35f + p.phase))
+                    rotDeg = p.angle + sin(timeSec * 1.75f + p.phase) * 26f
+                }
+                // Warm golden bokeh dust softly twinkles like lantern embers
+                4 -> {
+                    val twinkle = 0.54f + 0.46f * abs(sin(timeSec * 2.2f + p.phase))
+                    scaleX = twinkle
+                    scaleY = twinkle
+                }
+                // Lucky red envelope (burst celebration)
+                5 -> {
+                    scaleX = 0.80f + 0.20f * abs(cos(timeSec * 2.9f + p.phase))
+                    rotDeg = sin(timeSec * 2.5f + p.phase) * 22f
+                }
+                // Full 5-petal Hoa Mai & Hoa Dao blossoms tilt gently in 3D
+                else -> {
+                    scaleX = 0.85f + 0.15f * abs(cos(timeSec * 1.25f + p.phase))
+                    scaleY = 0.76f + 0.24f * abs(sin(timeSec * 1.50f + p.phase))
+                }
+            }
         }
         Holiday.MID_AUTUMN.ordinal -> {
             rotDeg = sin(timeSec * 1.3f + p.phase) * 5.5f
@@ -714,13 +966,18 @@ internal fun HolidayVectorOverlayContent(
         if (width <= 0f || height <= 0f || event.holiday == Holiday.NONE) return
         val origin = event.origin ?: Offset(width * 0.5f, height * 0.30f)
 
-        if (event.holiday == Holiday.NEW_YEAR) {
-            // Grand multi-burst PathMeasure trim-path firework explosion!
-            val burstCount = if (event.count >= 30) 4 else 2
+        if (event.holiday == Holiday.NEW_YEAR || event.holiday == Holiday.TET) {
+            val isTet = event.holiday == Holiday.TET
+            val burstCount = if (isTet) 2 else if (event.count >= 30) 4 else 2
+            val fwPalette = if (isTet) {
+                listOf(Color(0xFFFFD54F), Color(0xFFEF4444), Color(0xFFFDE047), Color(0xFFFF80AB))
+            } else {
+                Holiday.NEW_YEAR.palette
+            }
             for (b in 0 until burstCount) {
-                val bx = if (b == 0 && event.origin != null) origin.x else width * (0.18f + Random.nextFloat() * 0.64f)
-                val by = if (b == 0 && event.origin != null) origin.y else height * (0.14f + Random.nextFloat() * 0.34f)
-                val rad = min(width, height) * (0.18f + Random.nextFloat() * 0.14f)
+                val bx = if (b == 0 && event.origin != null) origin.x else width * (0.20f + Random.nextFloat() * 0.60f)
+                val by = if (b == 0 && event.origin != null) origin.y else height * (0.14f + Random.nextFloat() * 0.30f)
+                val rad = min(width, height) * (0.17f + Random.nextFloat() * 0.13f)
                 spawnFireworkTrimBurst(
                     pool = fireworks,
                     cx = bx,
@@ -729,6 +986,7 @@ internal fun HolidayVectorOverlayContent(
                     dpPx = dpPx,
                     patternIndex = (b + Random.nextInt(HolidayFireworkPaths.patterns.size)) % HolidayFireworkPaths.patterns.size,
                     duration = 1.15f + Random.nextFloat() * 0.45f,
+                    palette = fwPalette,
                 )
             }
         }
@@ -889,12 +1147,16 @@ internal fun HolidayVectorOverlayContent(
                                 p.x += p.vx * dt
                                 p.y += (p.vy + cos(timeSec * p.swayFreq + p.phase) * p.swayAmp) * dt
                             } else {
-                                p.x += (p.vx + sin(timeSec * p.swayFreq + p.phase) * p.swayAmp) * dt
+                                val springBreeze = if (p.holidayOrdinal == Holiday.TET.ordinal && p.iconIndex in 0..3) {
+                                    sin(timeSec * 0.55f) * 8f * dpPx
+                                } else 0f
+                                p.x += (p.vx + springBreeze + sin(timeSec * p.swayFreq + p.phase) * p.swayAmp) * dt
                                 p.y += p.vy * dt
                             }
                             p.angle += p.spin * dt
 
-                            val expired = (p.holidayOrdinal == Holiday.TET.ordinal || p.holidayOrdinal == Holiday.VALENTINE.ordinal || p.holidayOrdinal == Holiday.NEW_YEAR.ordinal) &&
+                            val isTetDust = p.holidayOrdinal == Holiday.TET.ordinal && p.iconIndex == 4
+                            val expired = (isTetDust || p.holidayOrdinal == Holiday.VALENTINE.ordinal || p.holidayOrdinal == Holiday.NEW_YEAR.ordinal) &&
                                 p.life >= p.maxLife
                             val offscreen = p.x < -p.size * 2.5f || p.x > w + p.size * 2.5f ||
                                 p.y < -p.size * 2.5f || p.y > h + p.size * 2.5f
@@ -957,9 +1219,11 @@ internal fun HolidayVectorOverlayContent(
             if (p.holidayOrdinal != activeHoliday.ordinal && !p.isBurst) continue
             val lifeAlpha = when {
                 p.isBurst -> (1f - (p.life / p.maxLife)).coerceIn(0f, 1f)
-                p.holidayOrdinal == Holiday.TET.ordinal ||
+                (p.holidayOrdinal == Holiday.TET.ordinal && p.iconIndex == 4) ||
                     p.holidayOrdinal == Holiday.VALENTINE.ordinal ||
                     p.holidayOrdinal == Holiday.NEW_YEAR.ordinal -> smoothFadeInOut(p.life / p.maxLife)
+                p.holidayOrdinal == Holiday.TET.ordinal && size.height > 0f && p.y < size.height * 0.08f ->
+                    ((p.y + p.size) / (size.height * 0.08f + p.size)).coerceIn(0f, 1f)
                 else -> 1f
             }
             val bottomFade = if (!p.isBurst && size.height > 0f && p.y > size.height * 0.86f) {

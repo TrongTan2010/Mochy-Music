@@ -145,17 +145,18 @@ jobs:
           set -euo pipefail
           mkdir -p release-assets
           ARM64_APK=$(ls app/build/outputs/apk/arm64Foss/release/*.apk | head -n 1)
-          cp "$ARM64_APK" release-assets/MochyMusic-v1.10.4_arm64-v8a.apk
+          cp "$ARM64_APK" release-assets/MochyMusic-v1.10.5_arm64-v8a.apk
           cp apk-generated/packs/mochy-spotify.mochypck release-assets/mochy-spotify.mochypck
           cp apk-generated/packs/mochy-soundcloud.mochypck release-assets/mochy-soundcloud.mochypck
-          TAG="v1.10.4"
-          TITLE="Mochy Music v1.10.4 (Sửa chia sẻ link Spotify & SoundCloud + Bật sẵn chia sẻ đa nền tảng)"
-          NOTES="Mochy Music v1.10.4 (${GITHUB_SHA::8}) — Sửa triệt để chia sẻ link nhạc Spotify / SoundCloud và bật sẵn chia sẻ đa nền tảng:
+          TAG="v1.10.5"
+          TITLE="Mochy Music v1.10.5 (Làm lại toàn bộ hiệu ứng Tết Nguyên Đán đa sắc & 3D)"
+          NOTES="Mochy Music v1.10.5 (${GITHUB_SHA::8}) — Thiết kế lại hoàn toàn hiệu ứng Tết Nguyên Đán phong cách Tết Quê Hương:
 
-          • Sửa lỗi chia sẻ link tạo URL hỏng dạng music.youtube.com/watch?v=svc:... đối với bài hát từ Spotify và SoundCloud; tự nhận diện chính xác link gốc Spotify (open.spotify.com/track/...) và permalink thật của SoundCloud (soundcloud.com/<user>/<slug>, không còn link 404 /tracks/<id>).
-          • Sửa lỗi gọi mạng trên Main Thread khi mở hộp thoại Chia sẻ và bổ sung fallback Spotify Pathfinder searchV2 khi REST search từ chối web token.
-          • Bật mặc định tính năng Chia sẻ tới ứng dụng phát nhạc (đa nền tảng: Spotify, SoundCloud, Apple Music, YouTube Music, Tidal, Deezer, Bandcamp...) và ưu tiên dò trực tiếp qua pack đã cài đặt trước khi gọi Kurl.
-          • Cập nhật pack Spotify (3.6.4) & SoundCloud (1.3.7) và giữ cố định versionCode = 11002 để nâng/hạ cấp trực tiếp không mất dữ liệu."
+          • Thay bộ icon vector Tết đơn sắc cũ bằng bộ vector đa sắc mới (Hoa Mai vàng 5 cánh nhị đỏ-vàng, Hoa Đào hồng chuyển sắc từ Noto Emoji Apache-2.0, cánh hoa mai/đào cong tự nhiên, bụi vàng lấp lánh và bao Lì Xì đỏ viền vàng).
+          • Nâng cấp vật lý hạt rơi Tết: cánh hoa lật 3D theo làn gió xuân, hoa mai/đào trôi mượt xuyên màn hình không bị tắt đột ngột giữa chừng, bụi vàng lấp lánh nhẹ như ánh đèn lồng, và burst Tết tung bao lì xì kèm pháo hoa đỏ-vàng.
+          • Làm lại nền Tết phía sau với cành hoa mai/đào nở rộ, cặp đèn lồng đỏ phát sáng ấm áp và bokeh vàng kim (bake sẵn bitmap nên 0 FPS overhead).
+          • Làm lại viền trang trí Tết trên thanh dock/mini player thành hoa mai & hoa đào 5 cánh mini cùng ánh kim dịu và nâng cấp charm logo Tết.
+          • Giữ cố định versionCode = 11002 để nâng/hạ cấp trực tiếp không mất dữ liệu."
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \
             --title "$TITLE" \
             --notes "$NOTES"

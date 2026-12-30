@@ -1,0 +1,70 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="128"
+    android:viewportHeight="128">
+    <!-- Lucky Vietnamese Li Xi (Red Envelope) with golden flap piping & lucky coin seal -->
+    <path android:pathData="M32,12 L96,12 C101.5,12 106,16.5 106,22 L106,108 C106,113.5 101.5,118 96,118 L32,118 C26.5,118 22,113.5 22,108 L22,22 C22,16.5 26.5,12 32,12 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="64"
+                android:startY="12"
+                android:endX="64"
+                android:endY="118"
+                android:startColor="#FFEF4444"
+                android:centerColor="#FFDC2626"
+                android:endColor="#FF991B1B" />
+        </aapt:attr>
+    </path>
+    <!-- Gold border trim -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFACC15"
+        android:strokeWidth="2.4"
+        android:pathData="M34,16 L94,16 C98.5,16 102,19.5 102,24 L102,106 C102,110.5 98.5,114 94,114 L34,114 C29.5,114 26,110.5 26,106 L26,24 C26,19.5 29.5,16 34,16 Z" />
+    <!-- Curved envelope flap -->
+    <path android:pathData="M24,22 C24,16.5 28.5,13 34,13 L94,13 C99.5,13 104,16.5 104,22 L104,35 C90,52 76,58 64,58 C52,58 38,52 24,35 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="64"
+                android:startY="13"
+                android:endX="64"
+                android:endY="58"
+                android:startColor="#FFF87171"
+                android:centerColor="#FFEF4444"
+                android:endColor="#FFB91C1C" />
+        </aapt:attr>
+    </path>
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFDE047"
+        android:strokeWidth="2.8"
+        android:strokeLineCap="round"
+        android:pathData="M24,35 C38,52 52,58 64,58 C76,58 90,52 104,35" />
+    <!-- Embossed golden lucky coin medallion -->
+    <path android:pathData="M64,58 m-18,0 a18,18 0 1,0 36,0 a18,18 0 1,0 -36,0">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="46"
+                android:startY="40"
+                android:endX="82"
+                android:endY="76"
+                android:startColor="#FFFFF9C4"
+                android:centerColor="#FFFACC15"
+                android:endColor="#FFD97706" />
+        </aapt:attr>
+    </path>
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFB45309"
+        android:strokeWidth="2"
+        android:pathData="M64,58 m-13.5,0 a13.5,13.5 0 1,0 27,0 a13.5,13.5 0 1,0 -27,0" />
+    <!-- Classic lucky coin square center cutout -->
+    <path
+        android:fillColor="#FFB91C1C"
+        android:pathData="M58.5,52.5 L69.5,52.5 L69.5,63.5 L58.5,63.5 Z" />
+</vector>

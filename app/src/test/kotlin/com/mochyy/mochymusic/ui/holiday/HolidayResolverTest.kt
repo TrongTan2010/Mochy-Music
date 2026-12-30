@@ -83,6 +83,9 @@ class HolidayResolverTest {
             val resIds = holiday.vectorDrawableResIds()
             assertTrue("${holiday.name} should expose at least 2 vector drawables", resIds.size >= 2)
         }
+        assertEquals(6, Holiday.TET.vectorDrawableResIds().size)
+        assertTrue(Holiday.TET.usesFullColorSprites())
+        assertTrue(!Holiday.CHRISTMAS.usesFullColorSprites())
         assertEquals(0, Holiday.NONE.vectorDrawableResIds().size)
         assertEquals(4, HolidayFireworkPaths.patterns.size)
         for ((idx, rays) in HolidayFireworkPaths.patterns.withIndex()) {

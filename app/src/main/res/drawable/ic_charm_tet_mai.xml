@@ -4,50 +4,59 @@
     android:height="38dp"
     android:viewportWidth="76"
     android:viewportHeight="76">
-    <!-- Curved dark apricot twig around top-left of logo -->
+    <!-- Curved dark-mahogany apricot twig framing the top-left of logo -->
     <path
-        android:pathData="M10,54 C7,38 14,20 34,12 C42,9 51,9 59,13"
+        android:pathData="M10,56 C7,38 14,19 35,11 C44,8 53,9 61,14"
         android:fillColor="#00000000"
         android:strokeColor="#FF5C3A21"
         android:strokeWidth="3.2"
         android:strokeLineCap="round" />
     <path
-        android:pathData="M19,26 C14,20 12,14 14,9"
+        android:pathData="M18,26 C13,20 11,14 14,8"
         android:fillColor="#00000000"
         android:strokeColor="#FF6E472B"
-        android:strokeWidth="2.2"
+        android:strokeWidth="2.1"
         android:strokeLineCap="round" />
-    <!-- Top center-left main hoa mai bloom -->
-    <path android:pathData="M34,15 C30,9 38,9 34,15 C40,11 42,19 34,15 C40,21 32,24 34,15 C28,23 25,16 34,15 C26,12 31,7 34,15 Z" android:fillColor="#FFFACC15" />
-    <path android:pathData="M34,15 m-6.5,0 a6.5,6.5 0 1,0 13,0 a6.5,6.5 0 1,0 -13,0" android:fillColor="#55FDE047" />
-    <!-- Individual 5 petals top-left big blossom (34,15) -->
-    <path android:pathData="M34,15 m-3.5,-6 a3.8,3.8 0 1,0 7,0 a3.8,3.8 0 1,0 -7,0" android:fillColor="#FFFDE047" />
-    <path android:pathData="M40,15 m-3.5,-1 a3.8,3.8 0 1,0 7,0 a3.8,3.8 0 1,0 -7,0" android:fillColor="#FFFACC15" />
-    <path android:pathData="M37,20 m-3.5,0 a3.8,3.8 0 1,0 7,0 a3.8,3.8 0 1,0 -7,0" android:fillColor="#FFEAB308" />
-    <path android:pathData="M31,20 m-3.5,0 a3.8,3.8 0 1,0 7,0 a3.8,3.8 0 1,0 -7,0" android:fillColor="#FFFACC15" />
-    <path android:pathData="M28,15 m-3.5,-1 a3.8,3.8 0 1,0 7,0 a3.8,3.8 0 1,0 -7,0" android:fillColor="#FFFDE047" />
-    <path android:pathData="M34,15.5 m-2.3,0 a2.3,2.3 0 1,0 4.6,0 a2.3,2.3 0 1,0 -4.6,0" android:fillColor="#FFEA580C" />
-    <!-- Side blossom (14,34) -->
-    <path android:pathData="M14,34 m-2.8,-4.5 a3,3 0 1,0 5.6,0 a3,3 0 1,0 -5.6,0" android:fillColor="#FFFDE047" />
-    <path android:pathData="M18.5,33 m-2.8,0 a3,3 0 1,0 5.6,0 a3,3 0 1,0 -5.6,0" android:fillColor="#FFFACC15" />
-    <path android:pathData="M16.5,38 m-2.8,0 a3,3 0 1,0 5.6,0 a3,3 0 1,0 -5.6,0" android:fillColor="#FFEAB308" />
-    <path android:pathData="M11.5,38 m-2.8,0 a3,3 0 1,0 5.6,0 a3,3 0 1,0 -5.6,0" android:fillColor="#FFFACC15" />
-    <path android:pathData="M9.5,33 m-2.8,0 a3,3 0 1,0 5.6,0 a3,3 0 1,0 -5.6,0" android:fillColor="#FFFDE047" />
-    <path android:pathData="M14,34.5 m-1.8,0 a1.8,1.8 0 1,0 3.6,0 a1.8,1.8 0 1,0 -3.6,0" android:fillColor="#FFDC2626" />
-    <!-- Small top-right blossom (52,13) + green buds -->
-    <path android:pathData="M52,13 m-4.5,0 a4.5,4.5 0 1,0 9,0 a4.5,4.5 0 1,0 -9,0">
+    <!-- Fresh green spring leaf buds (loc non) -->
+    <path android:pathData="M14,8 C17,6 21,8 19,12 C16,12 13,10 14,8 Z" android:fillColor="#FF84CC16" />
+    <path android:pathData="M20,54 C24,52 26,55 24,59 C20,58 19,56 20,54 Z" android:fillColor="#FF4ADE80" />
+    <path android:pathData="M58,12 C62,10 65,13 63,16 C59,16 57,14 58,12 Z" android:fillColor="#FF84CC16" />
+
+    <!-- Soft warm halo behind main bloom -->
+    <path android:pathData="M34,16 m-11,0 a11,11 0 1,0 22,0 a11,11 0 1,0 -22,0">
         <aapt:attr name="android:fillColor">
             <gradient
-                android:type="linear"
-                android:startX="48"
-                android:startY="9"
-                android:endX="56"
-                android:endY="17"
-                android:startColor="#FFFEF08A"
-                android:endColor="#FFEAB308" />
+                android:type="radial"
+                android:centerX="34"
+                android:centerY="16"
+                android:gradientRadius="11"
+                android:startColor="#55FFF59D"
+                android:endColor="#00F59E0B" />
         </aapt:attr>
     </path>
-    <path android:pathData="M52,13 m-1.6,0 a1.6,1.6 0 1,0 3.2,0 a1.6,1.6 0 1,0 -3.2,0" android:fillColor="#FFEA580C" />
-    <path android:pathData="M14,9 C16,7 19,8 18,11 C15,11 13,10 14,9 Z" android:fillColor="#FF84CC16" />
-    <path android:pathData="M21,54 C24,52 26,55 24,58 C21,58 20,56 21,54 Z" android:fillColor="#FF4ADE80" />
+    <!-- Main 5-petal golden Hoa Mai bloom (34, 16) -->
+    <path android:pathData="M34,10.5 m-4.2,0 a4.2,4.2 0 1,0 8.4,0 a4.2,4.2 0 1,0 -8.4,0" android:fillColor="#FFFFF59D" />
+    <path android:pathData="M39.3,14.3 m-4.2,0 a4.2,4.2 0 1,0 8.4,0 a4.2,4.2 0 1,0 -8.4,0" android:fillColor="#FFFDE047" />
+    <path android:pathData="M37.2,20.4 m-4.2,0 a4.2,4.2 0 1,0 8.4,0 a4.2,4.2 0 1,0 -8.4,0" android:fillColor="#FFFACC15" />
+    <path android:pathData="M30.8,20.4 m-4.2,0 a4.2,4.2 0 1,0 8.4,0 a4.2,4.2 0 1,0 -8.4,0" android:fillColor="#FFFDE047" />
+    <path android:pathData="M28.7,14.3 m-4.2,0 a4.2,4.2 0 1,0 8.4,0 a4.2,4.2 0 1,0 -8.4,0" android:fillColor="#FFFFF59D" />
+    <path android:pathData="M34,16 m-3.0,0 a3.0,3.0 0 1,0 6.0,0 a3.0,3.0 0 1,0 -6.0,0" android:fillColor="#FFEA580C" />
+    <path android:pathData="M34,16 m-1.4,0 a1.4,1.4 0 1,0 2.8,0 a1.4,1.4 0 1,0 -2.8,0" android:fillColor="#FFFFFBEB" />
+
+    <!-- Side 5-petal golden Hoa Mai bloom (13.5, 35) -->
+    <path android:pathData="M13.5,30.5 m-3.4,0 a3.4,3.4 0 1,0 6.8,0 a3.4,3.4 0 1,0 -6.8,0" android:fillColor="#FFFFF59D" />
+    <path android:pathData="M17.8,33.6 m-3.4,0 a3.4,3.4 0 1,0 6.8,0 a3.4,3.4 0 1,0 -6.8,0" android:fillColor="#FFFDE047" />
+    <path android:pathData="M16.1,38.6 m-3.4,0 a3.4,3.4 0 1,0 6.8,0 a3.4,3.4 0 1,0 -6.8,0" android:fillColor="#FFFACC15" />
+    <path android:pathData="M10.9,38.6 m-3.4,0 a3.4,3.4 0 1,0 6.8,0 a3.4,3.4 0 1,0 -6.8,0" android:fillColor="#FFFDE047" />
+    <path android:pathData="M9.2,33.6 m-3.4,0 a3.4,3.4 0 1,0 6.8,0 a3.4,3.4 0 1,0 -6.8,0" android:fillColor="#FFFFF59D" />
+    <path android:pathData="M13.5,35 m-2.3,0 a2.3,2.3 0 1,0 4.6,0 a2.3,2.3 0 1,0 -4.6,0" android:fillColor="#FFDC2626" />
+    <path android:pathData="M13.5,35 m-1.0,0 a1.0,1.0 0 1,0 2.0,0 a1.0,1.0 0 1,0 -2.0,0" android:fillColor="#FFFFFBEB" />
+
+    <!-- Delicate pink Hoa Dao accent bloom (52, 13.5) -->
+    <path android:pathData="M52,10.5 m-2.6,0 a2.6,2.6 0 1,0 5.2,0 a2.6,2.6 0 1,0 -5.2,0" android:fillColor="#FFFBCFE8" />
+    <path android:pathData="M54.8,12.6 m-2.6,0 a2.6,2.6 0 1,0 5.2,0 a2.6,2.6 0 1,0 -5.2,0" android:fillColor="#FFF9A8D4" />
+    <path android:pathData="M53.7,16.0 m-2.6,0 a2.6,2.6 0 1,0 5.2,0 a2.6,2.6 0 1,0 -5.2,0" android:fillColor="#FFF472B6" />
+    <path android:pathData="M50.3,16.0 m-2.6,0 a2.6,2.6 0 1,0 5.2,0 a2.6,2.6 0 1,0 -5.2,0" android:fillColor="#FFF9A8D4" />
+    <path android:pathData="M49.2,12.6 m-2.6,0 a2.6,2.6 0 1,0 5.2,0 a2.6,2.6 0 1,0 -5.2,0" android:fillColor="#FFFBCFE8" />
+    <path android:pathData="M52,13.5 m-1.7,0 a1.7,1.7 0 1,0 3.4,0 a1.7,1.7 0 1,0 -3.4,0" android:fillColor="#FFF59E0B" />
 </vector>

@@ -135,7 +135,7 @@ enum class Holiday(
         badgeText = "Lì xì",
         viGreeting = "Chúc mừng năm mới — Nghe nhạc phát tài!",
         enGreeting = "Happy Lunar New Year — Good fortune ahead!",
-        maxParticles = 16,
+        maxParticles = 22,
         accentColor = Color(0xFFFFD54F),
         palette = listOf(Color(0xFFFFD54F), Color(0xFFFFB300), Color(0xFFFF80AB), Color(0xFFFFCDD2), Color(0xFFD32F2F)),
     ),
@@ -613,23 +613,23 @@ internal fun Holiday.backdropPalette(isDark: Boolean = true): HolidayBackdropPal
         motifAlpha = 0.08f,
     )
     Holiday.TET -> if (isDark) HolidayBackdropPalette(
-        primaryGlow = Color(0xFFD62B2D),
-        secondaryGlow = Color(0xFFF2B705),
-        accentGlow = Color(0xFFE64A33),
+        primaryGlow = Color(0xFFD92626),
+        secondaryGlow = Color(0xFFF5B700),
+        accentGlow = Color(0xFFC81D25),
         motifStroke = Color(0xFFFFD54F),
-        primaryAlpha = 0.16f,
-        secondaryAlpha = 0.12f,
-        accentAlpha = 0.08f,
-        motifAlpha = 0.13f,
+        primaryAlpha = 0.20f,
+        secondaryAlpha = 0.17f,
+        accentAlpha = 0.11f,
+        motifAlpha = 0.11f,
     ) else HolidayBackdropPalette(
-        primaryGlow = Color(0xFFE87A82),
-        secondaryGlow = Color(0xFFE8B84B),
-        accentGlow = Color(0xFFE0635A),
+        primaryGlow = Color(0xFFE55B65),
+        secondaryGlow = Color(0xFFEAB308),
+        accentGlow = Color(0xFFDC4C46),
         motifStroke = Color(0xFF9E2A2B),
-        primaryAlpha = 0.11f,
-        secondaryAlpha = 0.10f,
-        accentAlpha = 0.06f,
-        motifAlpha = 0.09f,
+        primaryAlpha = 0.13f,
+        secondaryAlpha = 0.11f,
+        accentAlpha = 0.07f,
+        motifAlpha = 0.08f,
     )
     Holiday.VALENTINE -> if (isDark) HolidayBackdropPalette(
         primaryGlow = Color(0xFFD93B7A),
@@ -739,23 +739,11 @@ private fun buildHolidayMotifPath(holiday: Holiday, w: Float, h: Float): Path = 
             addOval(Rect(center = Offset(w * 0.18f, h * 0.15f), radius = w * 0.045f))
         }
         Holiday.TET -> {
-            // Sweeping mai / dao branch silhouette sweeping from top-right corner
-            moveTo(w * 1.02f, h * 0.045f)
-            cubicTo(w * 0.89f, h * 0.09f, w * 0.79f, h * 0.065f, w * 0.65f, h * 0.135f)
-            moveTo(w * 0.85f, h * 0.075f)
-            quadraticTo(w * 0.80f, h * 0.115f, w * 0.75f, h * 0.145f)
-            moveTo(w * 0.93f, h * 0.068f)
-            quadraticTo(w * 0.90f, h * 0.105f, w * 0.88f, h * 0.13f)
-            // Small blossom petals along twigs
-            listOf(
-                Offset(w * 0.71f, h * 0.112f),
-                Offset(w * 0.65f, h * 0.135f),
-                Offset(w * 0.755f, h * 0.144f),
-                Offset(w * 0.88f, h * 0.128f),
-                Offset(w * 0.82f, h * 0.088f),
-            ).forEach { pt ->
-                addOval(Rect(center = pt, radius = w * 0.012f))
-            }
+            // Subtle golden festive shimmer wisps complementing the baked Hoa Mai / Hoa Dao canopy & glowing red lanterns
+            moveTo(w * 0.02f, h * 0.072f)
+            cubicTo(w * 0.16f, h * 0.092f, w * 0.26f, h * 0.074f, w * 0.39f, h * 0.126f)
+            moveTo(w * 0.98f, h * 0.064f)
+            cubicTo(w * 0.86f, h * 0.094f, w * 0.76f, h * 0.074f, w * 0.64f, h * 0.130f)
         }
         Holiday.VALENTINE -> {
             // Delicate nested heart outline in upper-right + soft bokeh ring in upper-left
@@ -923,29 +911,70 @@ private fun Modifier.holidaySnowCap(
                 }
             }
             Holiday.TET -> {
-                val depth = (if (compact) 3.4f else 5.2f) * dpPx
+                val depth = (if (compact) 4.2f else 6.8f) * dpPx
                 val wash = Brush.verticalGradient(
-                    0.0f to Color(0x73FFD54F),
-                    0.55f to Color(0x2EFF80AB),
+                    0.0f to Color(0x88FDE047),
+                    0.46f to Color(0x3AF472B6),
+                    0.82f to Color(0x18DC2626),
                     1.0f to Color.Transparent,
                     startY = 0f,
                     endY = depth,
                 )
-                val petals = if (compact) 3 else 7
-                val petalPositions = Array(petals) { i ->
+                val crestStart = Offset(w * 0.06f, 0.9f * dpPx)
+                val crestEnd = Offset(w * 0.94f, 0.9f * dpPx)
+                val crestStroke = 1.15f * dpPx
+                val bloomCount = if (compact) 2 else 5
+                val bloomCenters = Array(bloomCount) { i ->
+                    val frac = if (bloomCount == 1) 0.5f else 0.11f + i * (0.78f / (bloomCount - 1))
+                    Offset(w * frac, (2.2f + (i % 2) * 1.4f) * dpPx)
+                }
+                val bloomR = (if (compact) 2.2f else 3.0f) * dpPx
+                val petalR = bloomR * 0.52f
+                val petalDist = bloomR * 0.58f
+                val sparkCount = if (compact) 2 else 6
+                val sparks = Array(sparkCount) { i ->
                     Offset(
-                        w * (0.12f + i * (0.76f / (petals - 1).coerceAtLeast(1))) - 2.6f * dpPx,
-                        (1.5f + (i % 2) * 1.6f) * dpPx - 1.3f * dpPx,
+                        w * (0.07f + ((i * 37 + seed * 13) % 86) / 100f),
+                        (1.2f + (i % 3) * 1.2f) * dpPx,
                     )
                 }
-                val petalSize = Size(5.2f * dpPx, 2.6f * dpPx)
+                val sparkR = 1.05f * dpPx
+
                 onDrawBehind {
                     val a = alphaProvider().coerceIn(0f, 1f)
                     if (a <= 0.01f) return@onDrawBehind
                     drawRect(brush = wash, size = Size(w, depth), alpha = a)
-                    for (i in petalPositions.indices) {
-                        val pc = if (i % 2 == 0) Color(0xFFFDE047) else Color(0xFFF9A8D4)
-                        drawOval(color = pc, topLeft = petalPositions[i], size = petalSize, alpha = 0.88f * a)
+                    drawLine(
+                        color = Color(0xFFFFF59D),
+                        start = crestStart,
+                        end = crestEnd,
+                        strokeWidth = crestStroke,
+                        cap = StrokeCap.Round,
+                        alpha = 0.74f * a,
+                    )
+                    // Miniature 5-petal golden Hoa Mai & pink Hoa Dao blooms perched softly along the glass rim
+                    for (i in bloomCenters.indices) {
+                        val center = bloomCenters[i]
+                        val isMai = (i + seed) % 2 == 0
+                        val petalColor = if (isMai) Color(0xFFFDE047) else Color(0xFFF9A8D4)
+                        val coreColor = if (isMai) Color(0xFFEA580C) else Color(0xFFDB2777)
+                        for (k in 0 until 5) {
+                            val rad = (k * 72.0 - 90.0) * PI / 180.0
+                            drawCircle(
+                                color = petalColor,
+                                radius = petalR,
+                                center = Offset(
+                                    center.x + (cos(rad) * petalDist).toFloat(),
+                                    center.y + (sin(rad) * petalDist).toFloat(),
+                                ),
+                                alpha = 0.90f * a,
+                            )
+                        }
+                        drawCircle(color = coreColor, radius = bloomR * 0.34f, center = center, alpha = 0.95f * a)
+                    }
+                    // Warm golden sparkle motes
+                    for (sp in sparks) {
+                        drawCircle(color = Color(0xFFFFFBEB), radius = sparkR, center = sp, alpha = 0.85f * a)
                     }
                 }
             }
@@ -1136,8 +1165,10 @@ fun HolidayDockOverlay(
                 val px = (f.sizeDp * dpPx).roundToInt().coerceAtLeast(4)
                 val half = px / 2
                 if (icons != null && icons.isNotEmpty()) {
+                    val ambientIconCount = if (activeHoliday == Holiday.TET && icons.size > 5) 5 else icons.size
+                    val sprite = icons[i % ambientIconCount]
                     drawImage(
-                        image = icons[i % icons.size],
+                        image = sprite,
                         dstOffset = IntOffset(x.roundToInt() - half, y.roundToInt() - half),
                         dstSize = IntSize(px, px),
                         alpha = edgeAlpha,
@@ -1334,9 +1365,13 @@ fun BoxScope.HolidayLogoFrontCharm(
                 contentDescription = null,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .size(17.dp, 22.dp)
-                    .offset(x = 7.dp, y = 8.dp)
+                    .size(19.dp, 25.dp)
+                    .offset(x = 8.dp, y = 9.dp)
                     .graphicsLayer {
+                        val pop = tapScale.value
+                        transformOrigin = TransformOrigin(0.5f, 0.1f)
+                        scaleX = pop
+                        scaleY = pop
                         alpha = if (visible()) 1f else 0f
                     },
             )
