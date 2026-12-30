@@ -137,18 +137,45 @@ suspend fun getLatestRelease(channel: UpdateChannel, force: Boolean = false): Re
         list.filter { it.inChannel(channel) && it.version.copy(buildNumber = 0) >= FirstReleaseWithThisId }.maxByOrNull { it.version }?.release
     }
 
-// what downgrade to offers or null when there's none, on release the newest release before the installed version where an older build of the same version doesn't count, on nightly the nightly before this one, and a nightly never steps down to a release since that can break the library
-suspend fun getPreviousRelease(channel: UpdateChannel, force: Boolean = false): Result<GithubRelease?> {
-    val installed = parseFullVersion(BuildConfig.VERSION_NAME).copy(buildNumber = 0)
-    return getReleases(force).map { list ->
-        when {
-            channel == UpdateChannel.Release && installedIsNightly -> null
-            channel == UpdateChannel.Release -> list.filter { !it.release.isNightly && it.version.copy(buildNumber = 0) < installed }
-            !installedIsNightly -> null
-            else -> list.filter { it.release.isNightly && it.version.copy(buildNumber = 0) < installed }
-        }?.maxByOrNull { it.version }?.release
+// all published releases older than the installed build on this channel, newest first (capped to keep the picker snappy);
+// a nightly never steps down to a release since that can break the library
+internal fun filterOlderReleases(
+    releases: List<GithubRelease>,
+    installedVersionName: String,
+    channel: UpdateChannel,
+    isInstalledNightly: Boolean,
+    limit: Int = 15,
+): List<GithubRelease> {
+    val installed = parseFullVersion(installedVersionName).copy(buildNumber = 0)
+    val candidates = when {
+        channel == UpdateChannel.Release && isInstalledNightly -> emptyList()
+        channel == UpdateChannel.Release -> releases.filter {
+            !it.isNightly && parseFullVersion("${it.title} ${it.tag}").copy(buildNumber = 0) < installed
+        }
+        !isInstalledNightly -> emptyList()
+        else -> releases.filter {
+            it.isNightly && parseFullVersion("${it.title} ${it.tag}").copy(buildNumber = 0) < installed
+        }
     }
+    return candidates
+        .sortedByDescending { parseFullVersion("${it.title} ${it.tag}") }
+        .take(limit)
 }
+
+/** Older releases on [channel] available for downgrade, sorted newest-first. */
+suspend fun getOlderReleases(channel: UpdateChannel, force: Boolean = false): Result<List<GithubRelease>> =
+    getReleases(force).map { list ->
+        filterOlderReleases(
+            releases = list.map { it.release },
+            installedVersionName = BuildConfig.VERSION_NAME,
+            channel = channel,
+            isInstalledNightly = installedIsNightly,
+        )
+    }
+
+// what downgrade to offers or null when there's none, on release the newest release before the installed version where an older build of the same version doesn't count, on nightly the nightly before this one, and a nightly never steps down to a release since that can break the library
+suspend fun getPreviousRelease(channel: UpdateChannel, force: Boolean = false): Result<GithubRelease?> =
+    getOlderReleases(channel, force).map { it.firstOrNull() }
 
 private suspend fun fetchReleases(): Result<List<ParsedRelease>> = withContext(Dispatchers.IO) {
     runCatching {
@@ -242,6 +269,15 @@ private suspend fun fetchReleases(): Result<List<ParsedRelease>> = withContext(D
         }
     }
 }
+
+internal fun isVersionOlder(candidateVersionText: String, installedVersionText: String): Boolean {
+    val candidate = parseFullVersion(candidateVersionText).copy(buildNumber = 0)
+    val installed = parseFullVersion(installedVersionText).copy(buildNumber = 0)
+    return candidate < installed
+}
+
+fun isOlderThanInstalled(candidateVersionText: String): Boolean =
+    isVersionOlder(candidateVersionText, BuildConfig.VERSION_NAME)
 
 fun isNewerThanInstalled(candidateVersionText: String): Boolean {
     val candidate = parseFullVersion(candidateVersionText)
@@ -349,6 +385,7 @@ sealed interface ApkInstallResult {
     data object NeedsInstallPermission : ApkInstallResult
     data object SignatureMismatch : ApkInstallResult
     data object FileMissing : ApkInstallResult
+    data class VersionDowngradeBlocked(val apkVersionCode: Long, val installedVersionCode: Long) : ApkInstallResult
     data class Failed(val message: String?) : ApkInstallResult
 }
 
@@ -357,6 +394,14 @@ suspend fun installApkSuspend(context: Context, apk: File): ApkInstallResult {
     if (!ApkVerifier.verifyUpdateApk(context, apk)) {
         runCatching { apk.delete() }
         return ApkInstallResult.SignatureMismatch
+    }
+    val archiveCode = ApkVerifier.archiveVersionCode(context, apk)
+    val installedCode = ApkVerifier.installedVersionCode(context)
+    if (archiveCode != null && installedCode != null && archiveCode < installedCode) {
+        return ApkInstallResult.VersionDowngradeBlocked(
+            apkVersionCode = archiveCode,
+            installedVersionCode = installedCode,
+        )
     }
     if (!canInstallPackages(context)) {
         withContext(Dispatchers.Main) { requestInstallPermission(context) }

@@ -159,6 +159,20 @@ object ApkVerifier {
     fun archiveVersionName(context: Context, apk: File): String? =
         readArchivePackageInfo(context.packageManager, apk.absolutePath)?.versionName
 
+    /** the numeric versionCode written inside a downloaded apk, null when it can't be read */
+    fun archiveVersionCode(context: Context, apk: File): Long? =
+        readArchivePackageInfo(context.packageManager, apk.absolutePath)?.let(::versionCodeOf)
+
+    /** the numeric versionCode of the currently installed app, null when unavailable */
+    fun installedVersionCode(context: Context): Long? = runCatching {
+        val info = context.packageManager.getPackageInfo(context.packageName, 0)
+        versionCodeOf(info)
+    }.getOrNull()
+
+    @Suppress("DEPRECATION")
+    private fun versionCodeOf(info: PackageInfo): Long =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode else info.versionCode.toLong()
+
     @Suppress("DEPRECATION")
     private fun installedSigningDigests(pm: PackageManager, packageName: String): Set<String> = runCatching {
         val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {

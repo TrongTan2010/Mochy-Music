@@ -106,6 +106,15 @@ fun UpdatePromptSheet(
                     readyToInstall = false
                     error = fileMissingMessage
                 }
+                is ApkInstallResult.VersionDowngradeBlocked -> {
+                    needsPermission = false
+                    readyToInstall = true
+                    error = context.getString(
+                        R.string.update_downgrade_blocked_legacy,
+                        result.apkVersionCode,
+                        result.installedVersionCode,
+                    )
+                }
                 is ApkInstallResult.Failed -> {
                     needsPermission = false
                     error = result.message ?: downloadFailedMessage

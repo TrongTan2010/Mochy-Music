@@ -34,8 +34,11 @@ extensions.configure<ApplicationExtension> {
         applicationId = "com.mochy.mochymusic"
         minSdk = 24
         targetSdk = 37
-        versionCode = 11001
-        versionName = "1.10.1"
+        // Pinned constant versionCode from v1.10.2 onward so Android PackageInstaller allows direct
+        // in-place upgrades and downgrades between any v1.10.2+ releases without uninstalling or losing data.
+        // GithubUpdates compares versionName (FullVersion), not versionCode.
+        versionCode = 11002
+        versionName = "1.10.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true

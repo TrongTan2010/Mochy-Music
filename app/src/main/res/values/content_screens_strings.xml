@@ -25,6 +25,12 @@
     <string name="update_checking">Checking…</string>
     <string name="update_check_for_update">Check for update</string>
     <string name="update_downgrade_to">Downgrade to %1$s</string>
+    <string name="update_downgrade_versions">Downgrade version</string>
+    <string name="update_downgrade_count">%1$d versions</string>
+    <string name="update_downgrade_subtitle">Pick an older release to install. Direct in-place downgrade without losing data works across all v1.10.2+ builds.</string>
+    <string name="update_downgrade_here">Downgrade here</string>
+    <string name="update_downgrade_blocked_legacy">Android blocked installing this older pre-v1.10.2 build (versionCode %1$d &lt; %2$d). Back up in Settings first if you want to reinstall it; all builds from v1.10.2+ downgrade directly.</string>
+    <string name="update_install_failed_reason">Install failed: %1$s</string>
     <string name="update_switch_nightly">Switch to nightly</string>
     <string name="update_not_out_yet">Not out yet</string>
     <string name="update_help_us">Help us!</string>

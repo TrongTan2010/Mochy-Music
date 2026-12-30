@@ -82,15 +82,17 @@ import com.mochyy.mochymusic.core.updater.canLeaveNightly
 import com.mochyy.mochymusic.core.updater.installedIsNightly
 import com.mochyy.mochymusic.core.updater.saveUpdateChannel
 import com.mochyy.mochymusic.core.updater.updateChannel
+import com.mochyy.mochymusic.core.updater.ApkInstallResult
+import com.mochyy.mochymusic.core.updater.ApkInstallResultReceiver
 import com.mochyy.mochymusic.core.updater.apkFileFor
 import com.mochyy.mochymusic.core.updater.downloadApk
 import com.mochyy.mochymusic.core.updater.formatBytes
 import com.mochyy.mochymusic.core.updater.getLatestRelease
-import com.mochyy.mochymusic.core.updater.getPreviousRelease
-import com.mochyy.mochymusic.core.updater.ApkInstallResult
+import com.mochyy.mochymusic.core.updater.getOlderReleases
 import com.mochyy.mochymusic.core.updater.installApkSuspend
 import com.mochyy.mochymusic.core.updater.isDownloaded
 import com.mochyy.mochymusic.core.updater.isNewerThanInstalled
+import com.mochyy.mochymusic.core.updater.isOlderThanInstalled
 import com.mochyy.mochymusic.core.updater.parseFullVersion
 import com.mochyy.mochymusic.ui.component.BetaBadge
 import com.mochyy.mochymusic.ui.component.PopupSheetState
@@ -154,6 +156,17 @@ private fun PopupSheetState.showUpdateDetailSheet(release: GithubRelease) {
     }
 }
 
+private fun PopupSheetState.showDowngradeListSheet(releases: List<GithubRelease>) {
+    val popup = this
+    popup.show {
+        DowngradeListContent(
+            releases = releases,
+            onBack = popup::dismiss,
+            onPick = { picked -> popup.showUpdateDetailSheet(picked) },
+        )
+    }
+}
+
 @Composable
 internal fun SheetPrimaryButton(text: String, onClick: () -> Unit, primary: Boolean = false) {
     val interaction = remember { MutableInteractionSource() }
@@ -197,13 +210,13 @@ private fun ColumnScope.UpdateSheetContent(
     var state by remember { mutableStateOf(initialState) }
     // the newest plain release, which decides the badge and whether a nightly may switch back
     var latestRelease by remember { mutableStateOf<GithubRelease?>(null) }
-    var previous by remember { mutableStateOf<GithubRelease?>(null) }
+    var olderReleases by remember { mutableStateOf<List<GithubRelease>>(emptyList()) }
 
     suspend fun refresh(force: Boolean) {
         state = checkUpdate(context, channel, force)
         // a failed check keeps what it knew, so the rows don't vanish when offline
         getLatestRelease(UpdateChannel.Release).onSuccess { latestRelease = it }
-        getPreviousRelease(channel).onSuccess { previous = it }
+        getOlderReleases(channel, force).onSuccess { olderReleases = it }
     }
     // the shared copy answers instantly when the app already checked on launch, and again after a channel switch
     LaunchedEffect(channel) { refresh(force = false) }
@@ -287,15 +300,23 @@ private fun ColumnScope.UpdateSheetContent(
                     onClick = checkAgain,
                 )
                 AnimatedVisibility(
-                    visible = previous != null,
+                    visible = olderReleases.isNotEmpty(),
                     enter = expandVertically(spring(dampingRatio = 0.85f, stiffness = 420f)) + fadeIn(tween()),
                     exit = shrinkVertically(tween()) + fadeOut(tween()),
                 ) {
-                    previous?.let { older ->
+                    if (olderReleases.size == 1) {
+                        val older = olderReleases.first()
                         ActionRow(
                             icon = R.drawable.history,
                             label = stringResource(R.string.update_downgrade_to, shortVersion(older.version)),
                             onClick = { popup.showUpdateDetailSheet(older) },
+                        )
+                    } else if (olderReleases.size > 1) {
+                        ActionRow(
+                            icon = R.drawable.history,
+                            label = stringResource(R.string.update_downgrade_versions),
+                            hint = stringResource(R.string.update_downgrade_count, olderReleases.size),
+                            onClick = { popup.showDowngradeListSheet(olderReleases) },
                         )
                     }
                 }
@@ -547,6 +568,15 @@ private fun ColumnScope.UpdateDetailContent(
         if (remote && release.apkUrl != null) runCatching { installFocus.requestFocus() }
     }
 
+    val isDowngrade = remember(release.version) { isOlderThanInstalled(release.version) }
+
+    LaunchedEffect(release.tag) {
+        ApkInstallResultReceiver.failures.collect { failure ->
+            val detail = failure.message?.takeIf { it.isNotBlank() } ?: "code ${failure.status}"
+            error = context.getString(R.string.update_install_failed_reason, detail)
+        }
+    }
+
     val startInstall: (java.io.File) -> Unit = { file ->
         scope.launch {
             when (val result = installApkSuspend(context, file)) {
@@ -554,6 +584,11 @@ private fun ColumnScope.UpdateDetailContent(
                 ApkInstallResult.NeedsInstallPermission -> error = context.getString(R.string.update_allow_unknown_apps)
                 ApkInstallResult.SignatureMismatch -> error = context.getString(R.string.update_signature_mismatch)
                 ApkInstallResult.FileMissing -> error = context.getString(R.string.update_file_missing)
+                is ApkInstallResult.VersionDowngradeBlocked -> error = context.getString(
+                    R.string.update_downgrade_blocked_legacy,
+                    result.apkVersionCode,
+                    result.installedVersionCode,
+                )
                 is ApkInstallResult.Failed -> error = result.message ?: context.getString(R.string.update_download_failed)
             }
         }
@@ -709,6 +744,7 @@ private fun ColumnScope.UpdateDetailContent(
             text = when {
                 downloading -> stringResource(R.string.update_downloading_progress, (animatedProgress * 100).toInt())
                 release.apkUrl == null -> stringResource(R.string.update_no_apk)
+                isDowngrade -> stringResource(R.string.update_downgrade_here)
                 else -> stringResource(R.string.update_install_here)
             },
             fontSize = 14.sp,
@@ -734,6 +770,119 @@ private fun ColumnScope.UpdateDetailContent(
     ) {
         Text(text = stringResource(R.string.update_open_web), fontSize = 14.sp, fontWeight = FontWeight.Bold)
     }
+    }
+}
+
+@Composable
+private fun ColumnScope.DowngradeListContent(
+    releases: List<GithubRelease>,
+    onBack: () -> Unit,
+    onPick: (GithubRelease) -> Unit,
+) {
+    val unknownSize = stringResource(R.string.final_unknown_size)
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = sheetHandleRoom())) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = RemoteFocus,
+                    onClick = onBack,
+                )
+                .padding(vertical = 4.dp),
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.arrow_back),
+                contentDescription = stringResource(R.string.update_back_desc),
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+                text = stringResource(R.string.update_downgrade_versions),
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = (-0.4).sp,
+            )
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = stringResource(R.string.update_downgrade_subtitle),
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
+            color = Color.White.copy(alpha = 0.58f),
+        )
+        Spacer(modifier = Modifier.height(14.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            releases.forEach { release ->
+                val interaction = remember(release.tag) { MutableInteractionSource() }
+                val ver = shortVersion(release.version)
+                val date = release.publishedAt.takeIf { it.length >= 10 }?.substring(0, 10)
+                val sizeLabel = if (release.apkSizeBytes > 0L) formatBytes(release.apkSizeBytes, unknownSize) else null
+                val meta = listOfNotNull(date, sizeLabel).joinToString(" · ")
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .pressBounce(interaction, pressedScale = 0.98f)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(MenuRowSurface)
+                        .clickable(
+                            interactionSource = interaction,
+                            indication = RemoteFocus,
+                            onClick = { onPick(release) },
+                        )
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.12f)),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.history),
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "v$ver",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                            )
+                            if (meta.isNotBlank()) {
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = meta,
+                                    fontSize = 11.sp,
+                                    color = Color.White.copy(alpha = 0.48f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        if (release.title.isNotBlank()) {
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = release.title,
+                                fontSize = 12.sp,
+                                color = Color.White.copy(alpha = 0.68f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
     }
 }
 
