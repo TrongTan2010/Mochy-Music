@@ -317,12 +317,16 @@ object SongAboutLoader {
 
     private fun linksFor(song: MediaMetadata, spotifyId: String?, appleMusicId: String?): List<StoreLink> {
         val query = URLEncoder.encode("${song.title} ${song.artists.firstOrNull()?.name.orEmpty()}".trim(), "UTF-8")
+        val directSpotifyId = spotifyId ?: ServiceLinkResolver.serviceOriginOf(song.id)
+            ?.takeIf { it.serviceId == ServiceIds.SPOTIFY }
+            ?.rawTrackId
         return listOfNotNull(
             StoreLink(
                 AccountService.SPOTIFY,
-                spotifyId?.let { "https://open.spotify.com/track/$it" } ?: "https://open.spotify.com/search/$query",
+                directSpotifyId?.let { "https://open.spotify.com/track/$it" } ?: "https://open.spotify.com/search/$query",
             ),
-            StoreLink(AccountService.YOUTUBE_MUSIC, "https://music.youtube.com/watch?v=${song.id}").takeIf { !song.id.startsWith("LOCAL_") },
+            StoreLink(AccountService.YOUTUBE_MUSIC, "https://music.youtube.com/watch?v=${song.id}")
+                .takeIf { ServiceLinkResolver.isYouTubeVideoId(song.id) },
             StoreLink(
                 AccountService.APPLE_MUSIC,
                 appleMusicId?.let { "https://music.apple.com/song/$it" } ?: "https://music.apple.com/search?term=$query",

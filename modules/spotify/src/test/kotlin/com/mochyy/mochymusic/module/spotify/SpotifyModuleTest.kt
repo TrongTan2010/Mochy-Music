@@ -623,4 +623,23 @@ class SpotifyModuleTest {
         // regular Widevine license challenge routes to widevine-license/v1/audio/license
         assertTrue(fakeLicense.contentEquals(drm.license.acquire(byteArrayOf(0x08, 0x01, 0x12, 0x02))))
     }
+
+    @Test
+    fun `matchTrackLink falls back to pathfinder searchV2 when REST search rejects web tokens`() = runBlocking {
+        val trackId = "4uLU6hMCjMI75M1A2tKUQC"
+        val (module, _) = signedInModule { req ->
+            when {
+                req.url.contains("/v1/search?") -> HttpResponse(403, """{"error":{"status":403,"message":"Forbidden"}}""".toByteArray())
+                req.url.contains("/pathfinder/v2/query") -> HttpResponse(
+                    200,
+                    """{"data":{"searchV2":{"tracksV2":{"items":[{"item":{"data":{"__typename":"Track","uri":"spotify:track:$trackId","name":"Never Gonna Give You Up","artists":{"items":[{"profile":{"name":"Rick Astley"}}]},"albumOfTrack":{"name":"Whenever You Need Somebody","coverArt":{"sources":[{"url":"https://i.scdn.co/t.jpg","width":640}]}},"duration":{"totalMilliseconds":213000}}}}]}}}}""".toByteArray(),
+                )
+                else -> null
+            }
+        }
+        module.verifyAccount()
+
+        val link = module.matchTrackLink("Never Gonna Give You Up", listOf("Rick Astley"), durationMs = 213_000L)
+        assertEquals("https://open.spotify.com/track/$trackId", link)
+    }
 }

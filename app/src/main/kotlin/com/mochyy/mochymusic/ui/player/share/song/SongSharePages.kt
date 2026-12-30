@@ -79,7 +79,7 @@ internal fun PopupSheetState.showKindPage(session: SongShareSession): PopupSheet
         val context = LocalContext.current
         val scope = rememberCoroutineScope()
         var preferredProvider by remember { mutableStateOf<String?>(null) }
-        val (streamingShareEnabled) = rememberPreference(ShareToStreamingAppsKey, defaultValue = false)
+        val (streamingShareEnabled) = rememberPreference(ShareToStreamingAppsKey, defaultValue = true)
         LaunchedEffect(session.song.id) {
             preferredProvider = ServiceLinkResolver.preferredSourceLabel(context)
         }
@@ -107,15 +107,18 @@ internal fun PopupSheetState.showKindPage(session: SongShareSession): PopupSheet
                 enabled = lyrics is Fetched.Found,
                 onClick = { session.startLyrics(popup) },
             ) { TilePicture(session, SongShareKind.Lyrics, ShareStyle.Card) }
-            val providerHint = session.linkProvider?.takeIf { it != "YouTube Music" } ?: preferredProvider
+            val canResolveLink = session.link != null || preferredProvider != null || ServiceLinkResolver.canResolveSongLink(session.song)
+            val providerHint = session.linkProvider?.takeIf { it != "YouTube Music" }
+                ?: ServiceLinkResolver.nativeProviderDisplayName(session.song)
+                ?: preferredProvider
             ChoiceTile(
                 title = stringResource(R.string.song_share_type_link),
                 subtitle = when {
-                    session.link == null && preferredProvider == null -> stringResource(R.string.song_share_type_link_missing)
+                    !canResolveLink -> stringResource(R.string.song_share_type_link_missing)
                     providerHint != null -> stringResource(R.string.song_share_type_link_service_hint, providerHint)
                     else -> stringResource(R.string.song_share_type_link_hint)
                 },
-                enabled = session.link != null || preferredProvider != null,
+                enabled = canResolveLink,
                 onClick = {
                     scope.launch {
                         val resolved = withContext(Dispatchers.IO) {
@@ -147,7 +150,7 @@ internal fun PopupSheetState.showKindPage(session: SongShareSession): PopupSheet
                     modifier = Modifier.align(Alignment.Center).size(40.dp),
                 )
             }
-            // off by default; the setting shows or hides the row straight away
+            // on by default; the setting shows or hides the row straight away
             if (streamingShareEnabled) {
                 StreamingShareRow { popup.showStreamingProviderPage(session) }
             }

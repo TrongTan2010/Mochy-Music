@@ -5,6 +5,7 @@ package com.mochyy.mochymusic.models
 import androidx.compose.runtime.Immutable
 import com.mochyy.mochymusic.module.catalog.SongItem
 import com.mochyy.mochymusic.module.catalog.WatchEndpoint.Companion.MUSIC_VIDEO_TYPE_ATV
+import com.mochyy.mochymusic.backend.ServiceLinkResolver
 import com.mochyy.mochymusic.db.entities.Song
 import com.mochyy.mochymusic.db.entities.SongEntity
 import com.mochyy.mochymusic.ui.utils.resize
@@ -99,8 +100,9 @@ fun Song.toMediaMetadata() =
         localUri = song.localUri,
     )
 
-fun SongItem.toMediaMetadata() =
-    MediaMetadata(
+fun SongItem.toMediaMetadata(): MediaMetadata {
+    ServiceLinkResolver.rememberDirectLink(id, externalShareUrl)
+    return MediaMetadata(
         id = id,
         title = title,
         artists =
@@ -124,5 +126,6 @@ fun SongItem.toMediaMetadata() =
         musicVideoType = musicVideoType,
         libraryAddToken = libraryAddToken,
         libraryRemoveToken = libraryRemoveToken,
-        suggestedBy = null
+        suggestedBy = null,
     )
+}

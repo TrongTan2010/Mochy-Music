@@ -526,4 +526,58 @@ class SoundCloudModuleTest {
         assertFalse("Must never call retired genre /charts", requestedUrls.any { "/charts?" in it && "all-music" !in it })
         assertFalse("Must never probe dead abr_sq stream", requestedUrls.any { "/dead/stream/abr" in it })
     }
+
+    @Test
+    fun `shareUrlFor returns real cached permalink_url, never 404 tracks url, and resolveLink resolves canonical track id`() = runBlocking {
+        val sampleId = "2".repeat(32)
+        val trackJson = """
+            {
+              "kind": "track",
+              "id": 88421,
+              "title": "Chờ Chút (ZANG Remix)",
+              "duration": 251000,
+              "full_duration": 251000,
+              "artwork_url": "https://i1.sndcdn.com/art-88421-large.jpg",
+              "permalink_url": "https://soundcloud.com/zang-music/cho-chut-zang-remix",
+              "policy": "ALLOW",
+              "user": { "id": 441, "username": "ZANG", "permalink_url": "https://soundcloud.com/zang-music" },
+              "media": {
+                "transcodings": [
+                  { "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:88421/stream/hls", "preset": "aac_160k", "snipped": false, "format": { "protocol": "hls", "mime_type": "audio/mp4" } }
+                ]
+              }
+            }
+        """.trimIndent()
+        val host = object : ModuleHost {
+            val map = java.util.concurrent.ConcurrentHashMap<String, String>()
+            override val storage = object : ModuleStorage {
+                override fun get(key: String) = map[key]
+                override fun set(key: String, value: String?) {
+                    if (value == null) map.remove(key) else map[key] = value
+                }
+            }
+            override fun http(request: HttpRequest): HttpResponse = when {
+                request.url == "https://soundcloud.com" -> HttpResponse(200, """var x={client_id:"$sampleId"};""".toByteArray())
+                request.url.contains("/tracks/88421?") -> HttpResponse(200, trackJson.toByteArray())
+                request.url.contains("/search/tracks?") -> HttpResponse(200, """{"collection":[$trackJson]}""".toByteArray())
+                else -> HttpResponse(404, ByteArray(0))
+            }
+            override fun log(message: String) = Unit
+            override val folder: File = createTempDirectory("soundcloud-share-url").toFile()
+        }
+
+        val module = SoundCloudModule().also { it.attach(host) }
+        // Before any fetch, shareUrlFor("track", ...) must NOT fabricate a broken 404 /tracks/<id> link
+        assertNull(module.shareUrlFor("track", "88421"))
+
+        // Resolving via canonical track id endpoint populates permalink cache and returns real permalink_url
+        val resolved = module.resolveLink("https://api-v2.soundcloud.com/tracks/88421")
+        assertEquals("https://soundcloud.com/zang-music/cho-chut-zang-remix", resolved?.shareUrl)
+        assertEquals("https://soundcloud.com/zang-music/cho-chut-zang-remix", module.shareUrlFor("track", "88421"))
+        assertEquals("https://soundcloud.com/zang-music", module.shareUrlFor("artist", "441"))
+
+        // matchTrackLink returns real permalink_url for remix tracks
+        val matched = module.matchTrackLink("Chờ Chút (ZANG Remix)", listOf("ZANG"), durationMs = 251_000L)
+        assertEquals("https://soundcloud.com/zang-music/cho-chut-zang-remix", matched)
+    }
 }

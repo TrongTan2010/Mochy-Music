@@ -5751,12 +5751,13 @@ class MusicService :
 
     private fun shareSong() {
         val songData = currentSong.value ?: return
-        val songId = songData.song.id
+        val metadata = songData.toMediaMetadata()
         scope.launch(Dispatchers.IO) {
             val resolved = com.mochyy.mochymusic.backend.ServiceLinkResolver.resolvePreferredSongLink(
                 this@MusicService,
-                songData.toMediaMetadata(),
-            ) ?: "https://music.youtube.com/watch?v=$songId"
+                metadata,
+            ) ?: com.mochyy.mochymusic.backend.ServiceLinkResolver.youtubeFallback(metadata)
+                ?: return@launch
             withContext(Dispatchers.Main) {
                 val shareIntent = Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"

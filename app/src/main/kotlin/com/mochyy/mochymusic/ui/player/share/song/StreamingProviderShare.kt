@@ -39,17 +39,24 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mochyy.mochymusic.R
+import com.mochyy.mochymusic.backend.ServiceIntegrationBackend
+import com.mochyy.mochymusic.backend.ServiceLinkResolver
 import com.mochyy.mochymusic.linkresolver.LinkResolverService
+import com.mochyy.mochymusic.linkresolver.ResolveAttempt
 import com.mochyy.mochymusic.linkresolver.ResolveException
 import com.mochyy.mochymusic.linkresolver.ResolveFailure
 import com.mochyy.mochymusic.linkresolver.ResolvedLink
 import com.mochyy.mochymusic.linkresolver.StreamingPlatform
+import com.mochyy.mochymusic.module.ServiceIds
 import com.mochyy.mochymusic.ui.component.PopupSheetHandle
 import com.mochyy.mochymusic.ui.component.PopupSheetState
 import com.mochyy.mochymusic.ui.component.RemoteFocus
 import com.mochyy.mochymusic.ui.component.TopToaster
 import com.mochyy.mochymusic.ui.player.menu.MenuRowSurface
 import com.mochyy.mochymusic.ui.player.share.ShareTitle
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private sealed interface Lookup {
     data object Loading : Lookup
@@ -90,9 +97,8 @@ internal fun PopupSheetState.showStreamingProviderPage(session: SongShareSession
     val popup = this
     return showWithHandle(buttonBar = { GoBackButton(popup::dismiss) }) {
         val context = LocalContext.current
-        val sourceUrl = session.link
         ShareTitle(stringResource(R.string.streaming_share_title), stringResource(R.string.streaming_share_subtitle))
-        if (sourceUrl == null) {
+        if (ServiceLinkResolver.isLocalSong(session.song)) {
             Text(
                 stringResource(R.string.streaming_share_local_file),
                 color = Color.White.copy(alpha = 0.75f),
@@ -100,14 +106,13 @@ internal fun PopupSheetState.showStreamingProviderPage(session: SongShareSession
                 modifier = Modifier.padding(vertical = 12.dp),
             )
         } else {
-            StreamingProviderContent(session, sourceUrl, context)
+            StreamingProviderContent(session, context)
         }
     }
 }
 
 @Composable
-private fun StreamingProviderContent(session: SongShareSession, sourceUrl: String, context: Context) {
-    val resolver = remember(sourceUrl) { LinkResolverService.session(context, sourceUrl) }
+private fun StreamingProviderContent(session: SongShareSession, context: Context) {
     var selected by remember { mutableStateOf<StreamingPlatform?>(null) }
     var attempt by remember { mutableIntStateOf(0) }
     var lookup by remember { mutableStateOf<Lookup>(Lookup.Loading) }
@@ -125,7 +130,9 @@ private fun StreamingProviderContent(session: SongShareSession, sourceUrl: Strin
     LaunchedEffect(target, attempt) {
         lookup = Lookup.Loading
         lookup = try {
-            Lookup.Found(resolver.resolve(target))
+            Lookup.Found(resolvePlatformLink(context, session, target))
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: ResolveFailure) {
             LinkResolverService.logFailure(e)
             Lookup.Failed(failureMessage(context, e, target))
@@ -171,6 +178,104 @@ private fun StreamingProviderContent(session: SongShareSession, sourceUrl: Strin
         }
         PillRow(stringResource(R.string.streaming_share_another)) { selected = null }
     }
+}
+
+private suspend fun resolvePlatformLink(
+    context: Context,
+    session: SongShareSession,
+    target: StreamingPlatform,
+): ResolvedLink = withContext(Dispatchers.IO) {
+    val artistLine = session.song.artists.joinToString(", ") { it.name }.ifBlank { null }
+    fun directHit(url: String, via: String, resolver: String) = ResolvedLink(
+        platform = target,
+        url = url,
+        title = session.song.title,
+        artist = artistLine,
+        exact = true,
+        via = via,
+        resolver = resolver,
+    )
+
+    val currentLink = withContext(Dispatchers.Main) { session.link }
+
+    // 1. Instant hit when the song's current link already points to the target platform
+    if (currentLink != null && ServiceLinkResolver.platformOf(currentLink) == target) {
+        return@withContext directHit(currentLink, via = "direct", resolver = target.label)
+    }
+
+    // 2. Instant YouTube Music hit for tracks that already carry a real YouTube video ID
+    if (target == StreamingPlatform.YOUTUBE_MUSIC) {
+        ServiceLinkResolver.youtubeFallback(session.song)?.let { ytUrl ->
+            return@withContext directHit(ytUrl, via = "direct", resolver = target.label)
+        }
+    }
+
+    // 3. Direct native pack lookup for Spotify, SoundCloud and Apple Music
+    val nativeServiceId = when (target) {
+        StreamingPlatform.SPOTIFY -> ServiceIds.SPOTIFY
+        StreamingPlatform.SOUNDCLOUD -> ServiceIds.SOUNDCLOUD
+        StreamingPlatform.APPLE_MUSIC -> ServiceIds.APPLE_MUSIC
+        else -> null
+    }
+    if (nativeServiceId != null && ServiceIntegrationBackend.isInstalled(nativeServiceId)) {
+        ServiceLinkResolver.resolveLinkFor(nativeServiceId, session.song)?.let { url ->
+            return@withContext directHit(url, via = "module", resolver = target.label)
+        }
+    }
+
+    // 4. Cross-platform lookup through configured resolvers (Kurl / custom endpoints)
+    val seedUrl = currentLink
+        ?: ServiceLinkResolver.resolvePreferredSongLink(context, session.song)?.also { resolved ->
+            withContext(Dispatchers.Main) {
+                session.link = resolved
+                session.linkProvider = ServiceLinkResolver.providerDisplayName(resolved)
+            }
+        }
+
+    if (seedUrl != null && ServiceLinkResolver.platformOf(seedUrl) == target) {
+        return@withContext directHit(seedUrl, via = "direct", resolver = target.label)
+    }
+
+    var primaryFailure: ResolveFailure? = null
+    if (seedUrl != null) {
+        try {
+            return@withContext LinkResolverService.session(context, seedUrl).resolve(target)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: ResolveFailure) {
+            primaryFailure = e
+        }
+    }
+
+    // 5. Retry Kurl with a canonical Spotify link when converting from SoundCloud/non-Spotify sources
+    if (ServiceLinkResolver.platformOf(seedUrl) != StreamingPlatform.SPOTIFY &&
+        ServiceIntegrationBackend.isInstalled(ServiceIds.SPOTIFY)
+    ) {
+        val spotifySeed = ServiceLinkResolver.resolveLinkFor(ServiceIds.SPOTIFY, session.song)
+        if (spotifySeed != null && spotifySeed != seedUrl) {
+            if (target == StreamingPlatform.SPOTIFY) {
+                return@withContext directHit(spotifySeed, via = "module", resolver = target.label)
+            }
+            try {
+                return@withContext LinkResolverService.session(context, spotifySeed).resolve(target)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ResolveFailure) {
+                if (primaryFailure == null) primaryFailure = e
+            }
+        }
+    }
+
+    // 6. Anonymous YouTube Music search fallback when targeting YouTube Music from a Spotify/SoundCloud track
+    if (target == StreamingPlatform.YOUTUBE_MUSIC) {
+        ServiceLinkResolver.resolveYouTubeMusicLink(session.song)?.let { ytUrl ->
+            return@withContext directHit(ytUrl, via = "search", resolver = target.label)
+        }
+    }
+
+    throw primaryFailure ?: ResolveFailure(
+        listOf(ResolveAttempt(target.label, ResolveException.Kind.NOT_FOUND, "No source link available")),
+    )
 }
 
 // the same grey pill the other share and sort sheets use

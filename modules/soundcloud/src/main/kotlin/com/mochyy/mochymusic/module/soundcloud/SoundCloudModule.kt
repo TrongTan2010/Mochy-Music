@@ -55,7 +55,7 @@ class SoundCloudModule : SourceModule, ServiceIntegrationModule, ModuleIdentity 
     override val info = ModuleInfo(
         id = Id,
         name = "SoundCloud",
-        version = "1.3.6",
+        version = "1.3.7",
         description = "Stream, search, discover personalized mixes & trending charts, smart radio, and resolve SoundCloud links — optional sign-in for likes, history and playlists",
     )
 
@@ -114,6 +114,8 @@ class SoundCloudModule : SourceModule, ServiceIntegrationModule, ModuleIdentity 
     private val tokenRefreshLock = Any()
     private val matches = ConcurrentHashMap<String, ScTrack>()
     private val misses = ConcurrentHashMap<String, Long>()
+    private val trackPermalinks = ConcurrentHashMap<String, String>()
+    private val userPermalinks = ConcurrentHashMap<String, String>()
     private val ioPool = Executors.newFixedThreadPool(8) { r ->
         Thread(r, "sc-home-io").apply { isDaemon = true }
     }
@@ -357,6 +359,8 @@ class SoundCloudModule : SourceModule, ServiceIntegrationModule, ModuleIdentity 
     override fun trimMemory() {
         matches.clear()
         misses.clear()
+        trackPermalinks.clear()
+        userPermalinks.clear()
     }
 
     // ---- SourceModule --------------------------------------------------------------------------
@@ -938,6 +942,21 @@ class SoundCloudModule : SourceModule, ServiceIntegrationModule, ModuleIdentity 
             hostName == "on.soundcloud.com"
         if (!allowed) return null
 
+        // Fast-path canonical SoundCloud track ID URL: https://api-v2.soundcloud.com/tracks/<id> or https://soundcloud.com/tracks/<id>
+        TrackUrlIdRegex.find(trimmed)?.groupValues?.getOrNull(1)?.let { directTrackId ->
+            val track = apiGet("/tracks/$directTrackId")?.first?.let(::parseTrack) ?: return null
+            return ResolvedLinkResult(
+                kind = "track",
+                id = track.id.toString(),
+                name = track.catalog.title,
+                ownerName = track.catalog.artist,
+                ownerUrl = track.userPermalinkUrl,
+                artworkUrl = track.artworkUrl,
+                shareUrl = track.permalinkUrl,
+                tracks = listOf(track.toIntegrationTrack()),
+            )
+        }
+
         // Fast-path canonical SoundCloud user/uploader URL: https://soundcloud.com/users/<numericId>
         UserUrlIdRegex.find(trimmed)?.groupValues?.getOrNull(1)?.let { directUserId ->
             return resolveUserProfile(userObjOpt = null, userId = directUserId)
@@ -1050,18 +1069,41 @@ class SoundCloudModule : SourceModule, ServiceIntegrationModule, ModuleIdentity 
     ): String? {
         if (title.isBlank()) return null
         val query = TrackQuery(title = title, artists = artists, album = album, durationMs = durationMs, isrc = isrc)
-        val q = "${TrackMatcher.core(title)} ${artists.firstOrNull().orEmpty()}".trim()
-        val root = apiGet("/search/tracks?q=${enc(q)}&limit=10")?.first ?: return null
-        val best = root.arr("collection").orEmpty()
-            .mapNotNull { (it as? JsonObject)?.let(::parseTrack) }
-            .maxByOrNull { TrackMatcher.score(query, it.catalog) }
-            ?.takeIf { TrackMatcher.score(query, it.catalog) >= 0.72f }
-        return best?.permalinkUrl
+        val leadArtist = artists.firstOrNull().orEmpty()
+        val coreTitle = TrackMatcher.core(title)
+        val rawTitle = title.trim()
+        val queries = buildList {
+            val coreQuery = "$coreTitle $leadArtist".trim()
+            if (coreQuery.isNotEmpty()) add(coreQuery)
+            val rawQuery = "$rawTitle $leadArtist".trim()
+            if (rawQuery.isNotEmpty() && !rawQuery.equals(coreQuery, ignoreCase = true)) add(rawQuery)
+            if (rawTitle.isNotEmpty() && !rawTitle.equals(coreQuery, ignoreCase = true) && !rawTitle.equals(rawQuery, ignoreCase = true)) {
+                add(rawTitle)
+            }
+        }
+        var bestTrack: ScTrack? = null
+        var bestScore = 0f
+        for (q in queries) {
+            val root = apiGet("/search/tracks?q=${enc(q)}&limit=10")?.first ?: continue
+            val candidates = root.arr("collection").orEmpty()
+                .mapNotNull { (it as? JsonObject)?.let(::parseTrack) }
+                .filter { isPublicTrackPermalink(it.permalinkUrl) }
+            val top = candidates.maxByOrNull { TrackMatcher.score(query, it.catalog) } ?: continue
+            val score = TrackMatcher.score(query, top.catalog)
+            if (score > bestScore) {
+                bestScore = score
+                bestTrack = top
+            }
+            if (bestScore >= 0.78f) break
+        }
+        return bestTrack?.takeIf { bestScore >= 0.72f }?.permalinkUrl
     }
 
     override fun shareUrlFor(kind: String, id: String): String? = when (kind.lowercase(Locale.ROOT)) {
-        "track" -> id.takeIf { it.isNotBlank() && it.all(Char::isDigit) }?.let { "https://soundcloud.com/tracks/$it" }
-        "artist", "user" -> id.takeIf { it.isNotBlank() && it.all(Char::isDigit) }?.let { "https://soundcloud.com/users/$it" }
+        // SoundCloud's /tracks/<id> URL returns 404 on web; only return a real cached permalink_url
+        "track" -> trackPermalinks[id]?.takeIf(::isPublicTrackPermalink)
+        "artist", "user" -> userPermalinks[id]
+            ?: id.takeIf { it.isNotBlank() && it.all(Char::isDigit) }?.let { "https://soundcloud.com/users/$it" }
         else -> null
     }
 
@@ -1241,7 +1283,7 @@ class SoundCloudModule : SourceModule, ServiceIntegrationModule, ModuleIdentity 
             album = catalog.album,
             durationMs = catalog.durationMs,
             artworkUrl = artworkUrl,
-            shareUrl = permalinkUrl ?: "https://soundcloud.com/tracks/$id",
+            shareUrl = permalinkUrl?.takeIf(::isPublicTrackPermalink),
             sourceId = "soundcloud:track:$id",
             artistId = userId?.toString(),
         )
@@ -1267,6 +1309,17 @@ class SoundCloudModule : SourceModule, ServiceIntegrationModule, ModuleIdentity 
         val durationMs = item.long("full_duration") ?: item.long("duration")
         val rawArt = item.str("artwork_url")?.takeIf { it.isNotBlank() }
             ?: user?.str("avatar_url")?.takeIf { it.isNotBlank() }
+        val permalinkUrl = item.str("permalink_url")?.takeIf { it.isNotBlank() }
+        val userId = user?.long("id")
+        val userPermalinkUrl = user?.str("permalink_url")?.takeIf { it.isNotBlank() }
+        if (isPublicTrackPermalink(permalinkUrl)) {
+            if (trackPermalinks.size > 1024) trackPermalinks.clear()
+            trackPermalinks[id.toString()] = permalinkUrl!!
+        }
+        if (userId != null && !userPermalinkUrl.isNullOrBlank() && !UserUrlIdRegex.containsMatchIn(userPermalinkUrl)) {
+            if (userPermalinks.size > 1024) userPermalinks.clear()
+            userPermalinks[userId.toString()] = userPermalinkUrl
+        }
         return ScTrack(
             id = id,
             catalog = CatalogTrack(
@@ -1277,13 +1330,13 @@ class SoundCloudModule : SourceModule, ServiceIntegrationModule, ModuleIdentity 
                 durationMs = durationMs?.takeIf { it > 0L },
             ),
             artworkUrl = upgradeArt(rawArt),
-            permalinkUrl = item.str("permalink_url")?.takeIf { it.isNotBlank() },
+            permalinkUrl = permalinkUrl,
             trackAuthorization = item.str("track_authorization")?.takeIf { it.isNotBlank() },
             transcodings = transcodings,
             isPreviewOnly = !hasFull,
-            userId = user?.long("id"),
+            userId = userId,
             userAvatarUrl = upgradeArt(user?.str("avatar_url")),
-            userPermalinkUrl = user?.str("permalink_url")?.takeIf { it.isNotBlank() },
+            userPermalinkUrl = userPermalinkUrl,
         )
     }
 
@@ -1299,13 +1352,18 @@ class SoundCloudModule : SourceModule, ServiceIntegrationModule, ModuleIdentity 
         val followersText = item.long("followers_count")?.takeIf { it > 0L }?.let { "${formatCompactCount(it)} followers" }
         val trackCountText = item.int("track_count")?.takeIf { it > 0 }?.let { "$it tracks" }
         val tags = listOfNotNull(followersText, trackCountText, cityCountry.takeIf { it.isNotBlank() })
+        val userPermalink = item.str("permalink_url")?.takeIf { it.isNotBlank() }
+        if (userPermalink != null && !UserUrlIdRegex.containsMatchIn(userPermalink)) {
+            if (userPermalinks.size > 1024) userPermalinks.clear()
+            userPermalinks[id] = userPermalink
+        }
         return IntegrationArtist(
             id = id,
             name = name,
             genres = tags,
             followers = item.long("followers_count"),
             artworkUrl = upgradeArt(item.str("avatar_url")),
-            shareUrl = item.str("permalink_url") ?: "https://soundcloud.com/users/$id",
+            shareUrl = userPermalink ?: "https://soundcloud.com/users/$id",
         )
     }
 
@@ -1406,7 +1464,16 @@ class SoundCloudModule : SourceModule, ServiceIntegrationModule, ModuleIdentity 
         )
 
         private const val HOME_PREVIEW_MARKER = "__mochy_home_preview__"
+        private val TrackUrlIdRegex = Regex("""soundcloud\.com/tracks/(\d+)""", RegexOption.IGNORE_CASE)
         private val UserUrlIdRegex = Regex("""soundcloud\.com/users/(\d+)""", RegexOption.IGNORE_CASE)
+
+        internal fun isPublicTrackPermalink(url: String?): Boolean {
+            val trimmed = url?.trim() ?: return false
+            return (trimmed.startsWith("https://soundcloud.com/", ignoreCase = true) ||
+                trimmed.startsWith("https://m.soundcloud.com/", ignoreCase = true) ||
+                trimmed.startsWith("https://on.soundcloud.com/", ignoreCase = true)) &&
+                !TrackUrlIdRegex.containsMatchIn(trimmed)
+        }
         private val ScriptRegex = Regex("""https://a-v2\.sndcdn\.com/assets/[^"'\s<>]+\.js""")
         private val ClientIdRegex = Regex("""client_id\s*[:=]\s*["']([a-zA-Z0-9]{32})["']""")
         private val ClientIdQueryRegex = Regex("""client_id=([a-zA-Z0-9]{32})""")

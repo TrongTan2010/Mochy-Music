@@ -70,7 +70,7 @@ class SpotifyModule : SourceModule, ServiceIntegrationModule, LyricsModule, Modu
     override val info = ModuleInfo(
         id = Id,
         name = "Spotify",
-        version = "3.6.3",
+        version = "3.6.4",
         description = "Stream Spotify Widevine audio (AAC 256 / 128), import playlists, liked songs and albums, browse personalized Spotify home shelves & recommendations, search Spotify, use Spotify canvas, and fetch Spotify synced lyrics",
     )
 
@@ -1021,14 +1021,19 @@ class SpotifyModule : SourceModule, ServiceIntegrationModule, LyricsModule, Modu
                 (elem as? JsonObject)?.toCatalogTrack()?.let { candidates += it }
             }
         }
-        // 2. Title + lead artist search
+        // 2. Title + lead artist search: try REST Web API first (with market, then bare without market),
+        // then fall back to Spotify WebPlayer Pathfinder searchV2 when REST search rejects web-player tokens.
         if (candidates.isEmpty()) {
             val leadArtist = query.artists.firstOrNull().orEmpty()
             val cleanTitle = query.title.replace(Regex("""\s*[\[(].*?[\])]"""), "").trim().ifBlank { query.title }
             val q = "$cleanTitle $leadArtist".trim()
             val searchRes = webApiGetJson("$ApiBase/search?q=${enc(q)}&type=track&limit=10&market=$market")
+                ?: webApiGetJson("$ApiBase/search?q=${enc(q)}&type=track&limit=10")
             (searchRes?.path("tracks", "items") as? JsonArray).orEmpty().forEach { elem ->
                 (elem as? JsonObject)?.toCatalogTrack()?.let { candidates += it }
+            }
+            if (candidates.isEmpty()) {
+                candidates += searchTracksFast(q, market, 10)
             }
         }
 
@@ -1076,8 +1081,12 @@ class SpotifyModule : SourceModule, ServiceIntegrationModule, LyricsModule, Modu
         val matched = if (accessToken != null) {
             matchCatalogTrack(query, market)
         } else {
-            val q = "$title ${artists.firstOrNull().orEmpty()}".trim()
-            val res = httpGetWithToken("$ApiBase/search?q=${enc(q)}&type=track&limit=8&market=$market", token)
+            val cleanTitle = title.replace(Regex("""\s*[\[(].*?[\])]"""), "").trim().ifBlank { title }
+            val q = "$cleanTitle ${artists.firstOrNull().orEmpty()}".trim()
+            var res = httpGetWithToken("$ApiBase/search?q=${enc(q)}&type=track&limit=10&market=$market", token)
+            if (res.code == 400 || res.code == 403) {
+                res = httpGetWithToken("$ApiBase/search?q=${enc(q)}&type=track&limit=10", token)
+            }
             if (!res.ok) null
             else (parseObj(res.text)?.path("tracks", "items") as? JsonArray).orEmpty()
                 .mapNotNull { (it as? JsonObject)?.toCatalogTrack() }

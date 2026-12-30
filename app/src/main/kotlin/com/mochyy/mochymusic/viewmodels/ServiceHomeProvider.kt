@@ -7,6 +7,7 @@ import com.mochyy.mochymusic.modules.graph.AppRoutes
 import android.content.Context
 import com.mochyy.mochymusic.backend.CatalogBackend
 import com.mochyy.mochymusic.backend.ServiceIntegrationBackend
+import com.mochyy.mochymusic.backend.ServiceLinkResolver
 import com.mochyy.mochymusic.db.MusicDatabase
 import com.mochyy.mochymusic.db.entities.ArtistEntity
 import com.mochyy.mochymusic.db.entities.Song
@@ -91,6 +92,7 @@ object ServiceHomeProvider {
             )
         }
         val syntheticId = "svc:$serviceId:${track.id ?: "${track.title}_${track.artist}".hashCode()}"
+        ServiceLinkResolver.rememberDirectLink(syntheticId, track.shareUrl)
         val artistRefs = ServiceArtistProvider.buildArtistRefs(
             artistText = track.artist.ifBlank { unknownArtist },
             primaryArtistId = track.artistId,
@@ -141,6 +143,7 @@ object ServiceHomeProvider {
 
         fun toDirectSongItem(track: IntegrationTrack): SongItem {
             val syntheticId = "svc:$serviceId:${track.id ?: "${track.title}_${track.artist}".hashCode()}"
+            ServiceLinkResolver.rememberDirectLink(syntheticId, track.shareUrl)
             val artistRefs = ServiceArtistProvider.buildArtistRefs(
                 artistText = track.artist,
                 primaryArtistId = track.artistId,

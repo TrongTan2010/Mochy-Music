@@ -118,9 +118,12 @@ internal data class ShareLyricsLook(
 internal class SongShareSession(val song: MediaMetadata) {
     val share = ShareSong(song.title, song.artists.joinToString { it.name }, song.thumbnailUrl)
 
-    // starts with YouTube Music fallback and upgrades asynchronously to Spotify / Apple Music when preferred
-    var link by mutableStateOf<String?>(ServiceLinkResolver.youtubeFallback(song))
-    var linkProvider by mutableStateOf<String?>(null)
+    // starts with the track's direct native link (Spotify / SoundCloud / YouTube Music) and upgrades asynchronously if needed
+    private val initialLink: String? = ServiceLinkResolver.initialSongLink(song)
+    var link by mutableStateOf<String?>(initialLink)
+    var linkProvider by mutableStateOf<String?>(
+        ServiceLinkResolver.providerDisplayName(initialLink) ?: ServiceLinkResolver.nativeProviderDisplayName(song),
+    )
 
     val durationMs: Long = song.duration.coerceAtLeast(0) * 1000L
 

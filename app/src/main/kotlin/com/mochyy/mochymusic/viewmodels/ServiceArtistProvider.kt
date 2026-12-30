@@ -4,6 +4,7 @@ package com.mochyy.mochymusic.viewmodels
 
 import android.util.Base64
 import com.mochyy.mochymusic.backend.ServiceIntegrationBackend
+import com.mochyy.mochymusic.backend.ServiceLinkResolver
 import com.mochyy.mochymusic.module.IntegrationArtist
 import com.mochyy.mochymusic.module.IntegrationTrack
 import com.mochyy.mochymusic.module.ServiceIds
@@ -276,6 +277,7 @@ object ServiceArtistProvider {
         fallbackAlbum: CatalogAlbumRef,
     ): SongItem {
         val syntheticId = "svc:$serviceId:${track.id ?: "${track.title}_${track.artist}".hashCode()}"
+        ServiceLinkResolver.rememberDirectLink(syntheticId, track.shareUrl)
         val artistRefs = buildArtistRefs(
             artistText = track.artist.ifBlank { fallbackArtistName ?: serviceName },
             primaryArtistId = track.artistId ?: fallbackArtistId,
