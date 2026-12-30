@@ -145,17 +145,16 @@ jobs:
           set -euo pipefail
           mkdir -p release-assets
           ARM64_APK=$(ls app/build/outputs/apk/arm64Foss/release/*.apk | head -n 1)
-          cp "$ARM64_APK" release-assets/MochyMusic-v1.10.6_arm64-v8a.apk
+          cp "$ARM64_APK" release-assets/MochyMusic-v1.10.7_arm64-v8a.apk
           cp apk-generated/packs/mochy-spotify.mochypck release-assets/mochy-spotify.mochypck
           cp apk-generated/packs/mochy-soundcloud.mochypck release-assets/mochy-soundcloud.mochypck
-          TAG="v1.10.6"
-          TITLE="Mochy Music v1.10.6 (Hiệu ứng Tết chuẩn điện ảnh: DOF 3 lớp, đèn lồng đung đưa & Liquid Glass vàng champagne)"
-          NOTES="Mochy Music v1.10.6 (${GITHUB_SHA::8}) — Tinh chỉnh hiệu ứng Tết theo phong cách Tết Quê Hương cùng phản hồi thẩm mỹ từ Gemini & vector mở trên mạng:
+          TAG="v1.10.7"
+          TITLE="Mochy Music v1.10.7 (Nền Tết Quê Hương rực rỡ cho cả Hero Trang chủ & toàn ứng dụng)"
+          NOTES="Mochy Music v1.10.7 (${GITHUB_SHA::8}) — Bổ sung nền không khí Tết Quê Hương sống động (sinh bằng Gemini Nano Banana, nén WebP siêu nhẹ chỉ 69 KB, 0 FPS khi đứng yên):
 
-          • Hạt rơi chiều sâu điện ảnh 3 lớp (DOF): 40% bụi vàng bokeh ấm li ti trôi nhẹ, 45% cánh hoa đơn sắc nét (~56% mai vàng, ~36% đào hồng phớt, ~8% hoa 5 cánh) lật 3D theo gió, 15% cánh hoa cận ống kính được bake sẵn hiệu ứng mờ Gaussian ở 2 mép màn hình (0 GPU blur realtime).
-          • Cặp đèn lồng đỏ Tết đung đưa sống động kiểu con lắc góc trên phải (lệch pha 4.8s & 6.2s, tua rua lắc trễ pha +0.35s, ánh nến hổ phách thở dịu phía sau), vẽ ngoài glassRoot nên không gây tải blur.
-          • Nâng cấp vector hoa mai vàng bất đối xứng chuyển sắc hướng tâm 3 mốc (#D97706 → #FBBF24 → #FEF08A), cánh đào hồng tương phản cao, cành mai ngược sáng ấm và vignette đen mượt ở phần dưới.
-          • Giữ thanh Dock & Mini Player Liquid Glass trong sạch sang trọng với viền phản quang vàng champagne ấm; gắn 1 bông hoa mai vàng mini nép bên phải nút Phát ở trang chủ (xoay nhẹ khi chạm).
+          • Nền Tết Quê Hương tích hợp thẳng lên Hero Trang chủ (HolidayHeroBackdropOverlay): cành hoa mai vàng ngược sáng phía trên trái, mái hiên gỗ cùng đèn lồng đỏ & đèn dây bokeh ấm phía trên phải hòa trộn 2 lớp (Normal + Screen) lên ảnh bìa bài hát mà vẫn giữ chữ & nút Phát cực sắc nét nhờ lớp đệm đỏ trầm → đen OLED mượt.
+          • Toàn màn hình nền sau giao diện (HolidayBackgroundLayer trên Trang chủ, Tìm kiếm, Thư viện, Cá nhân): hiển thị trực tiếp nền Tết Quê Hương căn mép trên không cắt góc hoa mai hay đèn lồng, tự chỉnh độ đậm theo mức Nhẹ / Vừa / Rực rỡ và hỗ trợ cả giao diện Sáng/Tối.
+          • Hiệu ứng ánh nến hổ phách thở dịu ngay cụm đèn lồng nền + dời đèn lồng đỏ đung đưa xuống sát mép phải bên dưới thanh trên để không che nút Hồ sơ.
           • Giữ cố định versionCode = 11002 để nâng/hạ cấp trực tiếp không mất dữ liệu."
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \
             --title "$TITLE" \

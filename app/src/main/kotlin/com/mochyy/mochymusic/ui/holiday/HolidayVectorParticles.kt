@@ -5,6 +5,7 @@ package com.mochyy.mochymusic.ui.holiday
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas as AndroidCanvas
 import android.graphics.Paint as AndroidPaint
 import android.graphics.PorterDuff
@@ -114,6 +115,12 @@ internal fun Holiday.vectorDrawableResIds(): IntArray = when (this) {
 }
 
 internal fun Holiday.usesFullColorSprites(): Boolean = this == Holiday.TET
+
+@DrawableRes
+internal fun Holiday.atmosphereDrawableRes(): Int = when (this) {
+    Holiday.TET -> R.drawable.bg_holiday_tet_atmosphere
+    else -> 0
+}
 
 /**
  * Fast pure-Kotlin 2-pass separable box blur executed ONCE off-thread during sprite atlas baking
@@ -407,11 +414,14 @@ internal class HolidayVectorSpriteAtlas(
 object HolidayVectorAtlasCache {
     private val cache = ConcurrentHashMap<Holiday, HolidayVectorSpriteAtlas>()
     private val backdropCache = ConcurrentHashMap<Int, ImageBitmap>()
+    private val atmosphereCache = ConcurrentHashMap<Holiday, ImageBitmap>()
 
     internal fun peek(holiday: Holiday): HolidayVectorSpriteAtlas? = cache[holiday]
 
     internal fun peekBackdrop(holiday: Holiday, isDark: Boolean): ImageBitmap? =
         backdropCache[holiday.ordinal * 2 + if (isDark) 1 else 0]
+
+    internal fun peekAtmosphere(holiday: Holiday): ImageBitmap? = atmosphereCache[holiday]
 
     internal fun getOrBuild(context: Context, holiday: Holiday): HolidayVectorSpriteAtlas? {
         cache[holiday]?.let { return it }
@@ -472,10 +482,43 @@ object HolidayVectorAtlasCache {
         return backdropCache.putIfAbsent(key, bmp) ?: bmp
     }
 
+    internal fun getOrBuildAtmosphere(context: Context, holiday: Holiday): ImageBitmap? {
+        val resId = holiday.atmosphereDrawableRes()
+        if (resId == 0) return null
+        atmosphereCache[holiday]?.let { return it }
+        val appContext = context.applicationContext ?: context
+        val opts = BitmapFactory.Options().apply {
+            inPreferredConfig = Bitmap.Config.RGB_565
+            inScaled = false
+        }
+        val bmp = runCatching {
+            BitmapFactory.decodeResource(appContext.resources, resId, opts)?.asImageBitmap()
+        }.getOrNull() ?: return null
+        return atmosphereCache.putIfAbsent(holiday, bmp) ?: bmp
+    }
+
     fun clear() {
         cache.clear()
         backdropCache.clear()
+        atmosphereCache.clear()
     }
+}
+
+@Composable
+internal fun rememberHolidayAtmosphereBitmap(holiday: Holiday): ImageBitmap? {
+    if (holiday.atmosphereDrawableRes() == 0) return null
+    val context = LocalContext.current
+    val bmp by produceState<ImageBitmap?>(
+        initialValue = HolidayVectorAtlasCache.peekAtmosphere(holiday),
+        key1 = holiday,
+    ) {
+        if (value == null) {
+            value = withContext(Dispatchers.Default) {
+                HolidayVectorAtlasCache.getOrBuildAtmosphere(context, holiday)
+            }
+        }
+    }
+    return bmp
 }
 
 @Composable
@@ -887,9 +930,40 @@ private fun DrawScope.drawSwingingTetLanterns(
     val body = atlas.lanternBody ?: return
     val tassel = atlas.lanternTassel ?: return
     val w = size.width
-    if (w <= 0f || intensityAlpha <= 0.02f) return
+    val h = size.height
+    if (w <= 0f || h <= 0f || intensityAlpha <= 0.02f) return
 
     val twoPi = (2.0 * PI).toFloat()
+
+    // Live breathing amber candlelight shimmer harmonizing with the upper-right lanterns in the Tet atmosphere backdrop
+    val primaryPulse = 0.14f + 0.09f * (0.5f + 0.5f * sin(timeSec * 1.55f))
+    val secondaryPulse = 0.11f + 0.07f * (0.5f + 0.5f * sin(timeSec * 1.25f + 1.4f))
+    val halo1Center = Offset(w * 0.85f, h * 0.21f)
+    val halo1R = w * 0.24f
+    drawCircle(
+        brush = Brush.radialGradient(
+            0.0f to Color(0xFFFF8A1F).copy(alpha = (primaryPulse * intensityAlpha).coerceIn(0f, 0.24f)),
+            0.55f to Color(0xFFDC2626).copy(alpha = (primaryPulse * 0.36f * intensityAlpha).coerceIn(0f, 0.12f)),
+            1.0f to Color.Transparent,
+            center = halo1Center,
+            radius = halo1R,
+        ),
+        radius = halo1R,
+        center = halo1Center,
+    )
+    val halo2Center = Offset(w * 0.62f, h * 0.23f)
+    val halo2R = w * 0.18f
+    drawCircle(
+        brush = Brush.radialGradient(
+            0.0f to Color(0xFFFF9E44).copy(alpha = (secondaryPulse * intensityAlpha).coerceIn(0f, 0.18f)),
+            0.60f to Color(0xFFDC2626).copy(alpha = (secondaryPulse * 0.30f * intensityAlpha).coerceIn(0f, 0.09f)),
+            1.0f to Color.Transparent,
+            center = halo2Center,
+            radius = halo2R,
+        ),
+        radius = halo2R,
+        center = halo2Center,
+    )
 
     fun drawPendulumLantern(
         anchorX: Float,
@@ -905,16 +979,16 @@ private fun DrawScope.drawSwingingTetLanterns(
         val bodyAngle = sin(timeSec * omega + phaseOffset) * maxSwingDeg
         // Silk tassel follows the lantern with a realistic +0.35s pendulum phase lag
         val tasselLagAngle = sin((timeSec - 0.35f) * omega + phaseOffset) * (maxSwingDeg * 1.55f) - bodyAngle
-        val glowPulse = 0.15f + 0.11f * (0.5f + 0.5f * sin(timeSec * 1.7f + phaseOffset))
+        val glowPulse = 0.14f + 0.09f * (0.5f + 0.5f * sin(timeSec * 1.7f + phaseOffset))
 
         // Breathing warm amber candlelight halo radiating behind the swaying lantern
         val haloCx = anchorX + sin(bodyAngle * PI.toFloat() / 180f) * bodyH * 0.58f
         val haloCy = anchorY + bodyH * 0.58f
-        val haloR = bodyW * 2.25f
+        val haloR = bodyW * 2.1f
         drawCircle(
             brush = Brush.radialGradient(
-                0.0f to Color(0xFFFF7A00).copy(alpha = (glowPulse * alpha).coerceIn(0f, 0.34f)),
-                0.55f to Color(0xFFDC2626).copy(alpha = (glowPulse * 0.38f * alpha).coerceIn(0f, 0.16f)),
+                0.0f to Color(0xFFFF7A00).copy(alpha = (glowPulse * alpha).coerceIn(0f, 0.28f)),
+                0.55f to Color(0xFFDC2626).copy(alpha = (glowPulse * 0.36f * alpha).coerceIn(0f, 0.14f)),
                 1.0f to Color.Transparent,
                 center = Offset(haloCx, haloCy),
                 radius = haloR,
@@ -952,29 +1026,17 @@ private fun DrawScope.drawSwingingTetLanterns(
         }
     }
 
-    val baseAlpha = (0.76f * intensityAlpha).coerceIn(0.32f, 0.86f)
-    val topY = 26f * dpPx
-    // Primary foreground lantern near upper-right edge (4.8s cycle)
+    // Tuck one delicate swaying silk lantern along the far right margin below the top bar so it never blocks the profile avatar
+    val baseAlpha = (0.72f * intensityAlpha).coerceIn(0.32f, 0.82f)
     drawPendulumLantern(
-        anchorX = w * 0.885f,
-        anchorY = topY,
-        bodyW = 34f * dpPx,
-        bodyH = 39f * dpPx,
-        periodSec = 4.8f,
-        maxSwingDeg = 2.8f,
-        phaseOffset = 0f,
+        anchorX = w * 0.945f,
+        anchorY = 96f * dpPx,
+        bodyW = 24f * dpPx,
+        bodyH = 28f * dpPx,
+        periodSec = 5.0f,
+        maxSwingDeg = 2.6f,
+        phaseOffset = 0.4f,
         alpha = baseAlpha,
-    )
-    // Secondary depth lantern tucked slightly left & lower (6.2s out-of-phase cycle)
-    drawPendulumLantern(
-        anchorX = w * 0.770f,
-        anchorY = topY + 6f * dpPx,
-        bodyW = 23f * dpPx,
-        bodyH = 26.5f * dpPx,
-        periodSec = 6.2f,
-        maxSwingDeg = 2.2f,
-        phaseOffset = 1.65f,
-        alpha = baseAlpha * 0.72f,
     )
 }
 

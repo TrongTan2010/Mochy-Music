@@ -106,6 +106,7 @@ import coil3.imageLoader
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import com.mochyy.mochymusic.R
+import com.mochyy.mochymusic.ui.holiday.HolidayHeroBackdropOverlay
 import com.mochyy.mochymusic.ui.holiday.HolidayHeroPlayCharm
 import com.mochyy.mochymusic.module.catalog.CanvasArtwork
 import com.mochyy.mochymusic.constants.CanvasThumbnailAnimationKey
@@ -935,6 +936,8 @@ private fun HeroPage(
         // per page and under the text: drawn once over the whole pager it would dim the titles too
         if (tv) TvHeroScrims() else HeroScrims()
 
+        HolidayHeroBackdropOverlay(modifier = Modifier.matchParentSize())
+
         Box(
             modifier = Modifier
                 .matchParentSize()
@@ -1424,6 +1427,7 @@ private fun QuietHero(modifier: Modifier = Modifier) {
             Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.06f), Color.Transparent))
         )
     ) {
+        HolidayHeroBackdropOverlay(modifier = Modifier.matchParentSize())
         Column(
             modifier = Modifier
                 .align(Alignment.BottomStart)

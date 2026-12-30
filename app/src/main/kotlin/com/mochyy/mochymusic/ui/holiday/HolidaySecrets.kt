@@ -33,8 +33,10 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
@@ -1166,9 +1168,28 @@ fun HolidayDockOverlay(
     }
 }
 
+private fun computeTopAnchoredCrop(
+    bmpW: Int,
+    bmpH: Int,
+    dstW: Float,
+    dstH: Float,
+): Pair<IntOffset, IntSize> {
+    val dstAspect = dstW / dstH.coerceAtLeast(1f)
+    val srcAspect = bmpW.toFloat() / bmpH.toFloat().coerceAtLeast(1f)
+    return if (dstAspect >= srcAspect) {
+        val srcH = (bmpW / dstAspect).roundToInt().coerceIn(1, bmpH)
+        IntOffset.Zero to IntSize(bmpW, srcH)
+    } else {
+        val srcW = (bmpH * dstAspect).roundToInt().coerceIn(1, bmpW)
+        val srcX = ((bmpW - srcW) / 2).coerceAtLeast(0)
+        IntOffset(srcX, 0) to IntSize(srcW, bmpH)
+    }
+}
+
 /**
- * Ultra-light behind-UI seasonal backdrop rendered from a single pre-baked 180x360 ImageBitmap
- * (0 FPS idle overhead, >95% less GPU fill inside glassRoot than 3 full-screen radial shaders).
+ * Behind-UI seasonal backdrop (0 FPS idle overhead inside glassRoot).
+ * For Tet, renders the lush bespoke Vietnamese Tet Que Huong atmospheric artwork (golden Hoa Mai branches,
+ * warm wooden eaves & glowing red lanterns fading cleanly to OLED black); other holidays use pre-baked gradients + motifs.
  */
 @Composable
 fun HolidayBackgroundLayer(
@@ -1177,9 +1198,11 @@ fun HolidayBackgroundLayer(
 ) {
     val activeHoliday by HolidayEngine.effectiveHoliday.collectAsState()
     val backdropEnabled by HolidayEngine.backdropEnabled.collectAsState()
+    val intensity by HolidayEngine.intensity.collectAsState()
     if (activeHoliday == Holiday.NONE || !backdropEnabled) return
 
     val palette = remember(activeHoliday, isDark) { activeHoliday.backdropPalette(isDark) }
+    val atmosphereBmp = rememberHolidayAtmosphereBitmap(activeHoliday)
     val backdropBmp = rememberHolidayBackdropBitmap(activeHoliday, isDark)
 
     Spacer(
@@ -1190,6 +1213,64 @@ fun HolidayBackgroundLayer(
                 val h = size.height
                 if (w <= 0f || h <= 0f) {
                     onDrawBehind {}
+                } else if (atmosphereBmp != null) {
+                    val bmpW = atmosphereBmp.width
+                    val bmpH = atmosphereBmp.height
+                    val dstAspect = w / h.coerceAtLeast(1f)
+                    val srcAspect = bmpW.toFloat() / bmpH.toFloat().coerceAtLeast(1f)
+                    val (srcOffset, srcSize, dstSize) = if (dstAspect < srcAspect) {
+                        // Tall portrait phone: match full width at top so neither Hoa Mai nor far-right red lantern gets cropped;
+                        // image already fades cleanly to pure #000000 before its bottom edge.
+                        val scaledH = (w * bmpH / bmpW.toFloat()).roundToInt().coerceAtLeast(1)
+                        Triple(IntOffset.Zero, IntSize(bmpW, bmpH), IntSize(w.roundToInt().coerceAtLeast(1), scaledH))
+                    } else {
+                        val (off, sz) = computeTopAnchoredCrop(bmpW, bmpH, w, h)
+                        Triple(off, sz, IntSize(w.roundToInt().coerceAtLeast(1), h.roundToInt().coerceAtLeast(1)))
+                    }
+                    val drawAlpha = if (isDark) {
+                        when (intensity) {
+                            HolidayIntensity.SUBTLE -> 0.62f
+                            HolidayIntensity.BALANCED -> 0.82f
+                            HolidayIntensity.FESTIVE -> 0.96f
+                        }
+                    } else {
+                        when (intensity) {
+                            HolidayIntensity.SUBTLE -> 0.16f
+                            HolidayIntensity.BALANCED -> 0.24f
+                            HolidayIntensity.FESTIVE -> 0.30f
+                        }
+                    }
+                    val readabilityVeil = if (isDark) {
+                        Brush.verticalGradient(
+                            0.00f to Color.Black.copy(alpha = 0.28f),
+                            0.09f to Color.Transparent,
+                            0.38f to Color.Transparent,
+                            0.62f to Color.Black.copy(alpha = 0.52f),
+                            0.80f to Color.Black.copy(alpha = 0.92f),
+                            0.90f to Color.Black,
+                            startY = 0f,
+                            endY = h,
+                        )
+                    } else {
+                        Brush.verticalGradient(
+                            0.00f to Color.White.copy(alpha = 0.14f),
+                            0.24f to Color.Transparent,
+                            0.68f to Color.White.copy(alpha = 0.92f),
+                            startY = 0f,
+                            endY = h,
+                        )
+                    }
+                    onDrawBehind {
+                        drawImage(
+                            image = atmosphereBmp,
+                            srcOffset = srcOffset,
+                            srcSize = srcSize,
+                            dstSize = dstSize,
+                            alpha = drawAlpha,
+                            filterQuality = FilterQuality.Medium,
+                        )
+                        drawRect(brush = readabilityVeil)
+                    }
                 } else {
                     val dstSize = IntSize(w.roundToInt().coerceAtLeast(1), h.roundToInt().coerceAtLeast(1))
                     val motifPath = buildHolidayMotifPath(activeHoliday, w, h)
@@ -1202,6 +1283,104 @@ fun HolidayBackgroundLayer(
                         if (!motifPath.isEmpty) {
                             drawPath(path = motifPath, color = motifColor, style = motifStroke)
                         }
+                    }
+                }
+            },
+    )
+}
+
+/**
+ * Seasonal atmosphere blended directly into the Home Hero banner (above HeroScrims, below HeroText)
+ * so the rich Tet Que Huong canopy & lanterns remain vividly visible even when a full-bleed song cover is displayed.
+ * Cached inside drawWithCache = 0 FPS idle overhead and zero per-frame allocations.
+ */
+@Composable
+fun HolidayHeroBackdropOverlay(
+    modifier: Modifier = Modifier,
+) {
+    val activeHoliday by HolidayEngine.effectiveHoliday.collectAsState()
+    val backdropEnabled by HolidayEngine.backdropEnabled.collectAsState()
+    val intensity by HolidayEngine.intensity.collectAsState()
+    if (activeHoliday == Holiday.NONE || !backdropEnabled) return
+
+    val atmosphereBmp = rememberHolidayAtmosphereBitmap(activeHoliday)
+    val palette = remember(activeHoliday) { activeHoliday.backdropPalette(isDark = true) }
+
+    Spacer(
+        modifier = modifier
+            .fillMaxSize()
+            .drawWithCache {
+                val w = size.width
+                val h = size.height
+                if (w <= 0f || h <= 0f) {
+                    onDrawBehind {}
+                } else if (activeHoliday == Holiday.TET && atmosphereBmp != null) {
+                    val (srcOffset, srcSize) = computeTopAnchoredCrop(atmosphereBmp.width, atmosphereBmp.height, w, h)
+                    val dstSize = IntSize(w.roundToInt().coerceAtLeast(1), h.roundToInt().coerceAtLeast(1))
+                    val normalAlpha = when (intensity) {
+                        HolidayIntensity.SUBTLE -> 0.44f
+                        HolidayIntensity.BALANCED -> 0.60f
+                        HolidayIntensity.FESTIVE -> 0.74f
+                    }
+                    val screenAlpha = when (intensity) {
+                        HolidayIntensity.SUBTLE -> 0.36f
+                        HolidayIntensity.BALANCED -> 0.50f
+                        HolidayIntensity.FESTIVE -> 0.64f
+                    }
+                    val topBlend = Brush.verticalGradient(
+                        0.00f to Color.Black.copy(alpha = 0.46f),
+                        0.12f to Color.Transparent,
+                        startY = 0f,
+                        endY = h,
+                    )
+                    val bottomScrim = Brush.verticalGradient(
+                        0.50f to Color.Transparent,
+                        0.72f to Color(0xFF1A0406).copy(alpha = 0.64f),
+                        0.91f to Color.Black.copy(alpha = 0.95f),
+                        1.00f to Color.Black,
+                        startY = 0f,
+                        endY = h,
+                    )
+                    onDrawBehind {
+                        // Normal pass establishes deep warm courtyard & lush Hoa Mai framing while letting cover art breathe
+                        drawImage(
+                            image = atmosphereBmp,
+                            srcOffset = srcOffset,
+                            srcSize = srcSize,
+                            dstSize = dstSize,
+                            alpha = normalAlpha,
+                            filterQuality = FilterQuality.Medium,
+                        )
+                        // Screen pass lifts ONLY the bright backlit Hoa Mai blossoms, red silk lanterns & amber bokeh lights
+                        drawImage(
+                            image = atmosphereBmp,
+                            srcOffset = srcOffset,
+                            srcSize = srcSize,
+                            dstSize = dstSize,
+                            alpha = screenAlpha,
+                            blendMode = BlendMode.Screen,
+                            filterQuality = FilterQuality.Medium,
+                        )
+                        drawRect(brush = topBlend)
+                        drawRect(brush = bottomScrim)
+                    }
+                } else {
+                    val tintAlpha = intensity.heroTintAlpha
+                    val topLeftGlow = Brush.radialGradient(
+                        0.0f to palette.secondaryGlow.copy(alpha = (tintAlpha * 0.90f).coerceIn(0f, 0.38f)),
+                        1.0f to Color.Transparent,
+                        center = Offset(w * 0.14f, h * 0.18f),
+                        radius = min(w, h) * 0.72f,
+                    )
+                    val topRightGlow = Brush.radialGradient(
+                        0.0f to palette.primaryGlow.copy(alpha = (tintAlpha * 1.05f).coerceIn(0f, 0.42f)),
+                        1.0f to Color.Transparent,
+                        center = Offset(w * 0.86f, h * 0.16f),
+                        radius = min(w, h) * 0.76f,
+                    )
+                    onDrawBehind {
+                        drawRect(brush = topLeftGlow)
+                        drawRect(brush = topRightGlow)
                     }
                 }
             },

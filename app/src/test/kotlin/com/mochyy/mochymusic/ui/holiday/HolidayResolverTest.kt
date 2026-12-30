@@ -87,6 +87,8 @@ class HolidayResolverTest {
         assertEquals(28, Holiday.TET.maxParticles)
         assertTrue(Holiday.TET.usesFullColorSprites())
         assertTrue(!Holiday.CHRISTMAS.usesFullColorSprites())
+        assertTrue(Holiday.TET.atmosphereDrawableRes() != 0)
+        assertEquals(0, Holiday.NONE.atmosphereDrawableRes())
         assertEquals(0, Holiday.NONE.vectorDrawableResIds().size)
         assertEquals(4, HolidayFireworkPaths.patterns.size)
         for ((idx, rays) in HolidayFireworkPaths.patterns.withIndex()) {
