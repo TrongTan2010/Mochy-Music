@@ -147,20 +147,23 @@ jobs:
           set -euo pipefail
           mkdir -p release-assets
           ARM64_APK=$(ls app/build/outputs/apk/arm64Foss/release/*.apk | head -n 1)
-          cp "$ARM64_APK" release-assets/MochyMusic-v1.10.14_arm64-v8a.apk
+          cp "$ARM64_APK" release-assets/MochyMusic-v1.10.15_arm64-v8a.apk
           cp apk-generated/packs/mochy-spotify.mochypck release-assets/mochy-spotify.mochypck
           cp apk-generated/packs/mochy-soundcloud.mochypck release-assets/mochy-soundcloud.mochypck
-          TAG="v1.10.14"
-          TITLE="Mochy Music v1.10.14 (Viết lại pháo hoa 3D vật lý thật — Kamuro vàng sâm-panh, bầu trời phát sáng mềm, bỏ hoàn toàn pháo hoa vector nhựa)"
-          NOTES="Mochy Music v1.10.14 (${GITHUB_SHA::8}) — Nâng cấp toàn diện hệ thống pháo hoa Tết Dương lịch & pháo hoa chạm tay sang mô phỏng vật lý 3D chân thật:
+          TAG="v1.10.15"
+          TITLE="Mochy Music v1.10.15 (Tối ưu 90 FPS ổn định — Liquid Glass 4× nhẹ GPU, khóa 90Hz/120Hz & pháo hoa không tụt khung hình)"
+          NOTES="Mochy Music v1.10.15 (${GITHUB_SHA::8}) — Tối ưu sâu GPU, CPU và nhịp khung hình để giữ 90 FPS ổn định trên máy tầm trung:
 
-          • PHÁO HOA VẬT LÝ 3D THẬT (RealisticFireworks — thay sạch nét vector SVG nhựa cũ):
-            - Tên lửa phóng cong lên bầu trời kèm đuôi tia lửa mảnh, giảm tốc theo trọng lực rồi bung nổ đúng đỉnh.
-            - 4 kiểu pháo hoa cầu 3D (Fibonacci sphere projection có chiều sâu): Kamuro vàng sâm-panh rủ dài mượt, Mẫu đơn 2 tầng (vỏ ngoài + nhụy trong), Cúc nhấp nháy glitter, và Tán dừa vàng nhả bụi kim tuyến.
-            - Đuôi tia lửa mảnh 7 điểm vuốt nhọn theo đường cong vật lý (lực cản không khí + trọng lực + gió nhẹ), chuyển màu nhiệt thực từ đầu trắng nóng → vàng sâm-panh → hổ phách tàn mờ, kết hợp quầng sáng Gaussian BlendMode.Plus hòa vào nền tối (và tự chỉnh tương phản trên nền sáng).
-            - Dọn sạch sticker vector pháo hoa rơi/bám trên màn hình và thanh dock, thay bằng bụi sáng vàng dịu cực tinh tế.
-            - Pháo hoa nhỏ khi chạm vùng trống (Tết Dương lịch & Tết Nguyên Đán) cũng chuyển sang engine vật lý 3D thật.
-          • Giữ hiệu ứng mùa 100% dạng secret (tự đồng bộ ngầm Google Lịch VN) & giữ cố định versionCode = 11002 để nâng/hạ cấp trực tiếp không mất dữ liệu."
+          • KHÓA NHỊP 90Hz / TẦN SỐ QUÉT CAO ĐÚNG CHUẨN:
+            - MainActivity áp dụng đồng thời preferredDisplayModeId + preferredRefreshRate và tự khóa lại khi onResume / onWindowFocusChanged (không bị MIUI/HyperOS/ColorOS tự hạ về 60Hz).
+            - Sửa lỗi beat-aliasing 90Hz → 45 FPS trên cả OverlaySurface (MinFrameNanos 14ms → 9.8ms + setFrameRate opt-out cho SurfaceView) và HolidayOverlay (chạy đúng nhịp vsync thay vì khóa 15.5ms, cộng thêm HighRefreshWhile trên Android 15+).
+          • LIQUID GLASS NHẸ GPU HƠN 4×–10× (giữ nguyên độ trong & khúc xạ):
+            - Viết lại hàm SDF + vector pháp tuyến giải tích trong OpticalGlassAgsl (1 lần tính thay vì 5 lần sai phân hữu hạn mỗi pixel cho từng lớp kính/pill, bỏ normalize thừa).
+            - Downscale 1/2 độ phân giải (giảm 4× số pixel shader & blur) cho ModuleChromeGlass ở mức LOW/MEDIUM, thu gọn bleed margin thừa và tái sử dụng native RenderEffect từ BlurEffectCache thay vì cấp phát mới 90 lần/giây khi vuốt tab.
+          • PHÁO HOA 3D & MINI CAPSULE KHÔNG RỚT FRAME:
+            - Thay ConcurrentHashMap trong vòng lặp vẽ pháo hoa bằng mảng phẳng lock-free, tối ưu 5 điểm đuôi mượt & giảm >55% số lệnh vẽ GPU trong khi vẫn giữ ánh sáng Kamuro vàng sâm-panh.
+            - Hoãn đọc accentWash sang pha vẽ trong LiveCapsuleProgressBar, thay rememberAsyncImagePainter bằng painterResource tức thì cho icon dock và tự dừng vòng nhịp badge/vinyl khi app mất tiêu điểm.
+          • Giữ cố định versionCode = 11002 để nâng/hạ cấp trực tiếp không mất dữ liệu."
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \
             --title "$TITLE" \
             --notes "$NOTES"

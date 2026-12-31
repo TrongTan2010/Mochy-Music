@@ -326,6 +326,7 @@ class MainActivity : ComponentActivity() {
     private var systemScaleObserver: android.database.ContentObserver? = null
     private var introPlays = false
     private var rootGlassState: GlassState? = null
+    private var highRefreshEnabled = true
 
     private val serviceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
@@ -392,6 +393,18 @@ class MainActivity : ComponentActivity() {
             serviceConnection,
             BIND_AUTO_CREATE
         )
+    }
+
+    override fun onResume() {
+        super.onResume()
+        applyRefreshRate(highRefreshEnabled)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            applyRefreshRate(highRefreshEnabled)
+        }
     }
 
     override fun onStop() {
@@ -610,32 +623,8 @@ class MainActivity : ComponentActivity() {
         }
 
         LaunchedEffect(enableHighRefreshRate) {
-            val window = this@MainActivity.window
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                val layoutParams = window.attributes
-                if (enableHighRefreshRate) {
-                    layoutParams.preferredDisplayModeId = highRefreshModeId()
-                } else {
-                    val modes = window.windowManager.defaultDisplay.supportedModes
-                    val mode60 = modes.firstOrNull { kotlin.math.abs(it.refreshRate - 60f) < 1f }
-                        ?: modes.minByOrNull { kotlin.math.abs(it.refreshRate - 60f) }
-
-                    if (mode60 != null) {
-                        layoutParams.preferredDisplayModeId = mode60.modeId
-                    }
-                }
-                window.attributes = layoutParams
-            } else {
-                val params = window.attributes
-                if (enableHighRefreshRate) {
-                    params.preferredRefreshRate = 0f
-                    params.preferredDisplayModeId = highRefreshModeId()
-                } else {
-                    params.preferredRefreshRate = 60f
-                    params.preferredDisplayModeId = 0
-                }
-                window.attributes = params
-            }
+            highRefreshEnabled = enableHighRefreshRate
+            applyRefreshRate(enableHighRefreshRate)
         }
 
         val useDarkTheme = ForceDarkTheme
@@ -1875,18 +1864,42 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    // fastest mode at the current screen size; android 15+ needs it too, left alone it kept lyrics and the turntable at 60hz on 120hz phones
+    // fastest mode at the current screen size; sets both preferredDisplayModeId and preferredRefreshRate so
+    // MIUI/HyperOS/ColorOS/Android 15+ dynamic refresh rate stays locked at 90Hz/120Hz across resumes and dialogs
     @Suppress("DEPRECATION")
-    private fun highRefreshModeId(): Int {
+    private fun bestDisplayMode(highRefresh: Boolean): android.view.Display.Mode? {
         return try {
-            val display = window.windowManager.defaultDisplay
-            val current = display.mode
-            display.supportedModes
-                .filter { it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight }
-                .maxByOrNull { it.refreshRate }
-                ?.modeId ?: 0
+            val activeDisplay = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                this.display ?: window.windowManager.defaultDisplay
+            } else {
+                window.windowManager.defaultDisplay
+            }
+            val current = activeDisplay.mode
+            val sameRes = activeDisplay.supportedModes.filter {
+                it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight
+            }.ifEmpty { activeDisplay.supportedModes.toList() }
+            if (highRefresh) {
+                sameRes.maxByOrNull { it.refreshRate }
+            } else {
+                sameRes.firstOrNull { kotlin.math.abs(it.refreshRate - 60f) < 1f }
+                    ?: sameRes.minByOrNull { kotlin.math.abs(it.refreshRate - 60f) }
+            }
         } catch (e: Exception) {
-            0
+            null
+        }
+    }
+
+    private fun applyRefreshRate(highRefresh: Boolean) {
+        runCatching {
+            val best = bestDisplayMode(highRefresh)
+            val params = window.attributes
+            val nextModeId = best?.modeId ?: 0
+            val nextRate = if (highRefresh) (best?.refreshRate ?: 0f) else (best?.refreshRate ?: 60f)
+            if (params.preferredDisplayModeId != nextModeId || params.preferredRefreshRate != nextRate) {
+                params.preferredDisplayModeId = nextModeId
+                params.preferredRefreshRate = nextRate
+                window.attributes = params
+            }
         }
     }
 

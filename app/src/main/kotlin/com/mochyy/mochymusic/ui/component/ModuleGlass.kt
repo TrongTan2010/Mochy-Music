@@ -19,8 +19,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RenderEffect
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
@@ -74,6 +76,7 @@ private class GlassEffectCache {
     var width = -1f
     var height = -1f
     var margin = -1
+    var downscale = 1
     var low = false
     var chrome = 0
     var accent = 0
@@ -116,11 +119,14 @@ internal fun ModuleChromeGlass(
 ) {
     val density = LocalDensity.current
     val accent = androidx.compose.material3.MaterialTheme.colorScheme.primary.toArgb()
-    val low = LocalBlurQuality.current == BlurQuality.LOW
+    val quality = LocalBlurQuality.current
+    val low = quality == BlurQuality.LOW
     // low quality blurs a little less, the shader hears the quality and can skip its own extras
     val blurPx = with(density) { blurDp.dp.toPx() } * (if (low) 0.7f else 1f)
-    // the shader may read this far past the bar, and the blur needs room past that so the edge isn't made up
-    val margin = ceil(with(density) { glass.marginDp.dp.toPx() } + blurPx * 2f + 2f).toInt()
+    // downscale blurred AGSL glass to 1/2 resolution (4x fewer GPU pixels) on LOW and MEDIUM tiers so 90Hz scrolling stays locked
+    val downscale = if (quality != BlurQuality.HIGH && blurPx > 2f) 2 else 1
+    // tight bleed margin: covers full refraction reach + blur support without inflating GPU render targets 2.5x taller than the bar
+    val margin = ceil(with(density) { glass.marginDp.dp.toPx() } + blurPx * (if (low) 1.15f else 1.5f) + 2f).toInt()
     val chrome = (if (pureBlack) Color.Black else GlassChromeColor).toArgb()
     var relPosition by remember(state) { mutableStateOf(Offset.Zero) }
     val ownCoords = remember { arrayOfNulls<LayoutCoordinates>(1) }
@@ -139,6 +145,7 @@ internal fun ModuleChromeGlass(
         onDispose { state.removePositionListener(refresh) }
     }
     val cache = remember { GlassEffectCache() }
+    val full = remember { FullSize() }
     // each surface owns a cached RuntimeShader so nav and mini never overwrite each other or recompile on remount
     val shader = remember(glass, surface) { ModuleGlassShaderCache.shaderFor(glass, surface) }
     val declared = remember(glass) { ModuleGlassShaderCache.declaredUniforms(glass) }
@@ -157,24 +164,67 @@ internal fun ModuleChromeGlass(
     ) {
         Canvas(
             modifier = Modifier
-                .fillMaxSize()
+                .downscaledLayout({ downscale }, full)
                 .damageBoundary()
                 .graphicsLayer {
                     if (currentObscured?.invoke() == true) return@graphicsLayer
+                    val k = downscale.toFloat()
+                    if (downscale > 1) {
+                        transformOrigin = TransformOrigin(0f, 0f)
+                        scaleX = k
+                        scaleY = k
+                    }
                     clip = true
                     // read here, so the pill's slide and lift only rebuild the effect while they move and never recompose
-                    val lit = if (glass.drawsPill) pill?.invoke(Size(size.width - margin * 2f, size.height - margin * 2f)) else null
+                    val fullW = if (full.width > 0) full.width.toFloat() else size.width * k
+                    val fullH = if (full.height > 0) full.height.toFloat() else size.height * k
+                    val lit = if (glass.drawsPill) pill?.invoke(Size((fullW - margin * 2f).coerceAtLeast(0f), (fullH - margin * 2f).coerceAtLeast(0f))) else null
                     val round = corner?.invoke() ?: -1f
                     val press = touch?.press ?: 0f
                     val pull = touch?.pull ?: Offset.Zero
                     val kindNow = kind?.invoke() ?: surface.kind
                     val blurNow = blurPx * (blurShare?.invoke() ?: 1f)
                     val morphNow = morph?.invoke() ?: 0f
-                    if (cache.effect == null || cache.corner != round || cache.press != press || cache.pull != pull || cache.glass !== glass || cache.width != size.width || cache.height != size.height ||
+                    if (cache.effect == null || cache.downscale != downscale || cache.corner != round || cache.press != press || cache.pull != pull || cache.glass !== glass || cache.width != size.width || cache.height != size.height ||
                         cache.margin != margin || cache.low != low || cache.chrome != chrome || cache.accent != accent ||
                         cache.pillRect != lit?.rect || cache.pillShown != (lit?.shown ?: 0f) || cache.pillLift != (lit?.lift ?: 0f) || cache.kind != kindNow || cache.morph != morphNow || cache.density != density.density || cache.blur != blurNow
                     ) {
-                        cache.effect = glassEffect(glass, shader, declared, size, margin.toFloat(), density.density, low, chrome, accent, kindNow, blurNow, lit, round, press, pull, morphNow)
+                        val invK = 1f / k
+                        val scaledPill = if (lit != null && downscale > 1) {
+                            ChromePill(
+                                rect = androidx.compose.ui.geometry.Rect(
+                                    lit.rect.left * invK,
+                                    lit.rect.top * invK,
+                                    lit.rect.right * invK,
+                                    lit.rect.bottom * invK,
+                                ),
+                                shown = lit.shown,
+                                lift = lit.lift,
+                                tabs = lit.tabs,
+                                firstTab = lit.firstTab * invK,
+                                tabStep = lit.tabStep * invK,
+                            )
+                        } else lit
+                        val scaledCorner = if (round >= 0f) round * invK else -1f
+                        cache.effect = glassEffect(
+                            glass = glass,
+                            surfaceShader = shader,
+                            declared = declared,
+                            size = size,
+                            margin = margin * invK,
+                            density = density.density * invK,
+                            low = low,
+                            chrome = chrome,
+                            accent = accent,
+                            kind = kindNow,
+                            blur = blurNow * invK,
+                            pill = scaledPill,
+                            corner = scaledCorner,
+                            press = press,
+                            pull = pull * invK,
+                            morph = morphNow,
+                        )
+                        cache.downscale = downscale
                         cache.morph = morphNow
                         cache.corner = round
                         cache.press = press
@@ -204,12 +254,25 @@ internal fun ModuleChromeGlass(
                 drawRect(Color(chrome).copy(alpha = 0.78f))
                 return@Canvas
             }
-            translate(left = -relPosition.x, top = -relPosition.y) {
-                drawIntoCanvas { it.nativeCanvas.drawGlassNode(node) }
+            val invK = 1f / downscale.toFloat()
+            val drawBackdrop: androidx.compose.ui.graphics.drawscope.DrawScope.() -> Unit = {
+                translate(left = -relPosition.x, top = -relPosition.y) {
+                    drawIntoCanvas { it.nativeCanvas.drawGlassNode(node) }
+                }
+                // a coloured page's wash goes in under the shader, so the glass bends it like everything else
+                val wash = accentWash?.invoke()
+                if (wash != null && wash.alpha > 0f) {
+                    val washSize = if (downscale > 1 && full.width > 0 && full.height > 0) {
+                        Size(full.width.toFloat(), full.height.toFloat())
+                    } else size
+                    drawRect(wash.copy(alpha = wash.alpha * 0.6f), size = washSize)
+                }
             }
-            // a coloured page's wash goes in under the shader, so the glass bends it like everything else
-            val wash = accentWash?.invoke()
-            if (wash != null && wash.alpha > 0f) drawRect(wash.copy(alpha = wash.alpha * 0.6f))
+            if (downscale > 1) {
+                scale(invK, invK, pivot = Offset.Zero, block = drawBackdrop)
+            } else {
+                drawBackdrop()
+            }
         }
     }
 }
@@ -276,12 +339,12 @@ private fun glassEffect(
     set("morph") { shader.setAgslUniform("morph", morph) }
     glass.uniforms.forEach { (name, value) -> set(name) { shader.setAgslUniform(name, value) } }
     val lens = agslRenderEffect(shader, "content")
-    // the blur goes first, then the shader works on the blurred picture
-    val effect = if (blur > 0.5f) {
-        android.graphics.RenderEffect.createChainEffect(
-            lens,
-            android.graphics.RenderEffect.createBlurEffect(blur, blur, android.graphics.Shader.TileMode.DECAL),
-        )
+    // reuse cached native blur filter so pill drags / press morphs never allocate new Skia blur filters 90x/sec
+    val nativeBlur = if (blur > 0.5f) {
+        BlurEffectCache.getNative(blur, android.graphics.Shader.TileMode.DECAL)
+    } else null
+    val effect = if (nativeBlur != null) {
+        android.graphics.RenderEffect.createChainEffect(lens, nativeBlur)
     } else lens
     return effect.asComposeRenderEffect()
 }

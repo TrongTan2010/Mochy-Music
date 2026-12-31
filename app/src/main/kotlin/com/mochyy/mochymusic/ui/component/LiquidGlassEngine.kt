@@ -63,9 +63,15 @@ uniform float tintBase;
 uniform float rimStrength;
 uniform float sheenStrength;
 
-float roundedBox(float2 p, float2 b, float r) {
+// Exact analytical rounded-box SDF (x = signed distance, yz = unit outward normal) in 1 pass instead of 5 finite-difference evals
+float3 roundedBoxGrad(float2 p, float2 b, float r) {
+    float2 s = float2(p.x < 0.0 ? -1.0 : 1.0, p.y < 0.0 ? -1.0 : 1.0);
     float2 q = abs(p) - b + r;
-    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+    float2 w = max(q, 0.0);
+    float lenW = length(w);
+    float d = lenW + min(max(q.x, q.y), 0.0) - r;
+    float2 g = lenW > 0.0001 ? (w / lenW) : ((q.x > q.y) ? float2(1.0, 0.0) : float2(0.0, 1.0));
+    return float3(d, s * g);
 }
 
 float2 safeClamp(float2 pt, float2 bounds) {
@@ -89,7 +95,8 @@ half4 main(float2 p) {
         float2 tpb = max(float2((pill.z - pill.x) * 0.5 + tGrow, (pill.w - pill.y) * 0.5 + tGrow), float2(1.0));
         float tpr = min(tpb.x, tpb.y);
         float2 tpl = p - tpc;
-        float tpd = roundedBox(tpl, tpb, tpr);
+        float3 tpg = roundedBoxGrad(tpl, tpb, tpr);
+        float tpd = tpg.x;
         if (tpd > 0.75) { return content.eval(p); }
 
         float tMask = pillShown * clamp(0.5 - tpd, 0.0, 1.0);
@@ -97,10 +104,7 @@ half4 main(float2 p) {
         float tpu = clamp(1.0 + tpd / tpBev, 0.0, 1.0);
         float tph = sqrt(max(1.0 - tpu * tpu, 0.0001));
         float tpSlope = tpu / max(tph, 0.28);
-        float2 tpn = float2(
-            roundedBox(tpl + float2(1.0, 0.0), tpb, tpr) - roundedBox(tpl - float2(1.0, 0.0), tpb, tpr),
-            roundedBox(tpl + float2(0.0, 1.0), tpb, tpr) - roundedBox(tpl - float2(0.0, 1.0), tpb, tpr));
-        tpn = tpn / max(length(tpn), 0.0001);
+        float2 tpn = tpg.yz;
 
         float2 tMag = -tpl * (0.07 + 0.13 * pillLift) * (0.35 + 0.65 * ref);
         float2 tOff = (tMag + tpn * tpSlope * (3.8 + 4.8 * pillLift) * (0.35 + 0.65 * ref) * density) * tMask;
@@ -124,7 +128,8 @@ half4 main(float2 p) {
     float2 box = max(c - margin, float2(1.0));
     float r = clamp(radius, 1.0, min(box.x, box.y));
     float2 local = p - c;
-    float d = roundedBox(local, box, r);
+    float3 dg = roundedBoxGrad(local, box, r);
+    float d = dg.x;
     if (d > 0.75) { return content.eval(p); }
 
     // Main optical convex glass dome height-field
@@ -134,11 +139,7 @@ half4 main(float2 p) {
     float u = clamp(1.0 + d / bevelPx, 0.0, 1.0);
     float domeH = sqrt(max(1.0 - u * u, 0.0001));
     float slope = u / max(domeH, 0.25);
-
-    float2 n = float2(
-        roundedBox(local + float2(1.0, 0.0), box, r) - roundedBox(local - float2(1.0, 0.0), box, r),
-        roundedBox(local + float2(0.0, 1.0), box, r) - roundedBox(local - float2(0.0, 1.0), box, r));
-    n = n / max(length(n), 0.0001);
+    float2 n = dg.yz;
 
     // Dual-zone Snell refraction: gentle inward interior magnification + outward convex rim edge-wrap
     float opticalGain = (0.14 + 0.86 * ref) * (1.0 + 0.42 * morph + 0.20 * press);
@@ -159,23 +160,21 @@ half4 main(float2 p) {
         float2 pb = max(float2((pill.z - pill.x) * 0.5 + grow, (pill.w - pill.y) * 0.5 + grow), float2(1.0));
         float pr = min(pb.x, pb.y);
         float2 pl = p - pc;
-        float pd = roundedBox(pl, pb, pr);
+        float3 pg = roundedBoxGrad(pl, pb, pr);
+        float pd = pg.x;
         if (pd < 0.5) {
             pillMask = pillShown * smoothstep(0.5, -1.2 * density, pd);
             float pBev = clamp(pr * 0.80, 9.0 * density, 20.0 * density);
             pillU = clamp(1.0 + pd / pBev, 0.0, 1.0);
             float pH = sqrt(max(1.0 - pillU * pillU, 0.0001));
             float pSlope = pillU / max(pH, 0.28);
-            float2 pn = float2(
-                roundedBox(pl + float2(1.0, 0.0), pb, pr) - roundedBox(pl - float2(1.0, 0.0), pb, pr),
-                roundedBox(pl + float2(0.0, 1.0), pb, pr) - roundedBox(pl - float2(0.0, 1.0), pb, pr));
-            pn = pn / max(length(pn), 0.0001);
+            float2 pn = pg.yz;
 
             float pGain = (0.35 + 0.65 * ref);
             float2 pMag = -pl * (0.055 + 0.13 * pillLift) * pGain * pillMask;
             offset += pMag + pn * pSlope * (3.2 + 5.2 * pillLift) * pGain * density * pillMask;
             pillEdge = (1.0 - smoothstep(0.0, 1.35 * density, -pd)) * pillMask;
-            pillFacing = clamp(dot(pn, normalize(float2(-0.78, -1.0))) * 0.5 + 0.5, 0.0, 1.0);
+            pillFacing = clamp(dot(pn, float2(-0.6149, -0.7886)) * 0.5 + 0.5, 0.0, 1.0);
             pillDisp = pillU * pillMask * dispersion * (0.45 + 0.85 * pillLift);
         }
     }
@@ -211,25 +210,28 @@ half4 main(float2 p) {
     float absAlpha = clamp(tintBase + brightGuard + popupExtra + buttonTrim, 0.06, 0.86);
     color.rgb = mix(color.rgb, tint.rgb * color.a, absAlpha);
 
-    // Dual-angle physical Fresnel specular rim (studio top-left key light + bottom-right secondary bounce)
-    float fresnelBody = pow(u, 3.2) * (0.14 + 0.16 * ref) * (1.0 - fr * 0.35);
+    // Dual-angle physical Fresnel specular rim (pre-normalized studio top-left key light + bottom-right bounce)
+    float u2 = u * u;
+    float fresnelBody = u2 * u * (0.14 + 0.16 * ref) * (1.0 - fr * 0.35);
     float hairline = 1.0 - smoothstep(0.0, 1.35 * density, -d);
-    float keyLight = clamp(dot(n, normalize(float2(-0.72, -1.0))) * 0.5 + 0.5, 0.0, 1.0);
-    float bounceLight = clamp(dot(n, normalize(float2(0.72, 1.0))) * 0.5 + 0.5, 0.0, 1.0);
-    float angular = 0.20 + 0.82 * pow(max(keyLight, 0.0001), 2.0) + 0.44 * pow(max(bounceLight, 0.0001), 2.4);
+    float keyLight = clamp(dot(n, float2(-0.5844, -0.8115)) * 0.5 + 0.5, 0.0, 1.0);
+    float bounceLight = clamp(dot(n, float2(0.5844, 0.8115)) * 0.5 + 0.5, 0.0, 1.0);
+    float key2 = keyLight * keyLight;
+    float bounce2 = bounceLight * bounceLight;
+    float angular = 0.20 + 0.82 * key2 + 0.44 * bounce2 * sqrt(max(bounceLight, 0.0001));
     float sceneEnergy = 0.72 + 0.28 * luma;
     float rimGlow = clamp((hairline * rimStrength * angular + fresnelBody * (0.55 + 0.45 * angular)) * sceneEnergy * (1.0 + 0.22 * press + 0.38 * morph), 0.0, 0.92);
 
     // Top convex specular sheen + delicate lower internal caustic catchlight
     float down = clamp((local.y + box.y) / max(box.y * 2.0, 1.0), 0.0, 1.0);
     float topSheen = sheenStrength * (1.0 - smoothstep(0.0, 0.40, down)) * (1.0 - u * 0.35);
-    float bottomCaustic = 0.055 * (1.0 - fr * 0.65) * pow(u, 2.2) * smoothstep(0.52, 1.0, down) * (0.6 + 0.4 * ref);
+    float bottomCaustic = 0.055 * (1.0 - fr * 0.65) * u2 * smoothstep(0.52, 1.0, down) * (0.6 + 0.4 * ref);
 
     color.rgb = mix(color.rgb, float3(color.a), rimGlow) + (topSheen + bottomCaustic) * color.a;
 
     // Active tab optical pill volume & sculpted specular edge
     if (pillMask > 0.001) {
-        float pillBody = (0.11 + 0.11 * pillLift + 0.06 * pow(pillU, 2.4)) * pillMask;
+        float pillBody = (0.11 + 0.11 * pillLift + 0.06 * pillU * pillU) * pillMask;
         float pillRim = clamp(pillEdge * (0.48 + 0.38 * pillLift) * mix(0.32, 1.0, pillFacing), 0.0, 0.90);
         color.rgb = mix(color.rgb, float3(color.a), pillBody);
         color.rgb = mix(color.rgb, float3(color.a), pillRim);
@@ -293,7 +295,7 @@ half4 main(float2 p) {
                 moduleId = "builtin-liquid-glass-v2",
                 shader = shader,
                 blurDp = params.blurDp,
-                marginDp = 24f,
+                marginDp = 14f,
                 uniforms = params.uniforms,
                 outline = false,
                 shadow = true,

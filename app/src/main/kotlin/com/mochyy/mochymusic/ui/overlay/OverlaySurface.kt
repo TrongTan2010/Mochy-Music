@@ -56,6 +56,20 @@ internal class OverlaySurface(context: Context, private val stage: OverlayStage)
 
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
         ready = true
+        // Opt this overlay SurfaceView out of forcing SurfaceFlinger to drop the display from 90Hz/120Hz to 60Hz
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runCatching {
+                holder.surface.setFrameRate(
+                    0f,
+                    Surface.FRAME_RATE_COMPATIBILITY_DEFAULT,
+                    Surface.CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS,
+                )
+            }
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            runCatching {
+                holder.surface.setFrameRate(0f, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT)
+            }
+        }
         if (thread == null) {
             thread = HandlerThread("Overlay").also {
                 it.start()
@@ -132,6 +146,7 @@ internal class OverlaySurface(context: Context, private val stage: OverlayStage)
 
     private companion object {
         const val MaxDensity = 2.25f
-        const val MinFrameNanos = 14_000_000L
+        // ~9.8ms allows native 90fps on 90Hz panels without 90->45fps beat-frequency aliasing
+        const val MinFrameNanos = 9_800_000L
     }
 }

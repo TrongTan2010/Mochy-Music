@@ -14,7 +14,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
-import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -101,10 +100,12 @@ private val PyroPalettes: Array<PyroPalette> = arrayOf(
 )
 
 /**
- * Off-thread pre-baked Gaussian optical point-spread glow sprites (zero per-frame shader/Brush allocation).
+ * Off-thread pre-baked Gaussian optical point-spread glow sprites in lock-free fixed arrays
+ * (zero per-frame shader/Brush or ConcurrentHashMap lookups inside the 90fps spark draw loop).
  */
 internal object FireworkGlowCache {
-    private val sprites = ConcurrentHashMap<Int, ImageBitmap>()
+    private val blooms = arrayOfNulls<ImageBitmap>(PyroPalettes.size)
+    private val halos = arrayOfNulls<ImageBitmap>(PyroPalettes.size)
 
     private fun bakeGaussianSprite(sizePx: Int, rgbColor: Int, sharpness: Float): ImageBitmap {
         val pixels = IntArray(sizePx * sizePx)
@@ -138,16 +139,19 @@ internal object FireworkGlowCache {
 
     fun getBloom(paletteIndex: Int): ImageBitmap {
         val idx = paletteIndex.coerceIn(0, PyroPalettes.lastIndex)
-        return sprites.getOrPut(idx) {
-            bakeGaussianSprite(sizePx = 88, rgbColor = PyroPalettes[idx].bloomArgb, sharpness = 4.2f)
+        blooms[idx]?.let { return it }
+        return synchronized(blooms) {
+            blooms[idx] ?: bakeGaussianSprite(sizePx = 72, rgbColor = PyroPalettes[idx].bloomArgb, sharpness = 4.2f)
+                .also { blooms[idx] = it }
         }
     }
 
     fun getStarHalo(paletteIndex: Int): ImageBitmap {
         val idx = paletteIndex.coerceIn(0, PyroPalettes.lastIndex)
-        val key = 100 + idx
-        return sprites.getOrPut(key) {
-            bakeGaussianSprite(sizePx = 40, rgbColor = PyroPalettes[idx].bloomArgb, sharpness = 5.4f)
+        halos[idx]?.let { return it }
+        return synchronized(halos) {
+            halos[idx] ?: bakeGaussianSprite(sizePx = 32, rgbColor = PyroPalettes[idx].bloomArgb, sharpness = 5.4f)
+                .also { halos[idx] = it }
         }
     }
 
@@ -159,15 +163,16 @@ internal object FireworkGlowCache {
     }
 
     fun clear() {
-        sprites.clear()
+        synchronized(blooms) { blooms.fill(null) }
+        synchronized(halos) { halos.fill(null) }
     }
 }
 
-internal const val PYRO_TRAIL_LEN = 7
-private const val PYRO_SHELL_POOL = 5
-private const val PYRO_SPARK_POOL = 420
-private const val PYRO_BLOOM_POOL = 8
-private const val PYRO_EMBER_POOL = 20
+internal const val PYRO_TRAIL_LEN = 5
+private const val PYRO_SHELL_POOL = 4
+private const val PYRO_SPARK_POOL = 260
+private const val PYRO_BLOOM_POOL = 6
+private const val PYRO_EMBER_POOL = 16
 private const val GOLDEN_ANGLE = 2.3999632f
 
 internal class RisingShell {
@@ -530,26 +535,26 @@ internal class RealisticFireworkEngine(
             PyroShellStyle.KAMURO_WILLOW -> {
                 // Signature sweeping champagne-gold weeping willow trails + inner sparkle core
                 emit3DSphere(
-                    count = 66,
+                    count = 50,
                     baseSpeedDp = 178f,
                     speedJitter = 0.28f,
                     drag = 1.65f,
                     gravityDp = 108f,
-                    lifeBase = 1.65f,
-                    lifeJitter = 0.55f,
-                    widthDp = 1.05f,
+                    lifeBase = 1.60f,
+                    lifeJitter = 0.50f,
+                    widthDp = 1.08f,
                     palIdx = paletteIndex,
                     strobeChance = 0.38f,
                     shedsGlitter = true,
                 )
                 emit3DSphere(
-                    count = 16,
+                    count = 12,
                     baseSpeedDp = 92f,
                     speedJitter = 0.22f,
                     drag = 2.4f,
                     gravityDp = 62f,
-                    lifeBase = 0.95f,
-                    lifeJitter = 0.35f,
+                    lifeBase = 0.92f,
+                    lifeJitter = 0.32f,
                     widthDp = 0.85f,
                     palIdx = secondaryPaletteIndex,
                     strobeChance = 0.65f,
@@ -559,26 +564,26 @@ internal class RealisticFireworkEngine(
             PyroShellStyle.PEONY_PISTIL -> {
                 // Volumetric spherical outer chrysanthemum shell + contrasting hot inner pistil
                 emit3DSphere(
-                    count = 58,
+                    count = 44,
                     baseSpeedDp = 192f,
                     speedJitter = 0.16f,
                     drag = 2.15f,
                     gravityDp = 74f,
-                    lifeBase = 1.25f,
-                    lifeJitter = 0.42f,
+                    lifeBase = 1.22f,
+                    lifeJitter = 0.40f,
                     widthDp = 1.15f,
                     palIdx = paletteIndex,
                     strobeChance = 0.20f,
                     shedsGlitter = false,
                 )
                 emit3DSphere(
-                    count = 24,
+                    count = 18,
                     baseSpeedDp = 96f,
                     speedJitter = 0.14f,
                     drag = 2.65f,
                     gravityDp = 58f,
-                    lifeBase = 1.02f,
-                    lifeJitter = 0.30f,
+                    lifeBase = 1.00f,
+                    lifeJitter = 0.28f,
                     widthDp = 0.95f,
                     palIdx = secondaryPaletteIndex,
                     strobeChance = 0.50f,
@@ -588,36 +593,36 @@ internal class RealisticFireworkEngine(
             PyroShellStyle.GLITTER_STROBE -> {
                 // Rapid crisp blossom that stalls smoothly in air drag and shimmers with asynchronous twinkle
                 emit3DSphere(
-                    count = 68,
+                    count = 52,
                     baseSpeedDp = 215f,
                     speedJitter = 0.30f,
                     drag = 3.15f,
                     gravityDp = 52f,
-                    lifeBase = 1.45f,
-                    lifeJitter = 0.55f,
-                    widthDp = 0.95f,
+                    lifeBase = 1.40f,
+                    lifeJitter = 0.50f,
+                    widthDp = 0.98f,
                     palIdx = paletteIndex,
                     strobeChance = 0.90f,
                     shedsGlitter = false,
                 )
             }
             PyroShellStyle.GOLDEN_PALM -> {
-                // 16 thick graceful arching golden palm fronds shedding crackling glitter dust along their arcs
+                // 14 thick graceful arching golden palm fronds shedding crackling glitter dust along their arcs
                 emit3DSphere(
-                    count = 16,
+                    count = 14,
                     baseSpeedDp = 195f,
                     speedJitter = 0.20f,
                     drag = 1.35f,
                     gravityDp = 128f,
-                    lifeBase = 1.45f,
-                    lifeJitter = 0.35f,
+                    lifeBase = 1.40f,
+                    lifeJitter = 0.34f,
                     widthDp = 1.55f,
                     palIdx = 0,
                     strobeChance = 0.15f,
                     shedsGlitter = true,
                 )
                 emit3DSphere(
-                    count = 28,
+                    count = 24,
                     baseSpeedDp = 115f,
                     speedJitter = 0.28f,
                     drag = 2.5f,
@@ -761,19 +766,19 @@ internal class RealisticFireworkEngine(
             p.x += p.vx * dt
             p.y += p.vy * dt
 
-            // Record trail sample roughly every 18ms so trails stay smooth and silky across 60/90/120Hz
+            // Record trail sample roughly every 22ms so trails stay smooth and silky at 90Hz with fewer GPU lines
             p.trailTimer += dt
-            if (p.trailTimer >= 0.018f) {
+            if (p.trailTimer >= 0.022f) {
                 p.trailTimer = 0f
                 p.pushTrail(p.x, p.y)
             }
 
             // Willow & palm fronds shed fine lingering golden glitter dust mid-flight
-            if (p.shedsGlitter && p.age > 0.18f && p.age < p.maxLife * 0.72f) {
+            if (p.shedsGlitter && p.age > 0.20f && p.age < p.maxLife * 0.70f) {
                 p.shedChildTimer -= dt
                 if (p.shedChildTimer <= 0f) {
-                    p.shedChildTimer = 0.16f + rng.nextFloat() * 0.18f
-                    if (rng.nextFloat() < 0.45f) {
+                    p.shedChildTimer = 0.22f + rng.nextFloat() * 0.20f
+                    if (rng.nextFloat() < 0.35f) {
                         shedMicroGlitter(p.x, p.y, p.vx, p.vy, dpPx, p.paletteIndex)
                     }
                 }
@@ -990,13 +995,13 @@ internal class RealisticFireworkEngine(
                     val segAlpha = (sparkAlpha * (0.10f + 0.86f * u * u)).coerceIn(0f, 1f)
                     val segWidth = (p.widthDp * (0.24f + 0.86f * u) * (1f - lifeFrac * 0.38f)).coerceAtLeast(0.32f) * dpPx
 
-                    // Soft wider warm under-glow on the bright upper third of the filament (dark theme optical bloom)
-                    if (isDark && u > 0.55f && sparkAlpha > 0.22f) {
+                    // Soft wider warm under-glow on the hottest leading segment only (keeps incandescent bloom at half the GPU draw calls)
+                    if (isDark && k == totalSegs - 1 && sparkAlpha > 0.24f) {
                         scope.drawLine(
-                            color = midColor.copy(alpha = (segAlpha * 0.24f).coerceIn(0f, 0.35f)),
+                            color = midColor.copy(alpha = (segAlpha * 0.26f).coerceIn(0f, 0.36f)),
                             start = Offset(x0, y0),
                             end = Offset(x1, y1),
-                            strokeWidth = segWidth * 2.6f,
+                            strokeWidth = segWidth * 2.5f,
                             cap = StrokeCap.Round,
                             blendMode = BlendMode.Plus,
                         )
@@ -1013,18 +1018,20 @@ internal class RealisticFireworkEngine(
                 }
             }
 
-            // Luminous star head: soft pre-baked Gaussian halo + razor-crisp incandescent pinpoint
+            // Luminous star head: soft pre-baked Gaussian halo (skipped on dim dying embers) + razor-crisp incandescent pinpoint
             if (sparkAlpha > 0.14f) {
-                val headHaloR = (p.widthDp * (3.8f + 2.4f * (1f - lifeFrac))) * dpPx
-                val hd = (headHaloR * 2f).roundToInt().coerceAtLeast(6)
-                val haloSprite = FireworkGlowCache.getStarHalo(p.paletteIndex)
-                scope.drawImage(
-                    image = haloSprite,
-                    dstOffset = IntOffset(p.x.roundToInt() - hd / 2, p.y.roundToInt() - hd / 2),
-                    dstSize = IntSize(hd, hd),
-                    alpha = (sparkAlpha * (if (isDark) 0.48f else 0.24f)).coerceIn(0f, 1f),
-                    blendMode = blend,
-                )
+                if (sparkAlpha > 0.24f) {
+                    val headHaloR = (p.widthDp * (3.6f + 2.2f * (1f - lifeFrac))) * dpPx
+                    val hd = (headHaloR * 2f).roundToInt().coerceAtLeast(6)
+                    val haloSprite = FireworkGlowCache.getStarHalo(p.paletteIndex)
+                    scope.drawImage(
+                        image = haloSprite,
+                        dstOffset = IntOffset(p.x.roundToInt() - hd / 2, p.y.roundToInt() - hd / 2),
+                        dstSize = IntSize(hd, hd),
+                        alpha = (sparkAlpha * (if (isDark) 0.46f else 0.22f)).coerceIn(0f, 1f),
+                        blendMode = blend,
+                    )
+                }
                 scope.drawCircle(
                     color = coreColor.copy(alpha = (sparkAlpha * 0.96f).coerceIn(0f, 1f)),
                     radius = (p.widthDp * 0.78f * (1f - lifeFrac * 0.32f)).coerceAtLeast(0.55f) * dpPx,

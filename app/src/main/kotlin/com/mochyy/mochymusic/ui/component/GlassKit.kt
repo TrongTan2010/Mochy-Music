@@ -335,13 +335,13 @@ internal fun Modifier.bleed(margin: () -> Int): Modifier = layout { measurable, 
 }
 
 /** The size a downscaled layout was given, before it was divided down. */
-private class FullSize {
+internal class FullSize {
     var width = 0
     var height = 0
 }
 
 /** Lays its content out at 1/[downscale] of the space it takes, from the top left. */
-private fun Modifier.downscaledLayout(downscale: () -> Int, full: FullSize): Modifier = layout { measurable, constraints ->
+internal fun Modifier.downscaledLayout(downscale: () -> Int, full: FullSize): Modifier = layout { measurable, constraints ->
     val k = downscale().coerceAtLeast(1)
     val fullWidth = if (constraints.hasBoundedWidth) constraints.maxWidth else 0
     val fullHeight = if (constraints.hasBoundedHeight) constraints.maxHeight else 0

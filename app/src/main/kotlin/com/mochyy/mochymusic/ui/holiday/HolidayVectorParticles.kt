@@ -54,6 +54,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.mochyy.mochymusic.R
 import com.mochyy.mochymusic.constants.BlurQuality
 import com.mochyy.mochymusic.ui.component.DefaultBlurQuality
+import com.mochyy.mochymusic.ui.component.damageBoundary
+import com.mochyy.mochymusic.ui.utils.HighRefreshWhile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
@@ -1032,9 +1034,10 @@ internal fun HolidayVectorOverlayContent(
             var lastNs = -1L
             var ambientInitializedFor = -1
             var nextFireworkMs = 0L
-            // Pace calm ambient drift to ~30fps (halving full-screen GPU compositing) and burst/fireworks to ~60fps
-            val ambientStepNs = 31_000_000L
-            val burstStepNs = 15_500_000L
+            // Run active bursts/fireworks at native vsync (0L = locked 90fps on 90Hz panels, eliminating 15.5ms -> 45fps aliasing!)
+            // and pace calm ambient drift to a clean 45fps 2:1 divisor of 90Hz
+            val ambientStepNs = 20_500_000L
+            val burstStepNs = 0L
             val deviceTierScale = if (activeHoliday == Holiday.TET) {
                 if (DefaultBlurQuality == BlurQuality.LOW) 0.90f else 1.0f
             } else {
@@ -1188,9 +1191,14 @@ internal fun HolidayVectorOverlayContent(
 
     if (activeHoliday == Holiday.NONE && !hasActiveBursts.value) return
 
+    HighRefreshWhile {
+        currentPlayerProgress() < 0.18f && (activeHoliday != Holiday.NONE || hasActiveBursts.value)
+    }
+
     Canvas(
         modifier = modifier
             .fillMaxSize()
+            .damageBoundary()
             .graphicsLayer {
                 val p = currentPlayerProgress().coerceIn(0f, 1f)
                 alpha = (1f - p / 0.18f).coerceIn(0f, 1f)

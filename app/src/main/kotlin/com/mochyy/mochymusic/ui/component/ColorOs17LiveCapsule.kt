@@ -59,7 +59,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -73,7 +76,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
-import coil3.compose.rememberAsyncImagePainter
 import com.mochyy.mochymusic.LocalPlayerConnection
 import com.mochyy.mochymusic.R
 import com.mochyy.mochymusic.constants.AppUiLook
@@ -94,6 +96,7 @@ import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
 import com.mochyy.mochymusic.ui.utils.resize
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -236,22 +239,29 @@ internal fun ColorOs17CoverWaveBadge(
     modifier: Modifier = Modifier,
     animate: Boolean = isPlaying,
 ) {
-    // Paced ~20fps single frame clock (replaces 3x 120Hz infinite transitions -> 6x fewer scroll wakeups)
+    // Paced ~20fps single frame clock paused automatically when window loses focus or stops
     val phase = remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(animate) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val windowInfo = LocalWindowInfo.current
+    LaunchedEffect(animate, lifecycleOwner, windowInfo) {
         if (!animate) return@LaunchedEffect
-        var lastNs = -1L
-        var lastEmitNs = 0L
-        val stepNs = 48_000_000L
-        while (isActive) {
-            withFrameNanos { now ->
-                if (lastNs >= 0L && now - lastEmitNs >= stepNs) {
-                    val dt = ((now - lastNs) / 1_000_000_000f).coerceIn(0f, 0.08f)
-                    phase.floatValue = (phase.floatValue + dt) % 628.3185f
-                    lastEmitNs = now
+        snapshotFlow {
+            windowInfo.isWindowFocused && lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        }.collectLatest { running ->
+            if (!running) return@collectLatest
+            var lastNs = -1L
+            var lastEmitNs = 0L
+            val stepNs = 44_000_000L
+            while (isActive) {
+                withFrameNanos { now ->
+                    if (lastNs >= 0L && now - lastEmitNs >= stepNs) {
+                        val dt = ((now - lastNs) / 1_000_000_000f).coerceIn(0f, 0.08f)
+                        phase.floatValue = (phase.floatValue + dt) % 628.3185f
+                        lastEmitNs = now
+                    }
+                    if (lastNs < 0L) lastEmitNs = now
+                    lastNs = now
                 }
-                if (lastNs < 0L) lastEmitNs = now
-                lastNs = now
             }
         }
     }
@@ -1065,7 +1075,8 @@ private fun ColorOs17LiveCapsule(
                 isPlaying = isPlaying,
                 obscured = obscured,
                 miniStyle = miniStyle,
-                accentColor = accentWash?.invoke() ?: lookAccent,
+                accentWash = accentWash,
+                fallbackAccent = lookAccent,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxSize(),
@@ -1074,20 +1085,27 @@ private fun ColorOs17LiveCapsule(
 
         val vinylAngleState = remember { mutableFloatStateOf(0f) }
         val vinylSpinning = miniStyle == MiniPlayerStyle.VINYL_SPIN && isPlaying && !isObscured
-        LaunchedEffect(vinylSpinning) {
+        val capsuleLifecycle = LocalLifecycleOwner.current
+        val capsuleWindowInfo = LocalWindowInfo.current
+        LaunchedEffect(vinylSpinning, capsuleLifecycle, capsuleWindowInfo) {
             if (!vinylSpinning) return@LaunchedEffect
-            var lastNs = -1L
-            var lastEmitNs = 0L
-            val stepNs = 40_000_000L // ~24fps smooth vinyl spin without 120Hz scroll wakeups
-            while (isActive) {
-                withFrameNanos { now ->
-                    if (lastNs >= 0L && now - lastEmitNs >= stepNs) {
-                        val dt = ((now - lastNs) / 1_000_000_000f).coerceIn(0f, 0.08f)
-                        vinylAngleState.floatValue = (vinylAngleState.floatValue + dt * (360f / 8.5f)) % 360f
-                        lastEmitNs = now
+            snapshotFlow {
+                capsuleWindowInfo.isWindowFocused && capsuleLifecycle.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+            }.collectLatest { running ->
+                if (!running) return@collectLatest
+                var lastNs = -1L
+                var lastEmitNs = 0L
+                val stepNs = 33_000_000L // clean 30fps vinyl spin (3:1 divisor of 90Hz)
+                while (isActive) {
+                    withFrameNanos { now ->
+                        if (lastNs >= 0L && now - lastEmitNs >= stepNs) {
+                            val dt = ((now - lastNs) / 1_000_000_000f).coerceIn(0f, 0.08f)
+                            vinylAngleState.floatValue = (vinylAngleState.floatValue + dt * (360f / 8.5f)) % 360f
+                            lastEmitNs = now
+                        }
+                        if (lastNs < 0L) lastEmitNs = now
+                        lastNs = now
                     }
-                    if (lastNs < 0L) lastEmitNs = now
-                    lastNs = now
                 }
             }
         }
@@ -1337,12 +1355,14 @@ private fun LiveCapsuleProgressBar(
     isPlaying: Boolean,
     obscured: () -> Boolean,
     miniStyle: MiniPlayerStyle = MiniPlayerStyle.COLOROS_CAPSULE,
-    accentColor: Color? = null,
+    accentWash: (() -> Color)? = null,
+    fallbackAccent: Color? = null,
     modifier: Modifier = Modifier,
 ) {
     val playerConnection = LocalPlayerConnection.current
     val clock = remember(playerConnection) { PlaybackClock(playerConnection) }
     val fractionState = remember { mutableFloatStateOf(0f) }
+    val currentAccentWash by rememberUpdatedState(accentWash)
 
     LaunchedEffect(clock, playerConnection, trackMediaId, isPlaying, obscured) {
         if (playerConnection == null) {
@@ -1370,10 +1390,10 @@ private fun LiveCapsuleProgressBar(
         modifier = modifier
             .damageBoundary()
             .drawWithCache {
-                val accent = accentColor ?: Color(0xFF8AB4F8)
+                val baseAccent = fallbackAccent ?: Color(0xFF8AB4F8)
                 val progressFillBrush = Brush.horizontalGradient(
-                    0f to accent.copy(alpha = 0.16f),
-                    0.85f to accent.copy(alpha = 0.30f),
+                    0f to baseAccent.copy(alpha = 0.16f),
+                    0.85f to baseAccent.copy(alpha = 0.30f),
                     1f to Color.White.copy(alpha = 0.30f),
                     startX = 0f,
                     endX = size.width.coerceAtLeast(1f),
@@ -1387,12 +1407,6 @@ private fun LiveCapsuleProgressBar(
                     MiniPlayerStyle.YOUTUBE_MUSIC_BAR -> 0f
                     MiniPlayerStyle.SPOTIFY_BAR -> 6.dp.toPx()
                     else -> 28.dp.toPx()
-                }
-                val fillTint = when (miniStyle) {
-                    MiniPlayerStyle.YOUTUBE_MUSIC_BAR -> Color(0xFFFF0033)
-                    MiniPlayerStyle.SPOTIFY_BAR -> Color.White
-                    MiniPlayerStyle.VINYL_SPIN -> Color(0xFFE6C27A)
-                    else -> accentColor ?: Color.White
                 }
                 val cap = if (miniStyle == MiniPlayerStyle.YOUTUBE_MUSIC_BAR) StrokeCap.Butt else StrokeCap.Round
                 onDrawBehind {
@@ -1418,6 +1432,12 @@ private fun LiveCapsuleProgressBar(
                         cap = cap,
                     )
                     if (frac > 0.002f) {
+                        val fillTint = when (miniStyle) {
+                            MiniPlayerStyle.YOUTUBE_MUSIC_BAR -> Color(0xFFFF0033)
+                            MiniPlayerStyle.SPOTIFY_BAR -> Color.White
+                            MiniPlayerStyle.VINYL_SPIN -> Color(0xFFE6C27A)
+                            else -> currentAccentWash?.invoke()?.takeIf { it.alpha > 0.02f } ?: fallbackAccent ?: Color.White
+                        }
                         drawLine(
                             color = fillTint.copy(alpha = 0.92f),
                             start = start,
@@ -1453,7 +1473,7 @@ private fun ColorOs17GlassOrb(
     val lastTap = remember { longArrayOf(0L) }
     val uiLook = LocalAppUiLook.current
     val orbTint = if (uiLook == AppUiLook.MOCHY) Color.White else uiLook.accentColor()
-    val iconPainter = rememberAsyncImagePainter(model = screen.iconIdActive)
+    val iconPainter = painterResource(id = screen.iconIdActive)
 
     Box(
         contentAlignment = Alignment.Center,
