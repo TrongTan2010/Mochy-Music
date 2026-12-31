@@ -18,6 +18,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -32,17 +33,14 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathMeasure
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -498,6 +496,7 @@ object HolidayVectorAtlasCache {
         cache.clear()
         backdropCache.clear()
         atmosphereCache.clear()
+        FireworkGlowCache.clear()
     }
 }
 
@@ -553,46 +552,10 @@ internal fun rememberHolidayBackdropBitmap(holiday: Holiday, isDark: Boolean): I
 }
 
 // --------------------------------------------------------------------------------------------
-// Pre-allocated 60fps Particle Pool + PathMeasure Trim-Path Firework Pool (Zero Per-Frame GC)
+// Pre-allocated 60fps Particle Pool + Realistic 3D Pyrotechnic Fireworks Pool (Zero Per-Frame GC)
 // --------------------------------------------------------------------------------------------
 
 private const val VECTOR_POOL_SIZE = 136
-private const val FIREWORK_POOL_SIZE = 10
-private const val TAP_SPARK_POOL_SIZE = 320
-private const val TAP_FLASH_POOL_SIZE = 10
-
-private val TetTapSparkColors = listOf(
-    Color(0xFFFEF08A),
-    Color(0xFFFBBF24),
-    Color(0xFFFB7185),
-    Color(0xFFF472B6),
-    Color(0xFFF97316),
-    Color(0xFF7DD3FC),
-)
-
-private class TapSpark {
-    var active = false
-    var x = 0f
-    var y = 0f
-    var px = 0f
-    var py = 0f
-    var vx = 0f
-    var vy = 0f
-    var life = 0f
-    var maxLife = 0.9f
-    var color = Color.White
-}
-
-private class TapFlash {
-    var active = false
-    var x = 0f
-    var y = 0f
-    var radius = 8f
-    var maxRadius = 38f
-    var life = 0f
-    var maxLife = 0.26f
-    var color = Color(0xFFFEF08A)
-}
 
 private class VectorParticle {
     var active = false
@@ -614,25 +577,6 @@ private class VectorParticle {
     var life = 0f
     var maxLife = 6f
     var color = Color.White
-}
-
-private class FireworkTrimBurst {
-    var active = false
-    var cx = 0f
-    var cy = 0f
-    var radius = 120f
-    var patternIndex = 0
-    var primaryColor = Color(0xFFFFD700)
-    var secondaryColor = Color(0xFFFF4081)
-    var rotationRad = 0f
-    var age = 0f
-    var duration = 1.35f
-    var strokeBasePx = 2.4f
-}
-
-private fun easeOutCubic(t: Float): Float {
-    val u = (1f - t.coerceIn(0f, 1f))
-    return 1f - u * u * u
 }
 
 /**
@@ -706,17 +650,8 @@ private fun spawnVectorAmbient(
             }
         }
         Holiday.NEW_YEAR -> {
-            // Hạt pháo hoa nhỏ lấp lánh kết hợp pháo hoa PathMeasure bung nét từ tâm
-            p.size = (12f + Random.nextFloat() * 11f) * depthScale * dpPx
-            p.x = Random.nextFloat() * width
-            p.y = if (initialSpread) Random.nextFloat() * height else -p.size
-            p.vx = (-8f + Random.nextFloat() * 16f) * speedScale * dpPx
-            p.vy = (14f + Random.nextFloat() * 22f) * speedScale * dpPx
-            p.swayAmp = 6f * dpPx
-            p.swayFreq = 1.4f
-            p.spin = -35f + Random.nextFloat() * 70f
-            p.maxLife = 5.5f + Random.nextFloat() * 3.5f
-            p.baseAlpha = 0.55f + Random.nextFloat() * 0.35f
+            // New Year ambient sky is rendered 100% by RealisticFireworkEngine (zero falling clip-art firework SVGs)
+            p.active = false
         }
         Holiday.TET -> {
             // Dense 3-layer Tet floral shower: 100% Path-drawn Hoa Mai (0), Hoa Dao (1), La Loc Non (2),
@@ -851,123 +786,6 @@ private fun spawnVectorAmbient(
     }
 }
 
-private fun spawnFireworkTrimBurst(
-    pool: Array<FireworkTrimBurst>,
-    cx: Float,
-    cy: Float,
-    radius: Float,
-    dpPx: Float,
-    patternIndex: Int = Random.nextInt(HolidayFireworkPaths.patterns.size),
-    duration: Float = 1.25f + Random.nextFloat() * 0.45f,
-    palette: List<Color> = Holiday.NEW_YEAR.palette,
-) {
-    val slot = pool.firstOrNull { !it.active } ?: pool.maxByOrNull { it.age } ?: return
-    val colors = palette.ifEmpty { Holiday.NEW_YEAR.palette }
-    slot.active = true
-    slot.cx = cx
-    slot.cy = cy
-    slot.radius = radius
-    slot.patternIndex = patternIndex % HolidayFireworkPaths.patterns.size
-    slot.primaryColor = colors[Random.nextInt(colors.size)]
-    slot.secondaryColor = colors[Random.nextInt(colors.size)]
-    slot.rotationRad = (Random.nextFloat() - 0.5f) * 0.35f
-    slot.age = 0f
-    slot.duration = duration
-    slot.strokeBasePx = (1.6f + Random.nextFloat() * 1.1f) * dpPx
-}
-
-private fun DrawScope.drawFireworkTrimBurst(
-    burst: FireworkTrimBurst,
-    rayPath: Path,
-    segmentPath: Path,
-    pathMeasure: PathMeasure,
-    dpPx: Float,
-) {
-    val patterns = HolidayFireworkPaths.patterns
-    if (patterns.isEmpty()) return
-    val rays = patterns[burst.patternIndex % patterns.size]
-    val p = (burst.age / burst.duration).coerceIn(0f, 1f)
-    if (p >= 1f) return
-
-    // Trim-path expansion from center (0 -> 1), then trailing tail catches up (0 -> 1)
-    val growPhase = (p / 0.56f).coerceIn(0f, 1f)
-    val fadePhase = ((p - 0.56f) / 0.44f).coerceIn(0f, 1f)
-    val trimEnd = easeOutCubic(growPhase)
-    val trimStart = if (p < 0.56f) {
-        (trimEnd - 0.58f).coerceAtLeast(0f)
-    } else {
-        (0.42f + 0.58f * easeOutCubic(fadePhase)).coerceIn(0f, 1f)
-    }
-    if (trimEnd <= trimStart + 0.005f) return
-
-    val alpha = (1f - fadePhase * fadePhase).coerceIn(0f, 1f)
-    val gravityDrop = p * p * 18f * dpPx
-    val cosR = cos(burst.rotationRad)
-    val sinR = sin(burst.rotationRad)
-    val r = burst.radius * (0.35f + 0.65f * easeOutCubic(growPhase))
-
-    // Center flash core during ignition (first 25%)
-    if (p < 0.28f) {
-        val flashA = (1f - p / 0.28f) * 0.72f
-        drawCircle(
-            color = Color.White.copy(alpha = flashA),
-            radius = burst.radius * (0.08f + p * 0.45f),
-            center = Offset(burst.cx, burst.cy),
-        )
-    }
-
-    val coreStroke = Stroke(width = burst.strokeBasePx, cap = StrokeCap.Round)
-    val glowStroke = Stroke(width = burst.strokeBasePx * 2.5f, cap = StrokeCap.Round)
-
-    for (i in rays.indices) {
-        val ray = rays[i]
-        val sx = burst.cx + (ray.sx * cosR - ray.sy * sinR) * r
-        val sy = burst.cy + (ray.sx * sinR + ray.sy * cosR) * r + gravityDrop * 0.35f
-        val qx = burst.cx + (ray.qx * cosR - ray.qy * sinR) * r
-        val qy = burst.cy + (ray.qx * sinR + ray.qy * cosR) * r + gravityDrop * 0.65f
-        val ex = burst.cx + (ray.ex * cosR - ray.ey * sinR) * r
-        val ey = burst.cy + (ray.ex * sinR + ray.ey * cosR) * r + gravityDrop
-
-        rayPath.reset()
-        rayPath.moveTo(sx, sy)
-        rayPath.quadraticTo(qx, qy, ex, ey)
-
-        pathMeasure.setPath(rayPath, false)
-        val totalLen = pathMeasure.length
-        if (totalLen <= 0.5f) continue
-
-        segmentPath.reset()
-        val ok = pathMeasure.getSegment(
-            startDistance = totalLen * trimStart,
-            stopDistance = totalLen * trimEnd,
-            destination = segmentPath,
-            startWithMoveTo = true,
-        )
-        if (!ok) continue
-
-        val rayColor = if (i % 3 == 0) burst.secondaryColor else burst.primaryColor
-        drawPath(
-            path = segmentPath,
-            color = rayColor.copy(alpha = (alpha * 0.28f).coerceIn(0f, 1f)),
-            style = glowStroke,
-        )
-        drawPath(
-            path = segmentPath,
-            color = rayColor.copy(alpha = (alpha * 0.94f).coerceIn(0f, 1f)),
-            style = coreStroke,
-        )
-        // Bright sparkling tip right at trimEnd
-        if (i % 2 == 0 && alpha > 0.15f) {
-            val tip = pathMeasure.getPosition(totalLen * trimEnd)
-            drawCircle(
-                color = Color.White.copy(alpha = (alpha * 0.9f).coerceIn(0f, 1f)),
-                radius = burst.strokeBasePx * 0.85f,
-                center = tip,
-            )
-        }
-    }
-}
-
 private fun DrawScope.drawTintedVectorParticle(
     p: VectorParticle,
     atlas: HolidayVectorSpriteAtlas,
@@ -1085,14 +903,10 @@ internal fun HolidayVectorOverlayContent(
     val windowInfo = LocalWindowInfo.current
     val density = LocalDensity.current
     val dpPx = with(density) { 1.dp.toPx() }
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
 
     val pool = remember { Array(VECTOR_POOL_SIZE) { VectorParticle() } }
-    val fireworks = remember { Array(FIREWORK_POOL_SIZE) { FireworkTrimBurst() } }
-    val tapSparks = remember { Array(TAP_SPARK_POOL_SIZE) { TapSpark() } }
-    val tapFlashes = remember { Array(TAP_FLASH_POOL_SIZE) { TapFlash() } }
-    val rayPath = remember { Path() }
-    val segmentPath = remember { Path() }
-    val pathMeasure = remember { PathMeasure() }
+    val pyroEngine = remember { RealisticFireworkEngine() }
     val burstFlash = remember { Animatable(0f) }
 
     val frameTick = remember { mutableLongStateOf(0L) }
@@ -1101,40 +915,49 @@ internal fun HolidayVectorOverlayContent(
     val canvasSize = remember { arrayOf(Size.Zero) }
 
     val atlasHoliday = if (activeHoliday != Holiday.NONE) activeHoliday else lastBurstHoliday.value
-    val atlas = rememberHolidayVectorAtlas(atlasHoliday)
+    val atlas = if (atlasHoliday == Holiday.NEW_YEAR) null else rememberHolidayVectorAtlas(atlasHoliday)
+
+    // Pre-bake Gaussian optical glow sprites off the main thread for New Year & Tet fireworks
+    LaunchedEffect(activeHoliday) {
+        if (activeHoliday == Holiday.NEW_YEAR || activeHoliday == Holiday.TET) {
+            withContext(Dispatchers.Default) { FireworkGlowCache.warmAll() }
+        }
+    }
 
     fun launchBurst(event: HolidayBurstEvent, width: Float, height: Float) {
         if (width <= 0f || height <= 0f || event.holiday == Holiday.NONE) return
-        val origin = event.origin ?: Offset(width * 0.5f, height * 0.30f)
+        val origin = event.origin ?: Offset(width * 0.5f, height * 0.28f)
 
         if (event.holiday == Holiday.NEW_YEAR || event.holiday == Holiday.TET) {
             val isTet = event.holiday == Holiday.TET
-            val burstCount = if (isTet) 2 else if (event.count >= 30) 4 else 2
-            val fwPalette = if (isTet) {
-                listOf(Color(0xFFFFD54F), Color(0xFFEF4444), Color(0xFFFDE047), Color(0xFFFF80AB))
-            } else {
-                Holiday.NEW_YEAR.palette
-            }
+            val burstCount = if (isTet) 2 else if (event.count >= 30) 3 else 2
             for (b in 0 until burstCount) {
                 val bx = if (b == 0 && event.origin != null) origin.x else width * (0.20f + Random.nextFloat() * 0.60f)
-                val by = if (b == 0 && event.origin != null) origin.y else height * (0.14f + Random.nextFloat() * 0.30f)
-                val rad = min(width, height) * (0.17f + Random.nextFloat() * 0.13f)
-                spawnFireworkTrimBurst(
-                    pool = fireworks,
+                val by = if (b == 0 && event.origin != null) origin.y else height * (0.14f + Random.nextFloat() * 0.24f)
+                val style = when (b % 3) {
+                    0 -> PyroShellStyle.KAMURO_WILLOW
+                    1 -> PyroShellStyle.PEONY_PISTIL
+                    else -> PyroShellStyle.GLITTER_STROBE
+                }
+                pyroEngine.detonateShell(
                     cx = bx,
                     cy = by,
-                    radius = rad,
                     dpPx = dpPx,
-                    patternIndex = (b + Random.nextInt(HolidayFireworkPaths.patterns.size)) % HolidayFireworkPaths.patterns.size,
-                    duration = 1.15f + Random.nextFloat() * 0.45f,
-                    palette = fwPalette,
+                    style = style,
+                    paletteIndex = if (isTet && b % 2 == 1) 2 else 0,
+                    secondaryPaletteIndex = if (b % 2 == 0) 3 else 1,
+                    burstScale = if (b == 0) 1.08f else 0.88f,
                 )
+            }
+            if (event.holiday == Holiday.NEW_YEAR) {
+                hasActiveBursts.value = true
+                return
             }
         }
 
         val iconCount = event.holiday.vectorDrawableResIds().size.coerceAtLeast(1)
         var spawned = 0
-        val targetCount = if (event.holiday == Holiday.NEW_YEAR) (event.count / 2).coerceIn(10, 22) else event.count
+        val targetCount = event.count
         for (p in pool) {
             if (spawned >= targetCount) break
             if (!p.active || !p.isBurst) {
@@ -1165,60 +988,13 @@ internal fun HolidayVectorOverlayContent(
         hasActiveBursts.value = true
     }
 
-    fun spawnTapSparkBurst(origin: Offset, holiday: Holiday) {
-        var activeCount = 0
-        for (s in tapSparks) if (s.active) activeCount++
-        if (activeCount >= 240) return
-        val palette = if (holiday == Holiday.TET) TetTapSparkColors else holiday.palette.ifEmpty { TetTapSparkColors }
-        val primary = palette[Random.nextInt(palette.size)]
-        val secondary = palette[Random.nextInt(palette.size)]
-
-        // Soft radial center ignition flash
-        val flash = tapFlashes.firstOrNull { !it.active } ?: tapFlashes[0]
-        flash.active = true
-        flash.x = origin.x
-        flash.y = origin.y
-        flash.radius = 8f * dpPx
-        flash.maxRadius = 46f * dpPx
-        flash.life = 0.30f
-        flash.maxLife = 0.30f
-        flash.color = primary
-
-        // 32 delicate comet-streak rays radiating outward (outer rosette + inner sparkling ring)
-        val sparkCount = 32
-        var spawned = 0
-        for (s in tapSparks) {
-            if (spawned >= sparkCount) break
-            if (!s.active) {
-                val innerRing = spawned >= 22
-                val idx = if (innerRing) spawned - 22 else spawned
-                val total = if (innerRing) 10f else 22f
-                val angle = (idx / total) * 6.2831855f + (Random.nextFloat() - 0.5f) * 0.16f
-                val speed = (if (innerRing) 55f + Random.nextFloat() * 65f else 105f + Random.nextFloat() * 155f) * dpPx
-                s.active = true
-                s.x = origin.x
-                s.y = origin.y
-                s.px = origin.x
-                s.py = origin.y
-                s.vx = cos(angle) * speed
-                s.vy = sin(angle) * speed - 26f * dpPx
-                s.maxLife = 0.78f + Random.nextFloat() * 0.40f
-                s.life = s.maxLife
-                s.color = if (innerRing || spawned % 3 == 0) secondary else primary
-                spawned++
-            }
-        }
-        if (spawned > 0) {
-            hasActiveBursts.value = true
-        }
-    }
-
     LaunchedEffect(Unit) {
         HolidayEngine.tapSparks.collect { pos ->
             if (!isReducedMotionEnabled(context) && currentPlayerProgress() < 0.18f) {
                 val holiday = HolidayEngine.effectiveHoliday.value
                 if (holiday.supportsTapSparks()) {
-                    spawnTapSparkBurst(pos, holiday)
+                    pyroEngine.spawnTapBurst(pos, dpPx, forTet = holiday == Holiday.TET)
+                    hasActiveBursts.value = true
                 }
             }
         }
@@ -1285,52 +1061,71 @@ internal fun HolidayVectorOverlayContent(
                     val initKey = activeHoliday.ordinal * 8 + intensity.ordinal
                     if (activeHoliday != Holiday.NONE && ambientInitializedFor != initKey) {
                         ambientInitializedFor = initKey
-                        val baseCap = if (activeHoliday == Holiday.NEW_YEAR) 10 else activeHoliday.maxParticles
-                        val maxCap = if (activeHoliday == Holiday.TET) 96 else 22
-                        val cap = (baseCap * intensity.particleScale * deviceTierScale).roundToInt().coerceIn(6, maxCap)
-                        for (i in 0 until VECTOR_POOL_SIZE) {
-                            if (i < cap && !pool[i].isBurst) {
-                                spawnVectorAmbient(pool[i], activeHoliday, iconCount, w, h, dpPx, initialSpread = true, compactStage = false)
-                            } else if (!pool[i].isBurst) {
-                                pool[i].active = false
-                            }
-                        }
                         if (activeHoliday == Holiday.NEW_YEAR) {
-                            spawnFireworkTrimBurst(
-                                pool = fireworks,
-                                cx = w * 0.5f,
-                                cy = h * 0.24f,
-                                radius = min(w, h) * 0.24f,
+                            // Clear any clip-art ambient particles; New Year sky is pure 3D realistic pyrotechnics
+                            for (p in pool) if (!p.isBurst) p.active = false
+                            pyroEngine.initAmbientEmbers(w, h, dpPx)
+                            pyroEngine.detonateShell(
+                                cx = w * 0.68f,
+                                cy = h * 0.19f,
                                 dpPx = dpPx,
-                                patternIndex = 0,
+                                style = PyroShellStyle.KAMURO_WILLOW,
+                                paletteIndex = 0,
+                                secondaryPaletteIndex = 3,
+                                burstScale = 1.05f,
                             )
-                            nextFireworkMs = nowNs / 1_000_000L + 1350L
+                            pyroEngine.launchSkyShell(
+                                width = w,
+                                height = h,
+                                dpPx = dpPx,
+                                targetX = w * 0.28f,
+                                targetY = h * 0.23f,
+                                style = PyroShellStyle.PEONY_PISTIL,
+                                burstScale = 0.90f,
+                            )
+                            nextFireworkMs = nowNs / 1_000_000L + 1600L
+                        } else {
+                            val baseCap = activeHoliday.maxParticles
+                            val maxCap = if (activeHoliday == Holiday.TET) 96 else 22
+                            val cap = (baseCap * intensity.particleScale * deviceTierScale).roundToInt().coerceIn(6, maxCap)
+                            for (i in 0 until VECTOR_POOL_SIZE) {
+                                if (i < cap && !pool[i].isBurst) {
+                                    spawnVectorAmbient(pool[i], activeHoliday, iconCount, w, h, dpPx, initialSpread = true, compactStage = false)
+                                } else if (!pool[i].isBurst) {
+                                    pool[i].active = false
+                                }
+                            }
                         }
                     }
 
-                    // Ambient periodic PathMeasure fireworks for New Year
+                    // Periodic choreographed rising comet shells for New Year's Eve
                     val nowMs = nowNs / 1_000_000L
                     if (activeHoliday == Holiday.NEW_YEAR && nowMs >= nextFireworkMs) {
-                        nextFireworkMs = nowMs + 1500L + Random.nextLong(900L)
-                        spawnFireworkTrimBurst(
-                            pool = fireworks,
-                            cx = w * (0.16f + Random.nextFloat() * 0.68f),
-                            cy = h * (0.12f + Random.nextFloat() * 0.30f),
-                            radius = min(w, h) * (0.16f + Random.nextFloat() * 0.14f),
+                        val baseDelay = if (DefaultBlurQuality == BlurQuality.LOW) 1850L else 1400L
+                        nextFireworkMs = nowMs + baseDelay + Random.nextLong(1050L)
+                        pyroEngine.launchSkyShell(width = w, height = h, dpPx = dpPx)
+                        // ~28% chance of an elegant staggered companion shell at a different depth
+                        if (Random.nextFloat() < 0.28f && DefaultBlurQuality != BlurQuality.LOW) {
+                            pyroEngine.launchSkyShell(
+                                width = w,
+                                height = h,
+                                dpPx = dpPx,
+                                burstScale = 0.72f + Random.nextFloat() * 0.20f,
+                            )
+                        }
+                    }
+
+                    if (activeHoliday == Holiday.NEW_YEAR || pyroEngine.hasActiveEffects()) {
+                        pyroEngine.step(
+                            dt = dt,
+                            width = w,
+                            height = h,
                             dpPx = dpPx,
+                            ambientActive = activeHoliday == Holiday.NEW_YEAR,
                         )
                     }
 
-                    var anyBurstLeft = false
-                    for (fw in fireworks) {
-                        if (!fw.active) continue
-                        fw.age += dt
-                        if (fw.age >= fw.duration) {
-                            fw.active = false
-                        } else {
-                            anyBurstLeft = true
-                        }
-                    }
+                    var anyBurstLeft = pyroEngine.hasActiveEffects()
 
                     val timeSec = nowNs / 1_000_000_000f
                     // Gentle shifting dual-harmonic spring wind so petals & leaves drift with authentic aerodynamic inertia
@@ -1384,33 +1179,6 @@ internal fun HolidayVectorOverlayContent(
                         }
                     }
 
-                    val sparkDrag = (1f - 2.1f * dt).coerceAtLeast(0.75f)
-                    for (f in tapFlashes) {
-                        if (!f.active) continue
-                        f.life -= dt
-                        if (f.life <= 0f) {
-                            f.active = false
-                        } else {
-                            f.radius += (f.maxRadius - f.radius) * (dt * 14f).coerceAtMost(1f)
-                            anyBurstLeft = true
-                        }
-                    }
-                    for (s in tapSparks) {
-                        if (!s.active) continue
-                        s.px = s.x
-                        s.py = s.y
-                        s.vx *= sparkDrag
-                        s.vy = s.vy * sparkDrag + 150f * dpPx * dt
-                        s.x += s.vx * dt
-                        s.y += s.vy * dt
-                        s.life -= dt
-                        if (s.life <= 0f) {
-                            s.active = false
-                        } else {
-                            anyBurstLeft = true
-                        }
-                    }
-
                     hasActiveBursts.value = anyBurstLeft
                     frameTick.longValue = nowNs
                 }
@@ -1433,27 +1201,20 @@ internal fun HolidayVectorOverlayContent(
         val tick = frameTick.longValue
         val timeSec = tick / 1_000_000_000f
 
-        // 1. Subtle burst shockwave ring driven by Animatable
+        // 1. Subtle burst shockwave ring driven by Animatable (non-firework holidays)
         val flash = burstFlash.value
         val flashHoliday = if (activeHoliday != Holiday.NONE) activeHoliday else lastBurstHoliday.value
-        if (flash > 0.01f && flashHoliday != Holiday.NONE) {
+        if (flash > 0.01f && flashHoliday != Holiday.NONE && flashHoliday != Holiday.NEW_YEAR) {
             val ringProgress = 1f - flash
             drawCircle(
-                color = flashHoliday.accentColor.copy(alpha = flash * 0.28f),
-                radius = min(size.width, size.height) * (0.08f + ringProgress * 0.36f),
+                color = flashHoliday.accentColor.copy(alpha = flash * 0.24f),
+                radius = min(size.width, size.height) * (0.08f + ringProgress * 0.34f),
                 center = Offset(size.width * 0.5f, size.height * 0.30f),
-                style = Stroke(width = (3f * flash + 1f) * dpPx),
+                style = Stroke(width = (2.4f * flash + 0.8f) * dpPx),
             )
         }
 
-        // 2. PathMeasure trim-path New Year fireworks
-        for (fw in fireworks) {
-            if (fw.active) {
-                drawFireworkTrimBurst(fw, rayPath, segmentPath, pathMeasure, dpPx)
-            }
-        }
-
-        // 3. Multi-color / Path-drawn seasonal particles (with pre-baked DOF foreground bokeh for Tet)
+        // 2. Multi-color / Path-drawn seasonal particles (Tet flora, Valentine hearts, Mid-Autumn lanterns, Halloween)
         val activeAtlas = atlas
         if (activeAtlas != null) {
             for (p in pool) {
@@ -1462,8 +1223,7 @@ internal fun HolidayVectorOverlayContent(
                 val lifeAlpha = when {
                     p.isBurst -> (1f - (p.life / p.maxLife)).coerceIn(0f, 1f)
                     (p.holidayOrdinal == Holiday.TET.ordinal && p.iconIndex == 5) ||
-                        p.holidayOrdinal == Holiday.VALENTINE.ordinal ||
-                        p.holidayOrdinal == Holiday.NEW_YEAR.ordinal -> smoothFadeInOut(p.life / p.maxLife)
+                        p.holidayOrdinal == Holiday.VALENTINE.ordinal -> smoothFadeInOut(p.life / p.maxLife)
                     p.holidayOrdinal == Holiday.TET.ordinal && size.height > 0f && p.y < size.height * 0.08f ->
                         ((p.y + p.size) / (size.height * 0.08f + p.size)).coerceIn(0f, 1f)
                     else -> 1f
@@ -1477,54 +1237,13 @@ internal fun HolidayVectorOverlayContent(
             }
         }
 
-        // 5. Delicate mini comet-streak fireworks on empty-space taps (soft radial flash + tapered glowing tails)
-        for (f in tapFlashes) {
-            if (!f.active) continue
-            val a = (f.life / f.maxLife).coerceIn(0f, 1f)
-            if (a <= 0.01f) continue
-            val center = Offset(f.x, f.y)
-            drawCircle(
-                brush = Brush.radialGradient(
-                    0.0f to f.color.copy(alpha = a * 0.68f),
-                    1.0f to Color.Transparent,
-                    center = center,
-                    radius = f.radius,
-                ),
-                radius = f.radius,
-                center = center,
-            )
-        }
-        val tipGlowR = 5.5f * dpPx
-        for (s in tapSparks) {
-            if (!s.active) continue
-            val a = (s.life / s.maxLife).coerceIn(0f, 1f)
-            if (a <= 0.01f) continue
-            val tailStart = Offset(s.px - s.vx * 0.032f, s.py - s.vy * 0.032f)
-            val head = Offset(s.x, s.y)
-            // Subtle dark contrast under-stroke so fireworks read vividly on Light theme as well as Dark theme
-            drawLine(
-                color = Color.Black.copy(alpha = a * 0.24f),
-                start = tailStart,
-                end = head,
-                strokeWidth = (3.4f * a + 1.2f) * dpPx,
-                cap = StrokeCap.Round,
-            )
-            drawLine(
-                color = s.color.copy(alpha = a * 0.96f),
-                start = tailStart,
-                end = head,
-                strokeWidth = (2.2f * a + 0.7f) * dpPx,
-                cap = StrokeCap.Round,
-            )
-            drawCircle(
-                brush = Brush.radialGradient(
-                    0.0f to Color.White.copy(alpha = a * 0.95f),
-                    1.0f to Color.Transparent,
-                    center = head,
-                    radius = tipGlowR,
-                ),
-                radius = tipGlowR,
-                center = head,
+        // 3. Realistic 3D-projected pyrotechnic fireworks (New Year sky show + tap-to-launch bursts on New Year & Tet)
+        if (activeHoliday == Holiday.NEW_YEAR || pyroEngine.hasActiveEffects()) {
+            pyroEngine.draw(
+                scope = this,
+                dpPx = dpPx,
+                isDark = isDark,
+                drawAmbientEmbers = activeHoliday == Holiday.NEW_YEAR,
             )
         }
     }

@@ -144,8 +144,8 @@ enum class Holiday(
         viGreeting = "Chúc mừng năm mới — Đón Tết Dương lịch cùng Mochy!",
         enGreeting = "Happy New Year from Mochy!",
         maxParticles = 18,
-        accentColor = Color(0xFFFFD700),
-        palette = listOf(Color(0xFFFFD700), Color(0xFFFF4081), Color(0xFF00E5FF), Color(0xFFFFFFFF)),
+        accentColor = Color(0xFFFFE082),
+        palette = listOf(Color(0xFFFFE082), Color(0xFFF59E0B), Color(0xFFFDA4AF), Color(0xFFFFF8E7)),
     ),
     TET(
         viName = "Tết Nguyên Đán",
@@ -699,13 +699,13 @@ internal fun Holiday.backdropPalette(isDark: Boolean = true): HolidayBackdropPal
     )
     Holiday.NEW_YEAR -> if (isDark) HolidayBackdropPalette(
         primaryGlow = Color(0xFFF3C969),
-        secondaryGlow = Color(0xFF3347A8),
-        accentGlow = Color(0xFFFF4081),
+        secondaryGlow = Color(0xFF1E2A5E),
+        accentGlow = Color(0xFFD97706),
         motifStroke = Color(0xFFF7DC94),
-        primaryAlpha = 0.15f,
+        primaryAlpha = 0.14f,
         secondaryAlpha = 0.13f,
-        accentAlpha = 0.07f,
-        motifAlpha = 0.10f,
+        accentAlpha = 0.06f,
+        motifAlpha = 0.0f,
     ) else HolidayBackdropPalette(
         primaryGlow = Color(0xFFD9A73E),
         secondaryGlow = Color(0xFF6C7AD1),
@@ -714,7 +714,7 @@ internal fun Holiday.backdropPalette(isDark: Boolean = true): HolidayBackdropPal
         primaryAlpha = 0.10f,
         secondaryAlpha = 0.08f,
         accentAlpha = 0.05f,
-        motifAlpha = 0.08f,
+        motifAlpha = 0.0f,
     )
     Holiday.TET -> if (isDark) HolidayBackdropPalette(
         primaryGlow = Color(0xFFD92626),
@@ -831,16 +831,8 @@ private fun buildHolidayMotifPath(holiday: Holiday, w: Float, h: Float): Path = 
             }
         }
         Holiday.NEW_YEAR -> {
-            // Crisp starburst hairline rays at top-right + distant ring
-            val origin = Offset(w * 0.86f, h * 0.095f)
-            for (i in 0 until 10) {
-                val rad = i * (2.0 * PI / 10.0)
-                val inner = w * 0.022f
-                val outer = if (i % 2 == 0) w * 0.11f else w * 0.065f
-                moveTo(origin.x + (cos(rad) * inner).toFloat(), origin.y + (sin(rad) * inner).toFloat())
-                lineTo(origin.x + (cos(rad) * outer).toFloat(), origin.y + (sin(rad) * outer).toFloat())
-            }
-            addOval(Rect(center = Offset(w * 0.18f, h * 0.15f), radius = w * 0.045f))
+            // Keep sky clean and atmospheric so live 3D golden fireworks shine without static clip-art spokes
+            Unit
         }
         Holiday.TET -> {
             // Subtle golden festive shimmer wisps complementing the baked Hoa Mai / Hoa Dao canopy & glowing red lanterns
@@ -1443,6 +1435,21 @@ fun HolidayDockOverlay(
     // Noel is owned by OverlayHost's native Pile + StackBodies; Tet is drawn cleanly unclipped on the outer rim via holidayTetRimFlora
     if (activeHoliday == Holiday.TET) return
     if (activeHoliday == Holiday.CHRISTMAS && com.mochyy.mochymusic.ui.overlay.Overlay.stage != null) return
+    // New Year keeps a clean champagne glass shimmer rim without falling clip-art firework stickers on the dock
+    if (activeHoliday == Holiday.NEW_YEAR) {
+        val capAlpha = (intensity.canopyAlpha * 0.90f).coerceIn(0.6f, 0.95f)
+        Spacer(
+            modifier = modifier
+                .fillMaxSize()
+                .holidaySnowCap(
+                    holiday = Holiday.NEW_YEAR,
+                    compact = false,
+                    seed = 3,
+                    alphaProvider = { capAlpha },
+                ),
+        )
+        return
+    }
 
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current

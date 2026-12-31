@@ -183,4 +183,53 @@ class HolidayResolverTest {
         val tetSnap = GoogleCalendarHolidaySync.resolveSnapshotFromEvents(tetEvents, today = tetLeadDay)
         assertEquals(Holiday.TET, tetSnap.activeHoliday)
     }
+
+    @Test fun `realistic firework engine launches rising shell to apex and detonates all pyro styles cleanly`() {
+        val engine = RealisticFireworkEngine(kotlin.random.Random(42))
+        engine.launchSkyShell(
+            width = 1080f,
+            height = 2400f,
+            dpPx = 3f,
+            targetX = 540f,
+            targetY = 420f,
+            style = PyroShellStyle.KAMURO_WILLOW,
+        )
+        assertEquals(1, engine.activeShellCount())
+        assertEquals(0, engine.activeSparkCount())
+
+        // Step forward until the rising shell reaches apex and detonates
+        var detonated = false
+        repeat(120) {
+            engine.step(dt = 0.016f, width = 1080f, height = 2400f, dpPx = 3f, ambientActive = true)
+            if (engine.activeShellCount() == 0 && engine.activeSparkCount() > 40) {
+                detonated = true
+            }
+        }
+        assertTrue("Rising shell should detonate into 3D sparks near apex", detonated)
+
+        // All 4 pyrotechnic shell styles must emit finite sparks with trailing history
+        for (style in PyroShellStyle.entries) {
+            engine.clearAll()
+            engine.detonateShell(cx = 540f, cy = 480f, dpPx = 3f, style = style)
+            assertTrue("${style.name} should emit sparks", engine.activeSparkCount() >= 30)
+            repeat(5) {
+                engine.step(dt = 0.02f, width = 1080f, height = 2400f, dpPx = 3f, ambientActive = false)
+            }
+            for (p in engine.sparks) {
+                if (p.active) {
+                    assertTrue(p.x.isFinite() && p.y.isFinite() && p.vx.isFinite() && p.vy.isFinite())
+                    assertTrue(p.trailCount >= 2)
+                }
+            }
+        }
+
+        // Tap mini-burst burns out cleanly to zero active effects
+        engine.clearAll()
+        engine.spawnTapBurst(androidx.compose.ui.geometry.Offset(300f, 500f), dpPx = 3f, forTet = false)
+        assertTrue(engine.hasActiveEffects())
+        repeat(120) {
+            engine.step(dt = 0.025f, width = 1080f, height = 2400f, dpPx = 3f, ambientActive = false)
+        }
+        assertTrue("Tap burst should finish burning out cleanly", !engine.hasActiveEffects())
+    }
 }

@@ -147,23 +147,20 @@ jobs:
           set -euo pipefail
           mkdir -p release-assets
           ARM64_APK=$(ls app/build/outputs/apk/arm64Foss/release/*.apk | head -n 1)
-          cp "$ARM64_APK" release-assets/MochyMusic-v1.10.13_arm64-v8a.apk
+          cp "$ARM64_APK" release-assets/MochyMusic-v1.10.14_arm64-v8a.apk
           cp apk-generated/packs/mochy-spotify.mochypck release-assets/mochy-spotify.mochypck
           cp apk-generated/packs/mochy-soundcloud.mochypck release-assets/mochy-soundcloud.mochypck
-          TAG="v1.10.13"
-          TITLE="Mochy Music v1.10.13 (Secret theo mùa hoàn toàn ẩn, tự đồng bộ ngầm Google Lịch VN & Tết Dương lịch 30/12–02/01)"
-          NOTES="Mochy Music v1.10.13 (${GITHUB_SHA::8}) — Hiệu ứng mùa chuẩn secret (không menu, không công tắc — đến ngày tự xuất hiện) + đồng bộ ngầm trực tiếp với Google Lịch Việt Nam:
+          TAG="v1.10.14"
+          TITLE="Mochy Music v1.10.14 (Viết lại pháo hoa 3D vật lý thật — Kamuro vàng sâm-panh, bầu trời phát sáng mềm, bỏ hoàn toàn pháo hoa vector nhựa)"
+          NOTES="Mochy Music v1.10.14 (${GITHUB_SHA::8}) — Nâng cấp toàn diện hệ thống pháo hoa Tết Dương lịch & pháo hoa chạm tay sang mô phỏng vật lý 3D chân thật:
 
-          • 100% SECRET — KHÔNG CÓ TÙY CHỌN TRONG CÀI ĐẶT:
-            - Xóa sạch thẻ Hiệu ứng theo mùa khỏi Cài đặt → Tùy biến; đến đúng ngày lễ hiệu ứng tự bật ở mật độ đẹp sẵn, tự dừng khi app chạy nền, bật Tiết kiệm pin hoặc Giảm chuyển động.
-          • TỰ ĐỒNG BỘ NGẦM GOOGLE LỊCH VIỆT NAM (không cần quyền READ_CALENDAR, không cần đăng nhập):
-            - Tự tải & cache 24h lịch công khai chính thức của Google Calendar 'Ngày lễ ở Việt Nam' (vi.vietnamese#holiday@group.v.calendar.google.com), tự lọc bỏ ngày làm bù ('Ngày làm việc (Tết Nguyên Đán)') và có fallback lịch tích hợp khi offline.
-          • CÁC MÙA TỰ KÍCH HOẠT ĐÚNG NGÀY:
-            - Tết Dương lịch / Đêm giao thừa (30/12 – 02/01): pháo hoa giao thừa PathMeasure & chạm vùng trống bắn thêm pháo hoa.
-            - Noel (01/12 – 29/12 & 03/01 – 06/01): tuyết 3 lớp tương tác, giữ/lăn vo cầu tuyết xoay vân 3D, ném vỡ tung & chồng 2 quả thành người tuyết.
-            - Tết Nguyên Đán (20/01 – 12/02): 96 hạt hoa mai, hoa đào & lá lộc non vẽ bằng Path, đọng mép ngoài Mini Player / Live Capsule / thanh điều hướng (vuốt hất bay lên, không che chữ) + chạm vùng trống bắn pháo hoa nhỏ.
-          • Bỏ hoàn toàn thông báo hệ thống gây phiền 'Không thể phát bài hát này' khi nguồn nhạc lỗi/thử lại ngầm.
-          • Giữ cố định versionCode = 11002 để nâng/hạ cấp trực tiếp không mất dữ liệu."
+          • PHÁO HOA VẬT LÝ 3D THẬT (RealisticFireworks — thay sạch nét vector SVG nhựa cũ):
+            - Tên lửa phóng cong lên bầu trời kèm đuôi tia lửa mảnh, giảm tốc theo trọng lực rồi bung nổ đúng đỉnh.
+            - 4 kiểu pháo hoa cầu 3D (Fibonacci sphere projection có chiều sâu): Kamuro vàng sâm-panh rủ dài mượt, Mẫu đơn 2 tầng (vỏ ngoài + nhụy trong), Cúc nhấp nháy glitter, và Tán dừa vàng nhả bụi kim tuyến.
+            - Đuôi tia lửa mảnh 7 điểm vuốt nhọn theo đường cong vật lý (lực cản không khí + trọng lực + gió nhẹ), chuyển màu nhiệt thực từ đầu trắng nóng → vàng sâm-panh → hổ phách tàn mờ, kết hợp quầng sáng Gaussian BlendMode.Plus hòa vào nền tối (và tự chỉnh tương phản trên nền sáng).
+            - Dọn sạch sticker vector pháo hoa rơi/bám trên màn hình và thanh dock, thay bằng bụi sáng vàng dịu cực tinh tế.
+            - Pháo hoa nhỏ khi chạm vùng trống (Tết Dương lịch & Tết Nguyên Đán) cũng chuyển sang engine vật lý 3D thật.
+          • Giữ hiệu ứng mùa 100% dạng secret (tự đồng bộ ngầm Google Lịch VN) & giữ cố định versionCode = 11002 để nâng/hạ cấp trực tiếp không mất dữ liệu."
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \
             --title "$TITLE" \
             --notes "$NOTES"
