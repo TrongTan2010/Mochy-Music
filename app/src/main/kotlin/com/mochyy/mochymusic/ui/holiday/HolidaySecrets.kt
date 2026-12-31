@@ -705,7 +705,7 @@ internal fun Holiday.backdropPalette(isDark: Boolean = true): HolidayBackdropPal
         primaryAlpha = 0.14f,
         secondaryAlpha = 0.13f,
         accentAlpha = 0.06f,
-        motifAlpha = 0.0f,
+        motifAlpha = 0.06f,
     ) else HolidayBackdropPalette(
         primaryGlow = Color(0xFFD9A73E),
         secondaryGlow = Color(0xFF6C7AD1),
@@ -714,7 +714,7 @@ internal fun Holiday.backdropPalette(isDark: Boolean = true): HolidayBackdropPal
         primaryAlpha = 0.10f,
         secondaryAlpha = 0.08f,
         accentAlpha = 0.05f,
-        motifAlpha = 0.0f,
+        motifAlpha = 0.05f,
     )
     Holiday.TET -> if (isDark) HolidayBackdropPalette(
         primaryGlow = Color(0xFFD92626),
