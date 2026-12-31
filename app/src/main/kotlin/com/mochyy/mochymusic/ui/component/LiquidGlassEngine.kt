@@ -70,7 +70,8 @@ float3 roundedBoxGrad(float2 p, float2 b, float r) {
     float2 w = max(q, 0.0);
     float lenW = length(w);
     float d = lenW + min(max(q.x, q.y), 0.0) - r;
-    float2 g = lenW > 0.0001 ? (w / lenW) : ((q.x > q.y) ? float2(1.0, 0.0) : float2(0.0, 1.0));
+    float2 g = (q.x > q.y) ? float2(1.0, 0.0) : float2(0.0, 1.0);
+    if (lenW > 0.0001) { g = w / lenW; }
     return float3(d, s * g);
 }
 

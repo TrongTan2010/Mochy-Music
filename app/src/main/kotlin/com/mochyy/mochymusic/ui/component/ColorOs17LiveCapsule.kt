@@ -76,6 +76,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import coil3.compose.rememberAsyncImagePainter
 import com.mochyy.mochymusic.LocalPlayerConnection
 import com.mochyy.mochymusic.R
 import com.mochyy.mochymusic.constants.AppUiLook
@@ -1473,7 +1474,8 @@ private fun ColorOs17GlassOrb(
     val lastTap = remember { longArrayOf(0L) }
     val uiLook = LocalAppUiLook.current
     val orbTint = if (uiLook == AppUiLook.MOCHY) Color.White else uiLook.accentColor()
-    val iconPainter = painterResource(id = screen.iconIdActive)
+    // Screens.Home/Search/Library use R.raw.* SVGs decoded by Coil SvgDecoder; painterResource crashes on raw SVGs
+    val iconPainter = rememberAsyncImagePainter(model = screen.iconIdActive)
 
     Box(
         contentAlignment = Alignment.Center,

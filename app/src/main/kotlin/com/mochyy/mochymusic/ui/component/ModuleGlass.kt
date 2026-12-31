@@ -47,7 +47,7 @@ internal object ModuleGlassShaderCache {
         val src = glass.shaderSource ?: return glass.shader
         val key = src to surface
         return synchronized(shaders) {
-            shaders[key] ?: createAgslShader(src).also {
+            shaders[key] ?: runCatching { createAgslShader(src) }.getOrNull()?.also {
                 if (shaders.size >= 12) shaders.clear()
                 shaders[key] = it
             }
@@ -153,6 +153,8 @@ internal fun ModuleChromeGlass(
     Box(
         modifier = modifier
             .bleed { margin }
+            // keep damage boundary on the full-size container (before downscaledLayout) so 2x upscaled glass is never clipped
+            .damageBoundary()
             .onGloballyPositioned { coords ->
                 ownCoords[0] = coords
                 if (currentObscured?.invoke() == true) return@onGloballyPositioned
@@ -165,14 +167,19 @@ internal fun ModuleChromeGlass(
         Canvas(
             modifier = Modifier
                 .downscaledLayout({ downscale }, full)
-                .damageBoundary()
                 .graphicsLayer {
-                    if (currentObscured?.invoke() == true) return@graphicsLayer
+                    if (currentObscured?.invoke() == true || size.width <= 0f || size.height <= 0f) {
+                        renderEffect = null
+                        return@graphicsLayer
+                    }
                     val k = downscale.toFloat()
                     if (downscale > 1) {
                         transformOrigin = TransformOrigin(0f, 0f)
                         scaleX = k
                         scaleY = k
+                    } else {
+                        scaleX = 1f
+                        scaleY = 1f
                     }
                     clip = true
                     // read here, so the pill's slide and lift only rebuild the effect while they move and never recompose

@@ -54,7 +54,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.mochyy.mochymusic.R
 import com.mochyy.mochymusic.constants.BlurQuality
 import com.mochyy.mochymusic.ui.component.DefaultBlurQuality
-import com.mochyy.mochymusic.ui.component.damageBoundary
 import com.mochyy.mochymusic.ui.utils.HighRefreshWhile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
@@ -1198,7 +1197,6 @@ internal fun HolidayVectorOverlayContent(
     Canvas(
         modifier = modifier
             .fillMaxSize()
-            .damageBoundary()
             .graphicsLayer {
                 val p = currentPlayerProgress().coerceIn(0f, 1f)
                 alpha = (1f - p / 0.18f).coerceIn(0f, 1f)
