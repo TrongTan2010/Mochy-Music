@@ -163,9 +163,9 @@ private class BandPlan {
         val ks = IntArray(MaxBands)
         count = 1
         starts[0] = 0f
-        // low draws the whole ramp at the resolution its strongest end needs: one capture, and the soft start sits under the mask's fade
+        // low runs the 50-tap top-bar variable blur at quarter resolution (16x fewer pixels vs full-res) for effortless 90Hz scrolling
         ks[0] = when (quality) {
-            BlurQuality.LOW -> glassDownscale(radius, quality)
+            BlurQuality.LOW -> max(glassDownscale(radius, quality), 4)
             // half the size already at the sharp end, so a medium blur is two small pictures at most where high's is three
             BlurQuality.MEDIUM -> 2
             BlurQuality.HIGH -> 1

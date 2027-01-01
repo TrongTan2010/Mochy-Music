@@ -12,6 +12,9 @@ import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
 import android.graphics.RadialGradient as AndroidRadialGradient
 import android.graphics.Shader
+import android.os.Build
+import android.view.ViewGroup
+import androidx.activity.compose.LocalActivity
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -20,6 +23,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -54,7 +58,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.mochyy.mochymusic.R
 import com.mochyy.mochymusic.constants.BlurQuality
 import com.mochyy.mochymusic.ui.component.DefaultBlurQuality
-import com.mochyy.mochymusic.ui.utils.HighRefreshWhile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
@@ -402,6 +405,8 @@ private fun bakeHolidayBackdropBitmap(holiday: Holiday, isDark: Boolean): ImageB
 internal class HolidayVectorSpriteAtlas(
     val icons: List<ImageBitmap>,
     val blurredIcons: List<ImageBitmap> = emptyList(),
+    val rawIcons: List<Bitmap> = emptyList(),
+    val rawBlurredIcons: List<Bitmap> = emptyList(),
     val lanternBody: ImageBitmap? = null,
     val lanternTassel: ImageBitmap? = null,
 )
@@ -436,11 +441,16 @@ object HolidayVectorAtlasCache {
         val appContext = context.applicationContext ?: context
         val sharpBitmaps = mutableListOf<ImageBitmap>()
         val blurredBitmaps = mutableListOf<ImageBitmap>()
+        val rawSharp = mutableListOf<Bitmap>()
+        val rawBlurred = mutableListOf<Bitmap>()
         if (holiday == Holiday.TET) {
             // 100% Path-drawn Tet flora (Hoa Mai, Hoa Dao, La Loc Non, single petals, soft golden bokeh)
             for (raw in buildTetPathFloraBitmaps()) {
+                val blurred = boxBlurBitmap(raw, radius = 3)
+                rawSharp += raw
+                rawBlurred += blurred
                 sharpBitmaps += raw.asImageBitmap()
-                blurredBitmaps += boxBlurBitmap(raw, radius = 3).asImageBitmap()
+                blurredBitmaps += blurred.asImageBitmap()
             }
         } else {
             for (i in ids.indices) {
@@ -451,6 +461,7 @@ object HolidayVectorAtlasCache {
                     else -> 0
                 }
                 val raw = rasterizeRawBitmap(appContext, ids[i], tintArgb, rasterSize, rasterSize, glowArgb) ?: continue
+                rawSharp += raw
                 sharpBitmaps += raw.asImageBitmap()
             }
         }
@@ -464,6 +475,8 @@ object HolidayVectorAtlasCache {
         val atlas = HolidayVectorSpriteAtlas(
             icons = sharpBitmaps,
             blurredIcons = blurredBitmaps,
+            rawIcons = rawSharp,
+            rawBlurredIcons = rawBlurred,
             lanternBody = lanternBody,
             lanternTassel = lanternTassel,
         )
@@ -558,7 +571,7 @@ internal fun rememberHolidayBackdropBitmap(holiday: Holiday, isDark: Boolean): I
 
 private const val VECTOR_POOL_SIZE = 136
 
-private class VectorParticle {
+internal class VectorParticle {
     var active = false
     var isBurst = false
     var holidayOrdinal = 0
@@ -583,7 +596,7 @@ private class VectorParticle {
 /**
  * Smooth fade-in (first 16%) and fade-out (last 24%) envelope for gentle Tet blossoms & Valentine hearts.
  */
-private fun smoothFadeInOut(progress: Float): Float {
+internal fun smoothFadeInOut(progress: Float): Float {
     val p = progress.coerceIn(0f, 1f)
     return when {
         p < 0.16f -> (p / 0.16f)
@@ -592,7 +605,7 @@ private fun smoothFadeInOut(progress: Float): Float {
     }
 }
 
-private fun spawnVectorAmbient(
+internal fun spawnVectorAmbient(
     p: VectorParticle,
     holiday: Holiday,
     iconCount: Int,
@@ -890,11 +903,12 @@ internal fun HolidayVectorOverlayContent(
     playerProgress: () -> Float = { 0f },
 ) {
     val context = LocalContext.current
+    val activity = LocalActivity.current
     val currentPlayerProgress by rememberUpdatedState(playerProgress)
     val activeHoliday by HolidayEngine.effectiveHoliday.collectAsState()
     // When Mochy's native OverlaySurface + StackBodies engine runs interactive Noel snow (API 26+), avoid double snowfall
     if (activeHoliday == Holiday.CHRISTMAS &&
-        android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
         com.mochyy.mochymusic.ui.overlay.Overlay.stage != null
     ) {
         return
@@ -902,9 +916,93 @@ internal fun HolidayVectorOverlayContent(
     val intensity by HolidayEngine.intensity.collectAsState()
     val lifecycleOwner = LocalLifecycleOwner.current
     val windowInfo = LocalWindowInfo.current
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+
+    // On Android 8+ (API 26+), run ALL holiday fireworks & seasonal particles on a dedicated translucent
+    // SurfaceView + HandlerThread so Compose UI & glassRoot NEVER invalidate or re-blur at 90Hz!
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && activity != null) {
+        val lastBurstHoliday = remember { mutableStateOf(Holiday.NONE) }
+        val pendingBurst = remember { mutableStateOf<HolidayBurstEvent?>(null) }
+        val atlasHoliday = if (activeHoliday != Holiday.NONE) activeHoliday else lastBurstHoliday.value
+        val atlas = if (atlasHoliday == Holiday.NEW_YEAR) null else rememberHolidayVectorAtlas(atlasHoliday)
+
+        LaunchedEffect(activeHoliday) {
+            if (activeHoliday == Holiday.NEW_YEAR || activeHoliday == Holiday.TET) {
+                withContext(Dispatchers.Default) { FireworkGlowCache.warmAll() }
+            }
+        }
+
+        // Only mount the translucent SurfaceView while a holiday is active (or a burst was fired)
+        if (activeHoliday == Holiday.NONE && lastBurstHoliday.value == Holiday.NONE) {
+            LaunchedEffect(Unit) {
+                HolidayEngine.bursts.collect { event ->
+                    if (!isReducedMotionEnabled(context) && event.holiday != Holiday.NONE) {
+                        pendingBurst.value = event
+                        lastBurstHoliday.value = event.holiday
+                    }
+                }
+            }
+            return
+        }
+
+        val surface = remember(activity) { HolidayOverlaySurface(activity) }
+
+        DisposableEffect(activity, surface) {
+            val content = activity.findViewById<ViewGroup>(android.R.id.content)
+            content?.addView(
+                surface,
+                ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
+            )
+            onDispose {
+                content?.removeView(surface)
+            }
+        }
+
+        LaunchedEffect(surface, activeHoliday, intensity, isDark, atlas) {
+            surface.configure(activeHoliday, intensity, isDark, atlas)
+            pendingBurst.value?.let { queued ->
+                pendingBurst.value = null
+                surface.postBurst(queued)
+            }
+        }
+
+        LaunchedEffect(surface, lifecycleOwner, windowInfo) {
+            snapshotFlow {
+                val p = currentPlayerProgress().coerceIn(0f, 1f)
+                val active = windowInfo.isWindowFocused &&
+                    lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) &&
+                    p < 0.18f
+                val alpha = if (active) (1f - p / 0.18f).coerceIn(0f, 1f) else 0f
+                (!active) to alpha
+            }.collect { (paused, alpha) ->
+                surface.setOverlayVisibility(paused = paused, alpha = alpha)
+            }
+        }
+
+        LaunchedEffect(surface) {
+            HolidayEngine.tapSparks.collect { pos ->
+                if (!isReducedMotionEnabled(context) && currentPlayerProgress() < 0.18f) {
+                    val holiday = HolidayEngine.effectiveHoliday.value
+                    if (holiday.supportsTapSparks()) {
+                        surface.postTapSpark(pos, forTet = holiday == Holiday.TET)
+                    }
+                }
+            }
+        }
+
+        LaunchedEffect(surface) {
+            HolidayEngine.bursts.collect { event ->
+                if (!isReducedMotionEnabled(context) && event.holiday != Holiday.NONE) {
+                    lastBurstHoliday.value = event.holiday
+                    surface.postBurst(event)
+                }
+            }
+        }
+        return
+    }
+
     val density = LocalDensity.current
     val dpPx = with(density) { 1.dp.toPx() }
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
 
     val pool = remember { Array(VECTOR_POOL_SIZE) { VectorParticle() } }
     val pyroEngine = remember { RealisticFireworkEngine() }
@@ -1189,10 +1287,6 @@ internal fun HolidayVectorOverlayContent(
     }
 
     if (activeHoliday == Holiday.NONE && !hasActiveBursts.value) return
-
-    HighRefreshWhile {
-        currentPlayerProgress() < 0.18f && (activeHoliday != Holiday.NONE || hasActiveBursts.value)
-    }
 
     Canvas(
         modifier = modifier

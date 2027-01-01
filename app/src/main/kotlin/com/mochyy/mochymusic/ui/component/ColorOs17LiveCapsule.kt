@@ -270,17 +270,17 @@ internal fun ColorOs17CoverWaveBadge(
     Box(
         modifier = modifier
             .size(size)
-            .damageBoundary()
             .clip(CircleShape)
             .background(Color(0xFF121214))
             .padding(1.5.dp)
             .clip(CircleShape)
             .background(if (isPlaying) Color(0xFF1DB954) else Color(0xFF34363D)),
     ) {
+        // loopPaint records into its own bounded RenderNode so 22fps EQ animation NEVER invalidates the root window
         Spacer(
             modifier = Modifier
                 .fillMaxSize()
-                .drawBehind {
+                .loopPaint {
                     val barW = this.size.width * 0.14f
                     val gap = this.size.width * 0.11f
                     val maxH = this.size.height * 0.56f
@@ -289,37 +289,39 @@ internal fun ColorOs17CoverWaveBadge(
                     val cy = this.size.height / 2f
                     val cr = CornerRadius(barW / 2f, barW / 2f)
                     val color = Color.White.copy(alpha = if (isPlaying) 0.96f else 0.78f)
-                    val h1: Float
-                    val h2: Float
-                    val h3: Float
-                    if (animate) {
-                        val t = phase.floatValue
-                        h1 = maxH * (0.36f + 0.56f * (0.5f + 0.5f * sin(t * 6.8f)))
-                        h2 = maxH * (0.54f + 0.46f * (0.5f + 0.5f * sin(t * 8.2f + 1.4f)))
-                        h3 = maxH * (0.30f + 0.54f * (0.5f + 0.5f * sin(t * 6.0f + 2.7f)))
-                    } else {
-                        h1 = maxH * 0.42f
-                        h2 = maxH * 0.66f
-                        h3 = maxH * 0.48f
+                    {
+                        val h1: Float
+                        val h2: Float
+                        val h3: Float
+                        if (animate) {
+                            val t = phase.floatValue
+                            h1 = maxH * (0.36f + 0.56f * (0.5f + 0.5f * sin(t * 6.8f)))
+                            h2 = maxH * (0.54f + 0.46f * (0.5f + 0.5f * sin(t * 8.2f + 1.4f)))
+                            h3 = maxH * (0.30f + 0.54f * (0.5f + 0.5f * sin(t * 6.0f + 2.7f)))
+                        } else {
+                            h1 = maxH * 0.42f
+                            h2 = maxH * 0.66f
+                            h3 = maxH * 0.48f
+                        }
+                        drawRoundRect(
+                            color = color,
+                            topLeft = Offset(startX, cy - h1 / 2f),
+                            size = Size(barW, h1),
+                            cornerRadius = cr,
+                        )
+                        drawRoundRect(
+                            color = color,
+                            topLeft = Offset(startX + barW + gap, cy - h2 / 2f),
+                            size = Size(barW, h2),
+                            cornerRadius = cr,
+                        )
+                        drawRoundRect(
+                            color = color,
+                            topLeft = Offset(startX + (barW + gap) * 2f, cy - h3 / 2f),
+                            size = Size(barW, h3),
+                            cornerRadius = cr,
+                        )
                     }
-                    drawRoundRect(
-                        color = color,
-                        topLeft = Offset(startX, cy - h1 / 2f),
-                        size = Size(barW, h1),
-                        cornerRadius = cr,
-                    )
-                    drawRoundRect(
-                        color = color,
-                        topLeft = Offset(startX + barW + gap, cy - h2 / 2f),
-                        size = Size(barW, h2),
-                        cornerRadius = cr,
-                    )
-                    drawRoundRect(
-                        color = color,
-                        topLeft = Offset(startX + (barW + gap) * 2f, cy - h3 / 2f),
-                        size = Size(barW, h3),
-                        cornerRadius = cr,
-                    )
                 },
         )
     }
@@ -551,7 +553,8 @@ internal fun ColorOs17CollapsedLiveRow(
                         glassState = glassState,
                         accentWash = accentWash,
                         pureBlack = pureBlack,
-                        obscured = obscured,
+                        // Skip offscreen blur/AGSL while this orb is still hidden at alpha=0f during fold < 1
+                        obscured = { obscured() || fold() < 0.999f },
                         drawShadow = moduleGlass?.shadow != false,
                         drawOutline = moduleGlass?.outline != false,
                         onTap = onExpand,
@@ -585,7 +588,7 @@ internal fun ColorOs17CollapsedLiveRow(
                         glassState = glassState,
                         accentWash = accentWash,
                         pureBlack = pureBlack,
-                        obscured = obscured,
+                        obscured = { obscured() || fold() <= 0.005f },
                         drawShadow = moduleGlass?.shadow != false && collapsedMode != MiniCollapsedMode.EDGE_TO_EDGE_BAR,
                         drawOutline = moduleGlass?.outline != false,
                         onExpand = onExpand,
@@ -614,7 +617,8 @@ internal fun ColorOs17CollapsedLiveRow(
                         glassState = glassState,
                         accentWash = accentWash,
                         pureBlack = pureBlack,
-                        obscured = obscured,
+                        // Skip offscreen blur/AGSL while this right orb is faded out during fold <= 0.08
+                        obscured = { obscured() || fold() <= 0.08f },
                         drawShadow = moduleGlass?.shadow != false,
                         drawOutline = moduleGlass?.outline != false,
                         onTap = {
@@ -1387,10 +1391,10 @@ private fun LiveCapsuleProgressBar(
         }
     }
 
+    // loopPaint keeps 4Hz playback progress ticks inside this bounded RenderNode without dirtying the root window
     Spacer(
         modifier = modifier
-            .damageBoundary()
-            .drawWithCache {
+            .loopPaint {
                 val baseAccent = fallbackAccent ?: Color(0xFF8AB4F8)
                 val progressFillBrush = Brush.horizontalGradient(
                     0f to baseAccent.copy(alpha = 0.16f),
@@ -1410,7 +1414,7 @@ private fun LiveCapsuleProgressBar(
                     else -> 28.dp.toPx()
                 }
                 val cap = if (miniStyle == MiniPlayerStyle.YOUTUBE_MUSIC_BAR) StrokeCap.Butt else StrokeCap.Round
-                onDrawBehind {
+                {
                     val frac = fractionState.floatValue.coerceIn(0f, 1f)
                     if (miniStyle == MiniPlayerStyle.PROGRESS_FILL) {
                         if (frac > 0.002f) {
@@ -1419,33 +1423,34 @@ private fun LiveCapsuleProgressBar(
                                 drawRect(brush = progressFillBrush)
                             }
                         }
-                        return@onDrawBehind
-                    }
-                    val y = size.height - strokePx / 2f
-                    val trackW = (size.width - insetPx * 2f).coerceAtLeast(0f)
-                    if (trackW <= 0f) return@onDrawBehind
-                    val start = Offset(insetPx, y)
-                    drawLine(
-                        color = Color.White.copy(alpha = 0.16f),
-                        start = start,
-                        end = Offset(insetPx + trackW, y),
-                        strokeWidth = strokePx,
-                        cap = cap,
-                    )
-                    if (frac > 0.002f) {
-                        val fillTint = when (miniStyle) {
-                            MiniPlayerStyle.YOUTUBE_MUSIC_BAR -> Color(0xFFFF0033)
-                            MiniPlayerStyle.SPOTIFY_BAR -> Color.White
-                            MiniPlayerStyle.VINYL_SPIN -> Color(0xFFE6C27A)
-                            else -> currentAccentWash?.invoke()?.takeIf { it.alpha > 0.02f } ?: fallbackAccent ?: Color.White
+                    } else {
+                        val y = size.height - strokePx / 2f
+                        val trackW = (size.width - insetPx * 2f).coerceAtLeast(0f)
+                        if (trackW > 0f) {
+                            val start = Offset(insetPx, y)
+                            drawLine(
+                                color = Color.White.copy(alpha = 0.16f),
+                                start = start,
+                                end = Offset(insetPx + trackW, y),
+                                strokeWidth = strokePx,
+                                cap = cap,
+                            )
+                            if (frac > 0.002f) {
+                                val fillTint = when (miniStyle) {
+                                    MiniPlayerStyle.YOUTUBE_MUSIC_BAR -> Color(0xFFFF0033)
+                                    MiniPlayerStyle.SPOTIFY_BAR -> Color.White
+                                    MiniPlayerStyle.VINYL_SPIN -> Color(0xFFE6C27A)
+                                    else -> currentAccentWash?.invoke()?.takeIf { it.alpha > 0.02f } ?: fallbackAccent ?: Color.White
+                                }
+                                drawLine(
+                                    color = fillTint.copy(alpha = 0.92f),
+                                    start = start,
+                                    end = Offset(insetPx + trackW * frac, y),
+                                    strokeWidth = strokePx,
+                                    cap = cap,
+                                )
+                            }
                         }
-                        drawLine(
-                            color = fillTint.copy(alpha = 0.92f),
-                            start = start,
-                            end = Offset(insetPx + trackW * frac, y),
-                            strokeWidth = strokePx,
-                            cap = cap,
-                        )
                     }
                 }
             },
@@ -1520,14 +1525,41 @@ private fun ColorOs17GlassOrb(
                     .border(0.7.dp, Color.White.copy(alpha = 0.12f), orbShape),
             )
         } else {
-            FrostedChromeGlass(
-                state = glassState,
-                pureBlack = pureBlack,
-                accentWash = accentWash,
-                modifier = Modifier.fillMaxSize().clip(orbShape),
-                fallbackBlur = true,
-                obscured = obscured,
-            )
+            // On LOW blur tier (mid-range GPUs), avoid running 2 extra full-screen glassRoot replays + AGSL shaders
+            // on these tiny 50dp side orbs while scrolling; keep a sleek optical specular obsidian orb instead
+            val useLiveOrbBlur = LocalBlurQuality.current != com.mochyy.mochymusic.constants.BlurQuality.LOW
+            if (useLiveOrbBlur) {
+                FrostedChromeGlass(
+                    state = glassState,
+                    pureBlack = pureBlack,
+                    accentWash = accentWash,
+                    modifier = Modifier.fillMaxSize().clip(orbShape),
+                    fallbackBlur = true,
+                    obscured = obscured,
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(orbShape)
+                        .drawWithCache {
+                            val base = if (pureBlack) Color(0xE008080A) else Color(0xDE16161A)
+                            val sheen = Brush.verticalGradient(
+                                0f to Color.White.copy(alpha = 0.22f),
+                                0.45f to Color.White.copy(alpha = 0.04f),
+                                1f to Color.White.copy(alpha = 0.08f),
+                            )
+                            onDrawBehind {
+                                drawRect(base)
+                                val wash = accentWash?.invoke()
+                                if (wash != null && wash.alpha > 0.01f) {
+                                    drawRect(wash.copy(alpha = wash.alpha * 0.45f))
+                                }
+                                drawRect(brush = sheen)
+                            }
+                        },
+                )
+            }
             Box(
                 modifier = Modifier
                     .fillMaxSize()

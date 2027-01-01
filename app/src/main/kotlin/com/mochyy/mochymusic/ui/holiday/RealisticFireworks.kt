@@ -5,6 +5,9 @@
 package com.mochyy.mochymusic.ui.holiday
 
 import android.graphics.Bitmap
+import android.graphics.Canvas as AndroidCanvas
+import android.graphics.Paint as AndroidPaint
+import android.graphics.RectF as AndroidRectF
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
@@ -12,6 +15,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import kotlin.math.PI
@@ -104,10 +108,12 @@ private val PyroPalettes: Array<PyroPalette> = arrayOf(
  * (zero per-frame shader/Brush or ConcurrentHashMap lookups inside the 90fps spark draw loop).
  */
 internal object FireworkGlowCache {
+    private val bloomBitmaps = arrayOfNulls<Bitmap>(PyroPalettes.size)
+    private val haloBitmaps = arrayOfNulls<Bitmap>(PyroPalettes.size)
     private val blooms = arrayOfNulls<ImageBitmap>(PyroPalettes.size)
     private val halos = arrayOfNulls<ImageBitmap>(PyroPalettes.size)
 
-    private fun bakeGaussianSprite(sizePx: Int, rgbColor: Int, sharpness: Float): ImageBitmap {
+    private fun bakeGaussianBitmap(sizePx: Int, rgbColor: Int, sharpness: Float): Bitmap {
         val pixels = IntArray(sizePx * sizePx)
         val r = (rgbColor ushr 16) and 0xFF
         val g = (rgbColor ushr 8) and 0xFF
@@ -134,15 +140,32 @@ internal object FireworkGlowCache {
         }
         val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
         bmp.setPixels(pixels, 0, sizePx, 0, 0, sizePx, sizePx)
-        return bmp.asImageBitmap()
+        return bmp
+    }
+
+    fun getBloomBitmap(paletteIndex: Int): Bitmap {
+        val idx = paletteIndex.coerceIn(0, PyroPalettes.lastIndex)
+        bloomBitmaps[idx]?.let { return it }
+        return synchronized(bloomBitmaps) {
+            bloomBitmaps[idx] ?: bakeGaussianBitmap(sizePx = 72, rgbColor = PyroPalettes[idx].bloomArgb, sharpness = 4.2f)
+                .also { bloomBitmaps[idx] = it }
+        }
+    }
+
+    fun getStarHaloBitmap(paletteIndex: Int): Bitmap {
+        val idx = paletteIndex.coerceIn(0, PyroPalettes.lastIndex)
+        haloBitmaps[idx]?.let { return it }
+        return synchronized(haloBitmaps) {
+            haloBitmaps[idx] ?: bakeGaussianBitmap(sizePx = 32, rgbColor = PyroPalettes[idx].bloomArgb, sharpness = 5.4f)
+                .also { haloBitmaps[idx] = it }
+        }
     }
 
     fun getBloom(paletteIndex: Int): ImageBitmap {
         val idx = paletteIndex.coerceIn(0, PyroPalettes.lastIndex)
         blooms[idx]?.let { return it }
         return synchronized(blooms) {
-            blooms[idx] ?: bakeGaussianSprite(sizePx = 72, rgbColor = PyroPalettes[idx].bloomArgb, sharpness = 4.2f)
-                .also { blooms[idx] = it }
+            blooms[idx] ?: getBloomBitmap(idx).asImageBitmap().also { blooms[idx] = it }
         }
     }
 
@@ -150,21 +173,22 @@ internal object FireworkGlowCache {
         val idx = paletteIndex.coerceIn(0, PyroPalettes.lastIndex)
         halos[idx]?.let { return it }
         return synchronized(halos) {
-            halos[idx] ?: bakeGaussianSprite(sizePx = 32, rgbColor = PyroPalettes[idx].bloomArgb, sharpness = 5.4f)
-                .also { halos[idx] = it }
+            halos[idx] ?: getStarHaloBitmap(idx).asImageBitmap().also { halos[idx] = it }
         }
     }
 
     fun warmAll() {
         for (i in PyroPalettes.indices) {
-            getBloom(i)
-            getStarHalo(i)
+            getBloomBitmap(i)
+            getStarHaloBitmap(i)
         }
     }
 
     fun clear() {
         synchronized(blooms) { blooms.fill(null) }
         synchronized(halos) { halos.fill(null) }
+        synchronized(bloomBitmaps) { bloomBitmaps.fill(null) }
+        synchronized(haloBitmaps) { haloBitmaps.fill(null) }
     }
 }
 
@@ -1038,6 +1062,206 @@ internal class RealisticFireworkEngine(
                     center = Offset(p.x, p.y),
                     blendMode = blend,
                 )
+            }
+        }
+    }
+
+    // Pre-allocated native Paints & RectF for zero-GC off-UI-thread SurfaceView hardware rendering
+    private val nativeLinePaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+        style = AndroidPaint.Style.STROKE
+        strokeCap = AndroidPaint.Cap.ROUND
+    }
+    private val nativeFillPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+        style = AndroidPaint.Style.FILL
+    }
+    private val nativeBmpPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG or AndroidPaint.FILTER_BITMAP_FLAG)
+    private val nativeDstRect = AndroidRectF()
+
+    private fun argbWithAlpha(rgbArgb: Int, alpha: Float): Int {
+        val a = (alpha * 255f).roundToInt().coerceIn(0, 255)
+        return (a shl 24) or (rgbArgb and 0x00FFFFFF)
+    }
+
+    /**
+     * Zero-allocation native android.graphics.Canvas renderer executed on HolidayOverlaySurface's
+     * dedicated HandlerThread so Compose UI & glassRoot NEVER repaint for fireworks.
+     */
+    fun drawNative(
+        canvas: AndroidCanvas,
+        dpPx: Float,
+        isDark: Boolean,
+        drawAmbientEmbers: Boolean,
+        alphaScale: Float = 1f,
+    ) {
+        if (alphaScale <= 0.01f) return
+        val alphaBoost = (if (isDark) 1.0f else 0.92f) * alphaScale
+        val linePaint = nativeLinePaint
+        val fillPaint = nativeFillPaint
+        val bmpPaint = nativeBmpPaint
+        val dst = nativeDstRect
+
+        // 1. Subtle ambient golden champagne dust & soft distant bokeh
+        if (drawAmbientEmbers) {
+            for (e in embers) {
+                if (!e.active) continue
+                val progress = (e.life / e.maxLife).coerceIn(0f, 1f)
+                val env = when {
+                    progress < 0.20f -> progress / 0.20f
+                    progress > 0.72f -> (1f - progress) / 0.28f
+                    else -> 1f
+                }
+                val twinkle = 0.42f + 0.58f * abs(sin(timeSec * e.freq + e.phase))
+                val pal = PyroPalettes[e.paletteIndex]
+                if (e.isBokeh) {
+                    val a = (env * twinkle * (if (isDark) 0.22f else 0.14f) * alphaScale).coerceIn(0f, 1f)
+                    if (a > 0.01f) {
+                        val sprite = FireworkGlowCache.getStarHaloBitmap(e.paletteIndex)
+                        val half = e.radiusDp * 1.6f * dpPx
+                        dst.set(e.x - half, e.y - half, e.x + half, e.y + half)
+                        bmpPaint.alpha = (a * 255f).roundToInt().coerceIn(0, 255)
+                        canvas.drawBitmap(sprite, null, dst, bmpPaint)
+                    }
+                } else {
+                    val a = (env * twinkle * (if (isDark) 0.65f else 0.52f) * alphaScale).coerceIn(0f, 1f)
+                    if (a > 0.01f) {
+                        fillPaint.color = argbWithAlpha((if (isDark) pal.midDark else pal.midLight).toArgb(), a)
+                        canvas.drawCircle(e.x, e.y, e.radiusDp * dpPx, fillPaint)
+                    }
+                }
+            }
+        }
+
+        // 2. Soft optical Gaussian sky blooms behind detonations
+        for (b in blooms) {
+            if (!b.active) continue
+            val t = (b.age / b.duration).coerceIn(0f, 1f)
+            val envelope = if (t < 0.12f) {
+                t / 0.12f
+            } else {
+                val u = (t - 0.12f) / 0.88f
+                (1f - u) * (1f - u) * (1f - u * 0.4f)
+            }
+            val a = (envelope * b.peakAlpha * (if (isDark) 1.0f else 0.55f) * alphaScale).coerceIn(0f, 1f)
+            if (a <= 0.008f) continue
+            val radius = b.maxRadius * (0.28f + 0.72f * (1f - (1f - t) * (1f - t)))
+            val bloomBmp = FireworkGlowCache.getBloomBitmap(b.paletteIndex)
+            dst.set(b.x - radius, b.y - radius, b.x + radius, b.y + radius)
+            bmpPaint.alpha = (a * 255f).roundToInt().coerceIn(0, 255)
+            canvas.drawBitmap(bloomBmp, null, dst, bmpPaint)
+
+            if (t < 0.18f && isDark) {
+                val hotA = ((1f - t / 0.18f) * 0.72f * alphaScale).coerceIn(0f, 1f)
+                val halfCore = radius * 0.22f
+                val coreBmp = FireworkGlowCache.getStarHaloBitmap(3)
+                dst.set(b.x - halfCore, b.y - halfCore, b.x + halfCore, b.y + halfCore)
+                bmpPaint.alpha = (hotA * 255f).roundToInt().coerceIn(0, 255)
+                canvas.drawBitmap(coreBmp, null, dst, bmpPaint)
+            }
+        }
+
+        // 3. Rising comet shells (delicate upward golden rocket streaks)
+        for (s in shells) {
+            if (!s.active || s.trailCount < 2) continue
+            val pal = PyroPalettes[s.paletteIndex]
+            val coreRgb = (if (isDark) pal.coreDark else pal.coreLight).toArgb()
+            val tailRgb = (if (isDark) pal.tailDark else pal.tailLight).toArgb()
+            val count = s.trailCount
+            val oldestIdx = (s.trailHead - count + 1 + PYRO_TRAIL_LEN) % PYRO_TRAIL_LEN
+            for (k in 0 until count - 1) {
+                val i0 = (oldestIdx + k) % PYRO_TRAIL_LEN
+                val i1 = (oldestIdx + k + 1) % PYRO_TRAIL_LEN
+                val u = (k + 1).toFloat() / (count - 1).toFloat()
+                linePaint.color = argbWithAlpha(if (u > 0.72f) coreRgb else tailRgb, u * u * 0.78f * alphaScale)
+                linePaint.strokeWidth = (0.55f + u * 1.15f) * dpPx
+                canvas.drawLine(s.trailX[i0], s.trailY[i0], s.trailX[i1], s.trailY[i1], linePaint)
+            }
+            val headBmp = FireworkGlowCache.getStarHaloBitmap(s.paletteIndex)
+            val halfH = 5f * dpPx
+            dst.set(s.x - halfH, s.y - halfH, s.x + halfH, s.y + halfH)
+            bmpPaint.alpha = ((if (isDark) 0.72f else 0.45f) * alphaScale * 255f).roundToInt().coerceIn(0, 255)
+            canvas.drawBitmap(headBmp, null, dst, bmpPaint)
+            fillPaint.color = argbWithAlpha(if (isDark) 0xFFFFFEF8.toInt() else coreRgb, alphaScale)
+            canvas.drawCircle(s.x, s.y, 1.4f * dpPx, fillPaint)
+        }
+
+        // 4. Tapered multi-segment 3D pyrotechnic spark trails + soft glowing star heads
+        for (p in sparks) {
+            if (!p.active) continue
+            val lifeFrac = (p.age / p.maxLife).coerceIn(0f, 1f)
+            val baseEnv = (1f - lifeFrac * lifeFrac).coerceIn(0f, 1f)
+            val strobe = if (p.strobeFreq > 0f && lifeFrac > 0.34f) {
+                val flick = 0.25f + 0.75f * abs(sin(timeSec * p.strobeFreq + p.strobePhase))
+                val w = ((lifeFrac - 0.34f) / 0.24f).coerceIn(0f, 1f)
+                1f - w + w * flick
+            } else 1f
+
+            val sparkAlpha = (baseEnv * strobe * p.depthScale * alphaBoost).coerceIn(0f, 1f)
+            if (sparkAlpha <= 0.015f) continue
+
+            val pal = PyroPalettes[p.paletteIndex]
+            val coreRgb = (if (isDark) pal.coreDark else pal.coreLight).toArgb()
+            val midRgb = (if (isDark) pal.midDark else pal.midLight).toArgb()
+            val tailRgb = (if (isDark) pal.tailDark else pal.tailLight).toArgb()
+
+            if (p.isGlitter) {
+                val r = (p.widthDp * (0.6f + 0.5f * (1f - lifeFrac))) * dpPx
+                fillPaint.color = argbWithAlpha(midRgb, sparkAlpha * 0.92f)
+                canvas.drawCircle(p.x, p.y, r, fillPaint)
+                continue
+            }
+
+            val count = p.trailCount
+            if (count >= 1) {
+                val oldestIdx = (p.trailHead - count + 1 + PYRO_TRAIL_LEN) % PYRO_TRAIL_LEN
+                val totalSegs = count
+                for (k in 0 until totalSegs) {
+                    val i0 = (oldestIdx + k) % PYRO_TRAIL_LEN
+                    val x0 = p.trailX[i0]
+                    val y0 = p.trailY[i0]
+                    val x1: Float
+                    val y1: Float
+                    if (k < count - 1) {
+                        val i1 = (oldestIdx + k + 1) % PYRO_TRAIL_LEN
+                        x1 = p.trailX[i1]
+                        y1 = p.trailY[i1]
+                    } else {
+                        x1 = p.x
+                        y1 = p.y
+                    }
+                    if (abs(x1 - x0) + abs(y1 - y0) < 0.25f) continue
+
+                    val u = (k + 1).toFloat() / totalSegs.toFloat()
+                    val segRgb = when {
+                        u > 0.78f && lifeFrac < 0.65f -> coreRgb
+                        u > 0.36f -> midRgb
+                        else -> tailRgb
+                    }
+                    val segAlpha = (sparkAlpha * (0.10f + 0.86f * u * u)).coerceIn(0f, 1f)
+                    val segWidth = (p.widthDp * (0.24f + 0.86f * u) * (1f - lifeFrac * 0.38f)).coerceAtLeast(0.32f) * dpPx
+
+                    if (isDark && k == totalSegs - 1 && sparkAlpha > 0.24f) {
+                        linePaint.color = argbWithAlpha(midRgb, (segAlpha * 0.28f).coerceIn(0f, 0.38f))
+                        linePaint.strokeWidth = segWidth * 2.5f
+                        canvas.drawLine(x0, y0, x1, y1, linePaint)
+                    }
+
+                    linePaint.color = argbWithAlpha(segRgb, segAlpha)
+                    linePaint.strokeWidth = segWidth
+                    canvas.drawLine(x0, y0, x1, y1, linePaint)
+                }
+            }
+
+            if (sparkAlpha > 0.14f) {
+                if (sparkAlpha > 0.24f) {
+                    val headHaloR = (p.widthDp * (3.6f + 2.2f * (1f - lifeFrac))) * dpPx
+                    val haloBmp = FireworkGlowCache.getStarHaloBitmap(p.paletteIndex)
+                    dst.set(p.x - headHaloR, p.y - headHaloR, p.x + headHaloR, p.y + headHaloR)
+                    bmpPaint.alpha = ((sparkAlpha * (if (isDark) 0.50f else 0.22f)).coerceIn(0f, 1f) * 255f).roundToInt()
+                    canvas.drawBitmap(haloBmp, null, dst, bmpPaint)
+                }
+                fillPaint.color = argbWithAlpha(coreRgb, (sparkAlpha * 0.96f).coerceIn(0f, 1f))
+                val r = (p.widthDp * 0.78f * (1f - lifeFrac * 0.32f)).coerceAtLeast(0.55f) * dpPx
+                canvas.drawCircle(p.x, p.y, r, fillPaint)
             }
         }
     }

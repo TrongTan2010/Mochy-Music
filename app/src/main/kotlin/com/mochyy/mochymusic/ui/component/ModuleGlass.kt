@@ -121,12 +121,16 @@ internal fun ModuleChromeGlass(
     val accent = androidx.compose.material3.MaterialTheme.colorScheme.primary.toArgb()
     val quality = LocalBlurQuality.current
     val low = quality == BlurQuality.LOW
-    // low quality blurs a little less, the shader hears the quality and can skip its own extras
-    val blurPx = with(density) { blurDp.dp.toPx() } * (if (low) 0.7f else 1f)
-    // downscale blurred AGSL glass to 1/2 resolution (4x fewer GPU pixels) on LOW and MEDIUM tiers so 90Hz scrolling stays locked
-    val downscale = if (quality != BlurQuality.HIGH && blurPx > 2f) 2 else 1
-    // tight bleed margin: covers full refraction reach + blur support without inflating GPU render targets 2.5x taller than the bar
-    val margin = ceil(with(density) { glass.marginDp.dp.toPx() } + blurPx * (if (low) 1.15f else 1.5f) + 2f).toInt()
+    // low quality softens blur slightly and keeps shader fast on mid-range GPUs
+    val blurPx = with(density) { blurDp.dp.toPx() } * (if (low) 0.58f else 1f)
+    // downscale AGSL glass to 1/2 resolution (4x fewer GPU pixels) on LOW (always) and MEDIUM (when blurred)
+    val downscale = if (low || (quality != BlurQuality.HIGH && blurPx > 2f)) 2 else 1
+    // on LOW keep bleed minimal (4dp AA safety pad like GlassPillBackground) so off-bar GPU area drops another ~50%
+    val margin = if (low) {
+        ceil(with(density) { 4.dp.toPx() }).toInt()
+    } else {
+        ceil(with(density) { glass.marginDp.dp.toPx() } + blurPx * 1.4f + 2f).toInt()
+    }
     val chrome = (if (pureBlack) Color.Black else GlassChromeColor).toArgb()
     var relPosition by remember(state) { mutableStateOf(Offset.Zero) }
     val ownCoords = remember { arrayOfNulls<LayoutCoordinates>(1) }

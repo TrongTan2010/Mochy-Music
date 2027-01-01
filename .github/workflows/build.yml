@@ -147,19 +147,22 @@ jobs:
           set -euo pipefail
           mkdir -p release-assets
           ARM64_APK=$(ls app/build/outputs/apk/arm64Foss/release/*.apk | head -n 1)
-          cp "$ARM64_APK" release-assets/MochyMusic-v1.10.16_arm64-v8a.apk
+          cp "$ARM64_APK" release-assets/MochyMusic-v1.10.17_arm64-v8a.apk
           cp apk-generated/packs/mochy-spotify.mochypck release-assets/mochy-spotify.mochypck
           cp apk-generated/packs/mochy-soundcloud.mochypck release-assets/mochy-soundcloud.mochypck
-          TAG="v1.10.16"
-          TITLE="Mochy Music v1.10.16 (Sửa crash khởi động v1.10.15 + giữ trọn bộ tối ưu 90 FPS)"
-          NOTES="Mochy Music v1.10.16 (${GITHUB_SHA::8}) — Sửa ngay lỗi crash ngay khi mở app trên v1.10.15 và giữ nguyên toàn bộ tối ưu 90 FPS:
+          TAG="v1.10.17"
+          TITLE="Mochy Music v1.10.17 (Đưa toàn bộ pháo hoa/hiệu ứng lễ sang SurfaceView luồng riêng + loopPaint + cắt 4→1 lớp kính khi cuộn = 90 FPS thật)"
+          NOTES="Mochy Music v1.10.17 (${GITHUB_SHA::8}) — Diệt tận gốc 4 điểm nghẽn làm lag trên máy 90Hz:
 
-          • SỬA CRASH KHỞI ĐỘNG (ColorOs17LiveCapsule):
-            - Khôi phục rememberAsyncImagePainter cho icon tab ở ColorOs17GlassOrb (vì R.raw.home_filled / R.raw.search / R.raw.lib_fill là file SVG trong res/raw, gọi painterResource trực tiếp gây crash ngay lập tức khi dựng thanh điều hướng).
-          • SỬA CẮT KHUNG KÍNH LIQUID GLASS (ModuleGlass):
-            - Đưa damageBoundary lên container full-size trước downscaledLayout để lớp kính downscale 2× hiển thị trọn khung thay vì bị cắt góc.
-            - Bọc runCatching cho ModuleGlassShaderCache.shaderFor và đơn giản hóa cú pháp AGSL roundedBoxGrad để an toàn tuyệt đối trên mọi GPU Android 10–16.
-          • Giữ trọn toàn bộ tối ưu 90 FPS (khóa 90Hz/120Hz, bỏ lệch nhịp 90→45fps, Liquid Glass nhẹ GPU 4×–10×, pháo hoa 3D lock-free) & giữ cố định versionCode = 11002."
+          • TÁCH TOÀN BỘ PHÁO HOA & HIỆU ỨNG MÙA SANG SURFACEVIEW LUỒNG RIÊNG (HolidayOverlaySurface):
+            - Trước đây HolidayOverlay vẽ Canvas Compose toàn màn hình 90 lần/giây ngay trên MainActivity, ép Compose vẽ lại toàn bộ cửa sổ, ghi lại glassRoot và blur/AGSL lại mọi thanh kính 90 lần/giây.
+            - Nay pháo hoa 3D & hoa lá Tết chạy trên SurfaceView trong suốt luồng HandlerThread riêng ở mật độ tối ưu (y hệt kiến trúc tuyết gốc của Mochy): 0ms lên luồng UI Compose, 0 lần kích hoạt ghi lại glassRoot khi cuộn.
+          • CHUYỂN BADGE SÓNG NHẠC & THANH TIẾN TRÌNH MINI CAPSULE SANG loopPaint:
+            - ColorOs17CoverWaveBadge & LiveCapsuleProgressBar ghi vào RenderNode cục bộ riêng thay vì làm bẩn toàn cửa sổ 22 lần/giây mỗi khi phát nhạc.
+          • CẮT TỪ 4 LỚP KÍNH BLUR/AGSL CÙNG LÚC XUỐNG CÒN 1 LỚP KHI CUỘN:
+            - Tắt blur/AGSL cho các thành phần đang ẩn (alpha=0) trong AppNavigation và ColorOs17CollapsedLiveRow; 2 nút orb nhỏ 50dp trên GPU tầm trung dùng kính obsidian ánh viền siêu nhẹ thay vì chạy thêm 2 lần replay toàn màn hình.
+            - Thu gọn bleed margin xuống 4dp + downscale 2× cho ModuleChromeGlass và 1/4 độ phân giải cho ProgressiveBlur thanh trên ở mức LOW.
+          • Giữ cố định versionCode = 11002 để cài đè/hạ cấp thẳng không mất dữ liệu."
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \
             --title "$TITLE" \
             --notes "$NOTES"

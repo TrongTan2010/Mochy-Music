@@ -445,7 +445,12 @@ fun AppNavigationBar(
                         accentWash = accentWash,
                         modifier = Modifier.fillMaxSize(),
                         pill = liveGlassPill,
-                        obscured = obscured,
+                        // Stop replaying/blurring the full-width dock glass once collapsed into the live capsule row
+                        obscured = {
+                            obscured() ||
+                                (mergesMini && !hasCollapsedLeftOrb && compactFold() >= 0.72f) ||
+                                (mergesMini && hasCollapsedLeftOrb && compactFold() >= 0.999f)
+                        },
                     )
                     if (dockLamp != null) {
                         Spacer(Modifier.fillMaxSize().litBy(dockLamp))

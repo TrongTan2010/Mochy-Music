@@ -197,10 +197,12 @@ half4 main(float2 p) {
         color = float4(content.eval(safeClamp(p + offset, size)));
     }
 
-    // Subtle vibrancy preservation so refracted album art looks alive inside the glass
+    // Subtle vibrancy preservation (full quality); on low tier skip extra saturation mix to save GPU ALU
     float luma = dot(color.rgb, float3(0.2126, 0.7152, 0.0722));
-    float sat = mix(1.06, 1.36, ref * (1.0 - fr * 0.55));
-    color.rgb = clamp(mix(float3(luma), color.rgb, sat), 0.0, 1.0);
+    if (quality > 0.5) {
+        float sat = mix(1.06, 1.36, ref * (1.0 - fr * 0.55));
+        color.rgb = clamp(mix(float3(luma), color.rgb, sat), 0.0, 1.0);
+    }
 
     // Adaptive luminance-aware obsidian glass absorption:
     // stays whisper-thin over OLED black, automatically deepens over bright covers so white icons stay crisp
@@ -213,20 +215,18 @@ half4 main(float2 p) {
 
     // Dual-angle physical Fresnel specular rim (pre-normalized studio top-left key light + bottom-right bounce)
     float u2 = u * u;
-    float fresnelBody = u2 * u * (0.14 + 0.16 * ref) * (1.0 - fr * 0.35);
     float hairline = 1.0 - smoothstep(0.0, 1.35 * density, -d);
     float keyLight = clamp(dot(n, float2(-0.5844, -0.8115)) * 0.5 + 0.5, 0.0, 1.0);
     float bounceLight = clamp(dot(n, float2(0.5844, 0.8115)) * 0.5 + 0.5, 0.0, 1.0);
-    float key2 = keyLight * keyLight;
-    float bounce2 = bounceLight * bounceLight;
-    float angular = 0.20 + 0.82 * key2 + 0.44 * bounce2 * sqrt(max(bounceLight, 0.0001));
+    float angular = 0.20 + 0.82 * (keyLight * keyLight) + 0.44 * (bounceLight * bounceLight);
     float sceneEnergy = 0.72 + 0.28 * luma;
+    float fresnelBody = quality > 0.5 ? (u2 * u * (0.14 + 0.16 * ref) * (1.0 - fr * 0.35)) : 0.0;
     float rimGlow = clamp((hairline * rimStrength * angular + fresnelBody * (0.55 + 0.45 * angular)) * sceneEnergy * (1.0 + 0.22 * press + 0.38 * morph), 0.0, 0.92);
 
     // Top convex specular sheen + delicate lower internal caustic catchlight
     float down = clamp((local.y + box.y) / max(box.y * 2.0, 1.0), 0.0, 1.0);
     float topSheen = sheenStrength * (1.0 - smoothstep(0.0, 0.40, down)) * (1.0 - u * 0.35);
-    float bottomCaustic = 0.055 * (1.0 - fr * 0.65) * u2 * smoothstep(0.52, 1.0, down) * (0.6 + 0.4 * ref);
+    float bottomCaustic = quality > 0.5 ? (0.055 * (1.0 - fr * 0.65) * u2 * smoothstep(0.52, 1.0, down) * (0.6 + 0.4 * ref)) : 0.0;
 
     color.rgb = mix(color.rgb, float3(color.a), rimGlow) + (topSheen + bottomCaustic) * color.a;
 
