@@ -1066,16 +1066,22 @@ internal class RealisticFireworkEngine(
         }
     }
 
-    // Pre-allocated native Paints & RectF for zero-GC off-UI-thread SurfaceView hardware rendering
-    private val nativeLinePaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
-        style = AndroidPaint.Style.STROKE
-        strokeCap = AndroidPaint.Cap.ROUND
+    // Lazily pre-allocated native Paints & RectF (keeps constructor 100% pure-JVM testable while zero-GC per frame on Android)
+    private val nativeLinePaint by lazy(LazyThreadSafetyMode.NONE) {
+        AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+            style = AndroidPaint.Style.STROKE
+            strokeCap = AndroidPaint.Cap.ROUND
+        }
     }
-    private val nativeFillPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
-        style = AndroidPaint.Style.FILL
+    private val nativeFillPaint by lazy(LazyThreadSafetyMode.NONE) {
+        AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+            style = AndroidPaint.Style.FILL
+        }
     }
-    private val nativeBmpPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG or AndroidPaint.FILTER_BITMAP_FLAG)
-    private val nativeDstRect = AndroidRectF()
+    private val nativeBmpPaint by lazy(LazyThreadSafetyMode.NONE) {
+        AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG or AndroidPaint.FILTER_BITMAP_FLAG)
+    }
+    private val nativeDstRect by lazy(LazyThreadSafetyMode.NONE) { AndroidRectF() }
 
     private fun argbWithAlpha(rgbArgb: Int, alpha: Float): Int {
         val a = (alpha * 255f).roundToInt().coerceIn(0, 255)
