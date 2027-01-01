@@ -289,7 +289,7 @@ internal fun ColorOs17CoverWaveBadge(
                     val cy = this.size.height / 2f
                     val cr = CornerRadius(barW / 2f, barW / 2f)
                     val color = Color.White.copy(alpha = if (isPlaying) 0.96f else 0.78f)
-                    {
+                    return@loopPaint {
                         val h1: Float
                         val h2: Float
                         val h3: Float
@@ -1414,7 +1414,7 @@ private fun LiveCapsuleProgressBar(
                     else -> 28.dp.toPx()
                 }
                 val cap = if (miniStyle == MiniPlayerStyle.YOUTUBE_MUSIC_BAR) StrokeCap.Butt else StrokeCap.Round
-                {
+                return@loopPaint {
                     val frac = fractionState.floatValue.coerceIn(0f, 1f)
                     if (miniStyle == MiniPlayerStyle.PROGRESS_FILL) {
                         if (frac > 0.002f) {
