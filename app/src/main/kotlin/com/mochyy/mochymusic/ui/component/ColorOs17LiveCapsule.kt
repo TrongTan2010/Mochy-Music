@@ -443,7 +443,31 @@ internal class ColorOs17MiniOrigin(
     val height: Float,
 )
 
-/** Keeps the built-in 4 tabs laid out at full bar width while the pill narrows around the active tab. */
+/**
+ * Computes the continuous horizontal offset that glides the active tab from its normal full-width
+ * slot (offset = 0 at fold = 0) into the exact center of the shrinking orb (at fold = 1), without
+ * ever teleporting tabs on the first collapse frame or slicing neighboring tabs mid-scroll.
+ */
+internal fun computeBuiltInTabShiftPx(
+    fold: Float,
+    currentWidth: Float,
+    fullWidth: Float,
+    litIndex: Int,
+    tabCount: Int,
+    rowPaddingPx: Float,
+): Int {
+    if (fold <= 0f || fullWidth <= 0f || currentWidth >= fullWidth || tabCount <= 0 || litIndex !in 0 until tabCount) {
+        return 0
+    }
+    val e = smoothstep01(fold)
+    val slot = (fullWidth - rowPaddingPx * 2f) / tabCount
+    val litMiddle = rowPaddingPx + (litIndex + 0.5f) * slot
+    val frac = (litMiddle / fullWidth).coerceIn(0f, 1f)
+    val desiredCenter = lerpFloat(frac * currentWidth, currentWidth * 0.5f, e)
+    return (desiredCenter - litMiddle).roundToInt()
+}
+
+/** Keeps the built-in 4 tabs laid out at full bar width while the pill smoothly narrows around the active tab. */
 internal fun Modifier.keepBuiltInTabsCentered(
     fold: () -> Float,
     fullWidth: IntArray,
@@ -452,15 +476,22 @@ internal fun Modifier.keepBuiltInTabsCentered(
     rowPaddingPx: Float,
 ): Modifier = layout { measurable, constraints ->
     val full = fullWidth[0]
-    if (fold() <= 0f || full <= constraints.maxWidth || tabCount <= 0 || litIndex < 0) {
+    val f = fold()
+    if (f <= 0f || full <= constraints.maxWidth || tabCount <= 0 || litIndex < 0) {
         val placeable = measurable.measure(constraints)
         return@layout layout(placeable.width, placeable.height) { placeable.place(0, 0) }
     }
     val placeable = measurable.measure(Constraints.fixed(full, constraints.maxHeight))
-    val slot = (full - rowPaddingPx * 2f) / tabCount
-    val litMiddle = rowPaddingPx + (litIndex + 0.5f) * slot
+    val offsetX = computeBuiltInTabShiftPx(
+        fold = f,
+        currentWidth = constraints.maxWidth.toFloat(),
+        fullWidth = full.toFloat(),
+        litIndex = litIndex,
+        tabCount = tabCount,
+        rowPaddingPx = rowPaddingPx,
+    )
     layout(constraints.maxWidth, constraints.maxHeight) {
-        placeable.place((constraints.maxWidth / 2f - litMiddle).roundToInt(), 0)
+        placeable.place(offsetX, 0)
     }
 }
 

@@ -294,7 +294,7 @@
     <string name="settings_grid_section_app_usage">Mức dùng ứng dụng</string>
     <string name="settings_storage_manager">Trình quản lý lưu trữ</string>
     <string name="settings_grid_crumb">settings/%1$s</string>
-    <string name="settings_view_label">dạng xem</string>
+    <string name="settings_view_label">Dạng xem</string>
     <string name="settings_view_grid">Dạng lưới</string>
     <string name="settings_view_list">Dạng danh sách</string>
 </resources>

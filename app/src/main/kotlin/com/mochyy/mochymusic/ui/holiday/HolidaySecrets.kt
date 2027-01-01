@@ -624,11 +624,13 @@ internal fun isSeasonalPausedBySystem(): Boolean {
 fun HolidayOverlay(
     modifier: Modifier = Modifier,
     playerProgress: () -> Float = { 0f },
+    quiet: () -> Boolean = { false },
 ) {
     if (isSeasonalPausedBySystem()) return
     HolidayVectorOverlayContent(
         modifier = modifier,
         playerProgress = playerProgress,
+        quiet = quiet,
     )
 }
 
@@ -1317,27 +1319,36 @@ private fun Modifier.holidaySnowCap(
                 }
             }
             Holiday.NEW_YEAR -> {
-                val depth = (if (compact) 3.2f else 4.8f) * dpPx
+                val depth = (if (compact) 3.0f else 4.4f) * dpPx
                 val wash = Brush.verticalGradient(
-                    0.0f to Color(0x7AFFF59D),
+                    0.0f to Color(0x36FFE8A0),
                     1.0f to Color.Transparent,
                     startY = 0f,
                     endY = depth,
                 )
-                val lineStart = Offset(w * 0.08f, 0.8f * dpPx)
-                val lineEnd = Offset(w * 0.92f, 0.8f * dpPx)
-                val lineStroke = 1.2f * dpPx
+                val lineBrush = Brush.horizontalGradient(
+                    0.00f to Color.Transparent,
+                    0.18f to Color(0x55FFE8B6),
+                    0.50f to Color(0x78FFD54F),
+                    0.82f to Color(0x55FFE8B6),
+                    1.00f to Color.Transparent,
+                    startX = w * 0.06f,
+                    endX = w * 0.94f,
+                )
+                val lineStart = Offset(w * 0.06f, 0.85f * dpPx)
+                val lineEnd = Offset(w * 0.94f, 0.85f * dpPx)
+                val lineStroke = (if (compact) 0.85f else 1.0f) * dpPx
                 onDrawBehind {
                     val a = alphaProvider().coerceIn(0f, 1f)
                     if (a <= 0.01f) return@onDrawBehind
                     drawRect(brush = wash, size = Size(w, depth), alpha = a)
                     drawLine(
-                        color = Color(0xFFFFD54F),
+                        brush = lineBrush,
                         start = lineStart,
                         end = lineEnd,
                         strokeWidth = lineStroke,
                         cap = StrokeCap.Round,
-                        alpha = 0.78f * a,
+                        alpha = 0.72f * a,
                     )
                 }
             }

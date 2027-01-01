@@ -197,6 +197,14 @@ half4 main(float2 p) {
         color = float4(content.eval(safeClamp(p + offset, size)));
     }
 
+    // Guarantee opaque glass interior even when the sampled backdrop has transparent gaps (e.g. OLED gutters),
+    // preventing alpha=0 holes from erasing the obsidian tint and 360-degree Fresnel specular rim.
+    float4 tint = float4(chrome);
+    if (color.a < 0.999) {
+        color.rgb = color.rgb + tint.rgb * (1.0 - color.a);
+        color.a = 1.0;
+    }
+
     // Subtle vibrancy preservation (full quality); on low tier skip extra saturation mix to save GPU ALU
     float luma = dot(color.rgb, float3(0.2126, 0.7152, 0.0722));
     if (quality > 0.5) {
@@ -206,7 +214,6 @@ half4 main(float2 p) {
 
     // Adaptive luminance-aware obsidian glass absorption:
     // stays whisper-thin over OLED black, automatically deepens over bright covers so white icons stay crisp
-    float4 tint = float4(chrome);
     float brightGuard = smoothstep(0.38, 0.86, luma) * mix(0.26, 0.14, fr);
     float popupExtra = isPopup * mix(0.28, 0.18, fr);
     float buttonTrim = isButton * -0.05;

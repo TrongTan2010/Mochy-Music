@@ -104,9 +104,9 @@ internal class HolidayOverlaySurface(context: Context) : SurfaceView(context), S
             this.paused = paused
             this.overlayAlpha = alpha.coerceIn(0f, 1f)
         }
-        if (paused && !wasPaused) {
-            clearSurfaceOnce()
-        } else if (!paused) {
+        if (paused) {
+            if (!wasPaused || alpha <= 0.01f) clearSurfaceOnce()
+        } else {
             wake()
         }
     }
@@ -270,6 +270,7 @@ internal class HolidayOverlaySurface(context: Context) : SurfaceView(context), S
         val minStepNs = synchronized(stateLock) {
             if (paused || overlayAlpha <= 0.01f) {
                 ticking = false
+                clearSurfaceOnce()
                 return
             }
             if (activeHoliday == Holiday.NEW_YEAR || pyroEngine.hasActiveEffects()) {

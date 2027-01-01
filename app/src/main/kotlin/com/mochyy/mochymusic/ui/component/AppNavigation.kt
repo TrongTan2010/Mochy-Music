@@ -491,7 +491,7 @@ fun AppNavigationBar(
                                 onDoubleTap = onSearchDoubleTap.takeIf { screen == Screens.Search },
                                 hoverWeight = { pill.hoverOver(index) },
                                 compactFold = compactFold,
-                                unselectedFade = { if (mergesMini) (1f - compactFold() * 2.2f).coerceIn(0f, 1f) else 1f },
+                                unselectedFade = { if (mergesMini) (1f - compactFold() * 2.8f).coerceIn(0f, 1f) else 1f },
                             )
                         }
                     }

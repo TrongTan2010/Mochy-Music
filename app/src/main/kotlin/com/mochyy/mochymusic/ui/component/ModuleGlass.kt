@@ -266,17 +266,25 @@ internal fun ModuleChromeGlass(
                 return@Canvas
             }
             val invK = 1f / downscale.toFloat()
+            val fullDrawSize = if (downscale > 1 && full.width > 0 && full.height > 0) {
+                Size(full.width.toFloat(), full.height.toFloat())
+            } else size
+            val clippedBarSurface = surface == ChromeSurface.NavBar ||
+                surface == ChromeSurface.MiniPlayer ||
+                surface == ChromeSurface.WideBar
             val drawBackdrop: androidx.compose.ui.graphics.drawscope.DrawScope.() -> Unit = {
+                // Paint an opaque dark base under clipped bar glass so thin text over transparent page gaps
+                // blurs cleanly against dark glass instead of dissolving to alpha=0 and letting sharp text bleed through
+                if (clippedBarSurface) {
+                    drawRect(color = Color(chrome), size = fullDrawSize)
+                }
                 translate(left = -relPosition.x, top = -relPosition.y) {
                     drawIntoCanvas { it.nativeCanvas.drawGlassNode(node) }
                 }
                 // a coloured page's wash goes in under the shader, so the glass bends it like everything else
                 val wash = accentWash?.invoke()
                 if (wash != null && wash.alpha > 0f) {
-                    val washSize = if (downscale > 1 && full.width > 0 && full.height > 0) {
-                        Size(full.width.toFloat(), full.height.toFloat())
-                    } else size
-                    drawRect(wash.copy(alpha = wash.alpha * 0.6f), size = washSize)
+                    drawRect(wash.copy(alpha = wash.alpha * 0.6f), size = fullDrawSize)
                 }
             }
             if (downscale > 1) {

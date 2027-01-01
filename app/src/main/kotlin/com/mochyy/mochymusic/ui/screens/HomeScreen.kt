@@ -789,12 +789,26 @@ fun HomeScreen(
         if (homeStyle == HomeStyle.MOCHYY) carouselHeightDp.toPx() else 140.dp.toPx()
     }
 
-    val firstItemScrollOffsetState = remember(collapseDistancePx) {
+    val firstItemScrollOffsetState = remember(collapseDistancePx, showSourceSwitcher) {
         derivedStateOf {
-            if (lazylistState.firstVisibleItemIndex == 0) {
-                lazylistState.firstVisibleItemScrollOffset.toFloat()
+            if (!showSourceSwitcher) {
+                if (lazylistState.firstVisibleItemIndex == 0) {
+                    lazylistState.firstVisibleItemScrollOffset.toFloat()
+                } else {
+                    collapseDistancePx
+                }
             } else {
-                collapseDistancePx
+                // Track the actual Hero item rather than item 0 (quick_source_switcher) so scrolling past
+                // the ~120dp source chips never snaps heroScrollProgress to 1f and blanks out the Hero.
+                val visible = lazylistState.layoutInfo.visibleItemsInfo
+                val heroInfo = visible.firstOrNull { item ->
+                    item.contentType == "hero" || item.contentType == "hero_compact"
+                }
+                when {
+                    heroInfo != null -> (-heroInfo.offset).coerceAtLeast(0).toFloat()
+                    lazylistState.firstVisibleItemIndex == 0 -> 0f
+                    else -> collapseDistancePx
+                }
             }
         }
     }
@@ -1496,6 +1510,17 @@ fun HomeScreen(
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
+                                // Dissolve source chips smoothly in draw phase before they reach the Mochy logo & status clock
+                                .graphicsLayer {
+                                    val fadeDist = 42.dp.toPx().coerceAtLeast(1f)
+                                    val chipAlpha = if (lazylistState.firstVisibleItemIndex == 0) {
+                                        (1f - lazylistState.firstVisibleItemScrollOffset / fadeDist).coerceIn(0f, 1f)
+                                    } else {
+                                        0f
+                                    }
+                                    alpha = chipAlpha
+                                    translationY = -(1f - chipAlpha) * 8.dp.toPx()
+                                }
                                 .padding(
                                     top = WindowInsets.stableSystemBars.asPaddingValues().calculateTopPadding() + 72.dp,
                                     bottom = 10.dp,
@@ -2489,9 +2514,9 @@ fun HomeScreen(
                                 // every stop is black, so the fade is built once and only its alpha follows the scroll
                                 val fade = if (progressiveBar) {
                                     Brush.verticalGradient(
-                                        0f to Color.Black.copy(alpha = 0.9f),
-                                        0.3f to Color.Black.copy(alpha = 0.6f),
-                                        0.6f to Color.Black.copy(alpha = 0.3f),
+                                        0f to Color.Black.copy(alpha = 0.96f),
+                                        0.45f to Color.Black.copy(alpha = 0.78f),
+                                        0.78f to Color.Black.copy(alpha = 0.36f),
                                         1f to Color.Transparent
                                     )
                                 } else {

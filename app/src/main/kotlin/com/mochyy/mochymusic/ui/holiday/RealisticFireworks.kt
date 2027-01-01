@@ -485,11 +485,11 @@ internal class RealisticFireworkEngine(
             bloom.active = true
             bloom.x = cx
             bloom.y = cy
-            bloom.maxRadius = (128f + rng.nextFloat() * 44f) * burstScale * dpPx
+            bloom.maxRadius = (165f + rng.nextFloat() * 55f) * burstScale * dpPx
             bloom.age = 0f
-            bloom.duration = 0.62f
+            bloom.duration = 0.68f
             bloom.paletteIndex = paletteIndex
-            bloom.peakAlpha = 0.44f
+            bloom.peakAlpha = 0.46f
         }
 
         // 2. 3D Fibonacci spherical burst projection with organic jitter
@@ -560,26 +560,26 @@ internal class RealisticFireworkEngine(
                 // Signature sweeping champagne-gold weeping willow trails + inner sparkle core
                 emit3DSphere(
                     count = 50,
-                    baseSpeedDp = 178f,
+                    baseSpeedDp = 255f,
                     speedJitter = 0.28f,
-                    drag = 1.65f,
-                    gravityDp = 108f,
-                    lifeBase = 1.60f,
-                    lifeJitter = 0.50f,
-                    widthDp = 1.08f,
+                    drag = 1.32f,
+                    gravityDp = 136f,
+                    lifeBase = 1.85f,
+                    lifeJitter = 0.55f,
+                    widthDp = 1.24f,
                     palIdx = paletteIndex,
                     strobeChance = 0.38f,
                     shedsGlitter = true,
                 )
                 emit3DSphere(
                     count = 12,
-                    baseSpeedDp = 92f,
+                    baseSpeedDp = 128f,
                     speedJitter = 0.22f,
-                    drag = 2.4f,
-                    gravityDp = 62f,
-                    lifeBase = 0.92f,
-                    lifeJitter = 0.32f,
-                    widthDp = 0.85f,
+                    drag = 2.15f,
+                    gravityDp = 76f,
+                    lifeBase = 1.05f,
+                    lifeJitter = 0.34f,
+                    widthDp = 0.94f,
                     palIdx = secondaryPaletteIndex,
                     strobeChance = 0.65f,
                     shedsGlitter = false,
@@ -589,26 +589,26 @@ internal class RealisticFireworkEngine(
                 // Volumetric spherical outer chrysanthemum shell + contrasting hot inner pistil
                 emit3DSphere(
                     count = 44,
-                    baseSpeedDp = 192f,
+                    baseSpeedDp = 265f,
                     speedJitter = 0.16f,
-                    drag = 2.15f,
-                    gravityDp = 74f,
-                    lifeBase = 1.22f,
-                    lifeJitter = 0.40f,
-                    widthDp = 1.15f,
+                    drag = 1.85f,
+                    gravityDp = 92f,
+                    lifeBase = 1.42f,
+                    lifeJitter = 0.42f,
+                    widthDp = 1.26f,
                     palIdx = paletteIndex,
                     strobeChance = 0.20f,
                     shedsGlitter = false,
                 )
                 emit3DSphere(
                     count = 18,
-                    baseSpeedDp = 96f,
+                    baseSpeedDp = 132f,
                     speedJitter = 0.14f,
-                    drag = 2.65f,
-                    gravityDp = 58f,
-                    lifeBase = 1.00f,
-                    lifeJitter = 0.28f,
-                    widthDp = 0.95f,
+                    drag = 2.35f,
+                    gravityDp = 68f,
+                    lifeBase = 1.12f,
+                    lifeJitter = 0.30f,
+                    widthDp = 1.02f,
                     palIdx = secondaryPaletteIndex,
                     strobeChance = 0.50f,
                     shedsGlitter = false,
@@ -618,13 +618,13 @@ internal class RealisticFireworkEngine(
                 // Rapid crisp blossom that stalls smoothly in air drag and shimmers with asynchronous twinkle
                 emit3DSphere(
                     count = 52,
-                    baseSpeedDp = 215f,
+                    baseSpeedDp = 285f,
                     speedJitter = 0.30f,
-                    drag = 3.15f,
-                    gravityDp = 52f,
-                    lifeBase = 1.40f,
-                    lifeJitter = 0.50f,
-                    widthDp = 0.98f,
+                    drag = 2.65f,
+                    gravityDp = 64f,
+                    lifeBase = 1.60f,
+                    lifeJitter = 0.52f,
+                    widthDp = 1.08f,
                     palIdx = paletteIndex,
                     strobeChance = 0.90f,
                     shedsGlitter = false,
@@ -634,26 +634,26 @@ internal class RealisticFireworkEngine(
                 // 14 thick graceful arching golden palm fronds shedding crackling glitter dust along their arcs
                 emit3DSphere(
                     count = 14,
-                    baseSpeedDp = 195f,
+                    baseSpeedDp = 270f,
                     speedJitter = 0.20f,
-                    drag = 1.35f,
-                    gravityDp = 128f,
-                    lifeBase = 1.40f,
-                    lifeJitter = 0.34f,
-                    widthDp = 1.55f,
+                    drag = 1.15f,
+                    gravityDp = 152f,
+                    lifeBase = 1.60f,
+                    lifeJitter = 0.38f,
+                    widthDp = 1.72f,
                     palIdx = 0,
                     strobeChance = 0.15f,
                     shedsGlitter = true,
                 )
                 emit3DSphere(
                     count = 24,
-                    baseSpeedDp = 115f,
+                    baseSpeedDp = 152f,
                     speedJitter = 0.28f,
-                    drag = 2.5f,
-                    gravityDp = 70f,
-                    lifeBase = 1.10f,
-                    lifeJitter = 0.35f,
-                    widthDp = 0.85f,
+                    drag = 2.25f,
+                    gravityDp = 82f,
+                    lifeBase = 1.24f,
+                    lifeJitter = 0.36f,
+                    widthDp = 0.94f,
                     palIdx = secondaryPaletteIndex,
                     strobeChance = 0.65f,
                     shedsGlitter = false,

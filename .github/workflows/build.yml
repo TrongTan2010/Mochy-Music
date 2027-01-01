@@ -147,21 +147,24 @@ jobs:
           set -euo pipefail
           mkdir -p release-assets
           ARM64_APK=$(ls app/build/outputs/apk/arm64Foss/release/*.apk | head -n 1)
-          cp "$ARM64_APK" release-assets/MochyMusic-v1.10.17_arm64-v8a.apk
+          cp "$ARM64_APK" release-assets/MochyMusic-v1.10.18_arm64-v8a.apk
           cp apk-generated/packs/mochy-spotify.mochypck release-assets/mochy-spotify.mochypck
           cp apk-generated/packs/mochy-soundcloud.mochypck release-assets/mochy-soundcloud.mochypck
-          TAG="v1.10.17"
-          TITLE="Mochy Music v1.10.17 (Đưa toàn bộ pháo hoa/hiệu ứng lễ sang SurfaceView luồng riêng + loopPaint + cắt 4→1 lớp kính khi cuộn = 90 FPS thật)"
-          NOTES="Mochy Music v1.10.17 (${GITHUB_SHA::8}) — Diệt tận gốc 4 điểm nghẽn làm lag trên máy 90Hz:
+          TAG="v1.10.18"
+          TITLE="Mochy Music v1.10.18 (Fix mất nền kính Mini Player trên Trang chủ, fix lệch Bottom Nav lúc cuộn, fix Hero mất thành mảng đen & Z-order pháo hoa đè Popup)"
+          NOTES="Mochy Music v1.10.18 (${GITHUB_SHA::8}) — Sửa toàn bộ lỗi hiển thị phát hiện qua phân tích 16 khung hình cùng Gemini App:
 
-          • TÁCH TOÀN BỘ PHÁO HOA & HIỆU ỨNG MÙA SANG SURFACEVIEW LUỒNG RIÊNG (HolidayOverlaySurface):
-            - Trước đây HolidayOverlay vẽ Canvas Compose toàn màn hình 90 lần/giây ngay trên MainActivity, ép Compose vẽ lại toàn bộ cửa sổ, ghi lại glassRoot và blur/AGSL lại mọi thanh kính 90 lần/giây.
-            - Nay pháo hoa 3D & hoa lá Tết chạy trên SurfaceView trong suốt luồng HandlerThread riêng ở mật độ tối ưu (y hệt kiến trúc tuyết gốc của Mochy): 0ms lên luồng UI Compose, 0 lần kích hoạt ghi lại glassRoot khi cuộn.
-          • CHUYỂN BADGE SÓNG NHẠC & THANH TIẾN TRÌNH MINI CAPSULE SANG loopPaint:
-            - ColorOs17CoverWaveBadge & LiveCapsuleProgressBar ghi vào RenderNode cục bộ riêng thay vì làm bẩn toàn cửa sổ 22 lần/giây mỗi khi phát nhạc.
-          • CẮT TỪ 4 LỚP KÍNH BLUR/AGSL CÙNG LÚC XUỐNG CÒN 1 LỚP KHI CUỘN:
-            - Tắt blur/AGSL cho các thành phần đang ẩn (alpha=0) trong AppNavigation và ColorOs17CollapsedLiveRow; 2 nút orb nhỏ 50dp trên GPU tầm trung dùng kính obsidian ánh viền siêu nhẹ thay vì chạy thêm 2 lần replay toàn màn hình.
-            - Thu gọn bleed margin xuống 4dp + downscale 2× cho ModuleChromeGlass và 1/4 độ phân giải cho ProgressiveBlur thanh trên ở mức LOW.
+          • FIX MẤT NỀN KÍNH & RÁCH VIỀN MINI PLAYER / BOTTOM NAV TRÊN TRANG CHỦ:
+            - Bổ sung nền đục (alpha = 1.0) trong vùng ghi glassRoot tại MainActivity + nền tối cơ sở cho thanh kính trong ModuleChromeGlass + bù alpha nội khối trong AGSL LiquidGlassEngine.
+            - Khắc phục triệt để tình trạng các khe đen rỗng trên Trang chủ ghi alpha=0 khiến Mini Player mất sạch blur/viền và chữ bài hát đè lên danh sách phía dưới.
+          • FIX LỆCH & CẮT ĐÔI BOTTOM NAV KHI CUỘN THU GỌN THÀNH LIVE CAPSULE:
+            - Sửa công thức dịch chuyển tab trong keepBuiltInTabsCentered (computeBuiltInTabShiftPx) để tab trượt mượt liên tục từ vị trí gốc về tâm orb mà không bị nhảy cóc +375px ở khung hình đầu tiên.
+          • FIX HERO CAROUSEL BIẾN MẤT THÀNH KHOẢNG ĐEN TRỐNG & FIX CHIP NGUỒN NHẠC ĐÈ LOGO:
+            - Tính heroScrollProgress theo đúng item Hero thay vì item 0 (hàng chip YT Music / SoundCloud / Spotify) để không bị nhảy đột ngột sang 100% khi mới cuộn qua hàng chip.
+            - Làm mờ mượt hàng chip nguồn nhạc trước khi chạm logo + tăng độ che scrim thanh trên BarGlass để tiêu đề mục không nhòe đè vào chữ Trang chủ.
+          • FIX Z-ORDER PHÁO HOA ĐÈ POPUP HỒ SƠ & CÀI ĐẶT + PHÁO HOA NỞ RỘNG RŨ ĐẸP HƠN:
+            - Tạm dừng và xóa ngay bề mặt HolidayOverlaySurface (PorterDuff.Mode.CLEAR) khi mở Popup Hồ sơ, BottomSheet, Dialog hoặc đang ở Cài đặt.
+            - Mở rộng bán kính nổ & độ rũ trọng lực Kamuro Willow / Peony / Strobe / Golden Palm giữ nguyên số hạt nhẹ 90 FPS; làm dịu viền vàng trên đỉnh dock AMOLED và sửa 'dạng xem' -> 'Dạng xem'.
           • Giữ cố định versionCode = 11002 để cài đè/hạ cấp thẳng không mất dữ liệu."
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \
             --title "$TITLE" \

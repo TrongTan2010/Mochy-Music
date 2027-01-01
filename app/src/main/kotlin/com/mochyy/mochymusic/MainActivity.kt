@@ -1595,8 +1595,12 @@ class MainActivity : ComponentActivity() {
                                                             (!chromeCapturePaused.value && !this@SharedTransitionLayout.isTransitionActive))
                                                 },
                                             )
-                                            // pages slide while a column of places folds, and the glass over the strip they leave would have nothing to show
-                                            .then(if (sidebarFold != null) Modifier.background(com.mochyy.mochymusic.ui.theme.LookTheme.background ?: Color.Black) else Modifier)
+                                            // always paint an opaque page foundation inside glassRoot so Home/Search/Library gaps
+                                            // never record alpha=0 holes into the backdrop RenderNode (which broke Mini Player & Dock glass rims)
+                                            .background(
+                                                com.mochyy.mochymusic.ui.theme.LookTheme.background
+                                                    ?: if (pureBlack) Color.Black else MaterialTheme.colorScheme.background
+                                            )
                                     ) {
                                     // skip route observation unless a look module actually supplied an app background
                                     if (com.mochyy.mochymusic.modules.skin.ActiveSkin.appBackground != null) {
@@ -1775,6 +1779,7 @@ class MainActivity : ComponentActivity() {
                             topBarBottom = AppBarHeight + with(density) { windowsInsets.getTop(density).toDp() },
                             quiet = {
                                 inSetup || choosingProfile || specialOffer.holds || popupStates.any { it.isVisible } ||
+                                    profileQuickPopup.isOpen || profileSheet.isOpen || sharedSong != null ||
                                     (!launchIntro.done && !packOpening.showing)
                             },
                             launching = { !launchIntro.done },
@@ -1784,9 +1789,21 @@ class MainActivity : ComponentActivity() {
                     // action feedback ("Added to Queue", "Undo"...) drops in over the sheets too
                     com.mochyy.mochymusic.ui.component.TopToastHost()
 
-                    com.mochyy.mochymusic.ui.holiday.HolidayOverlay(
-                        playerProgress = { playerBottomSheetState.progress },
-                    )
+                    com.mochyy.mochymusic.ui.utils.OwnScope {
+                        val inSetup = !setupCompleted || !onboardedHere || forceShowSetup || finishingSetup || showModulePackPrompt
+                        val holidayNavEntry by navController.currentBackStackEntryAsState()
+                        val holidayRoute = holidayNavEntry?.destination?.route
+                        val onSettingsRoute = holidayRoute == Screens.Settings.route || holidayRoute?.startsWith("settings") == true
+                        com.mochyy.mochymusic.ui.holiday.HolidayOverlay(
+                            playerProgress = { playerBottomSheetState.progress },
+                            quiet = {
+                                inSetup || choosingProfile || specialOffer.holds || !launchIntro.done ||
+                                    popupStates.any { it.isVisible } ||
+                                    profileQuickPopup.isOpen || profileSheet.isOpen || sharedSong != null ||
+                                    onSettingsRoute
+                            },
+                        )
+                    }
 
                     com.mochyy.mochymusic.ui.player.info.CacheFloatieHost()
 

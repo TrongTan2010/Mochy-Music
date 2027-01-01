@@ -901,10 +901,12 @@ private fun DrawScope.drawTintedVectorParticle(
 internal fun HolidayVectorOverlayContent(
     modifier: Modifier = Modifier,
     playerProgress: () -> Float = { 0f },
+    quiet: () -> Boolean = { false },
 ) {
     val context = LocalContext.current
     val activity = LocalActivity.current
     val currentPlayerProgress by rememberUpdatedState(playerProgress)
+    val currentQuiet by rememberUpdatedState(quiet)
     val activeHoliday by HolidayEngine.effectiveHoliday.collectAsState()
     // When Mochy's native OverlaySurface + StackBodies engine runs interactive Noel snow (API 26+), avoid double snowfall
     if (activeHoliday == Holiday.CHRISTMAS &&
@@ -971,6 +973,7 @@ internal fun HolidayVectorOverlayContent(
                 val p = currentPlayerProgress().coerceIn(0f, 1f)
                 val active = windowInfo.isWindowFocused &&
                     lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) &&
+                    !currentQuiet() &&
                     p < 0.18f
                 val alpha = if (active) (1f - p / 0.18f).coerceIn(0f, 1f) else 0f
                 (!active) to alpha
@@ -981,7 +984,7 @@ internal fun HolidayVectorOverlayContent(
 
         LaunchedEffect(surface) {
             HolidayEngine.tapSparks.collect { pos ->
-                if (!isReducedMotionEnabled(context) && currentPlayerProgress() < 0.18f) {
+                if (!isReducedMotionEnabled(context) && !currentQuiet() && currentPlayerProgress() < 0.18f) {
                     val holiday = HolidayEngine.effectiveHoliday.value
                     if (holiday.supportsTapSparks()) {
                         surface.postTapSpark(pos, forTet = holiday == Holiday.TET)
@@ -1089,7 +1092,7 @@ internal fun HolidayVectorOverlayContent(
 
     LaunchedEffect(Unit) {
         HolidayEngine.tapSparks.collect { pos ->
-            if (!isReducedMotionEnabled(context) && currentPlayerProgress() < 0.18f) {
+            if (!isReducedMotionEnabled(context) && !currentQuiet() && currentPlayerProgress() < 0.18f) {
                 val holiday = HolidayEngine.effectiveHoliday.value
                 if (holiday.supportsTapSparks()) {
                     pyroEngine.spawnTapBurst(pos, dpPx, forTet = holiday == Holiday.TET)
@@ -1124,6 +1127,7 @@ internal fun HolidayVectorOverlayContent(
         snapshotFlow {
             windowInfo.isWindowFocused &&
                 lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) &&
+                !currentQuiet() &&
                 currentPlayerProgress() < 0.18f &&
                 (activeHoliday != Holiday.NONE || hasActiveBursts.value)
         }.collectLatest { shouldRun ->
@@ -1293,11 +1297,11 @@ internal fun HolidayVectorOverlayContent(
             .fillMaxSize()
             .graphicsLayer {
                 val p = currentPlayerProgress().coerceIn(0f, 1f)
-                alpha = (1f - p / 0.18f).coerceIn(0f, 1f)
+                alpha = if (currentQuiet()) 0f else (1f - p / 0.18f).coerceIn(0f, 1f)
             },
     ) {
         canvasSize[0] = size
-        if (currentPlayerProgress() >= 0.18f) return@Canvas
+        if (currentQuiet() || currentPlayerProgress() >= 0.18f) return@Canvas
         val tick = frameTick.longValue
         val timeSec = tick / 1_000_000_000f
 

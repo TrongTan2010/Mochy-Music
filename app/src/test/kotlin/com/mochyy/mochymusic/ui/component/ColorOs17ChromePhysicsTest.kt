@@ -387,4 +387,40 @@ class ColorOs17ChromePhysicsTest {
         assertTrue(downCrossed.focusY > 0.9f)
         assertTrue(downCrossed.crossed)
     }
+
+    @Test
+    fun builtInTabShiftGlidesContinuouslyWithoutFrameOneTeleport() {
+        val fullW = 1000f
+        val orbW = 140f
+        val pad = 20f
+        val tabs = 4
+        val slot = (fullW - pad * 2f) / tabs
+
+        for (litIndex in 0 until tabs) {
+            val litMiddle = pad + (litIndex + 0.5f) * slot
+
+            // At fold = 0 tabs stay unshifted
+            assertEquals(0, computeBuiltInTabShiftPx(0f, fullW, fullW, litIndex, tabs, pad))
+
+            // On the very first collapse frame (fold = 0.05), shift must stay tiny (no +375px jump!)
+            val eEarly = 0.05f * 0.05f * (3f - 2f * 0.05f)
+            val wEarly = fullW + (orbW - fullW) * eEarly
+            val earlyShift = computeBuiltInTabShiftPx(0.05f, wEarly, fullW, litIndex, tabs, pad)
+            assertTrue("tab=$litIndex earlyShift=$earlyShift jumped too far", abs(earlyShift) < 20)
+
+            // Throughout the entire morph the active tab stays safely inside [0, currentWidth]
+            for (step in 1..19) {
+                val f = step / 20f
+                val e = f * f * (3f - 2f * f)
+                val w = fullW + (orbW - fullW) * e
+                val shift = computeBuiltInTabShiftPx(f, w, fullW, litIndex, tabs, pad)
+                val placedCenter = litMiddle + shift
+                assertTrue("tab=$litIndex fold=$f center=$placedCenter outside [0,$w]", placedCenter in 0f..w)
+            }
+
+            // At fold = 1 the active tab lands dead-center inside the orb
+            val finalShift = computeBuiltInTabShiftPx(1f, orbW, fullW, litIndex, tabs, pad)
+            assertEquals(orbW / 2f, litMiddle + finalShift, 1.0f)
+        }
+    }
 }
