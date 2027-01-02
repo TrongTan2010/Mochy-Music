@@ -89,6 +89,7 @@ jobs:
             --tests "com.mochyy.mochymusic.ui.component.LiquidGlassEngineTest" \
             --tests "com.mochyy.mochymusic.ui.component.SpringOverscrollPhysicsTest" \
             --tests "com.mochyy.mochymusic.ui.utils.MultiWindowLayoutTest" \
+            --tests "com.mochyy.mochymusic.utils.SmartTrackMatcherTest" \
             --tests "com.mochyy.mochymusic.ui.holiday.HolidayResolverTest" \
             --tests "com.mochyy.mochymusic.ui.overlay.StackBodiesTest" \
             --tests "com.mochyy.mochymusic.ui.overlay.OverlaySkyTest" \

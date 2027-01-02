@@ -598,6 +598,8 @@ class MusicService :
     private val failedSources = java.util.concurrent.ConcurrentHashMap<String, MutableSet<String>>()
     // when each song's first failure above was, so they're forgotten after FailedSourceMemoryMs
     private val failedSourcesAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    // Smart Fallback: songs that already tried an alternate YouTube re-upload rescue after their original video failed
+    private val youTubeRescueTried = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     /** the request headers each source module stream needs, by its cache key */
     private val moduleStreamHeaders = java.util.concurrent.ConcurrentHashMap<String, Map<String, String>>()
     // which provider each song was last handed to (a module id, or "youtube")
@@ -1144,6 +1146,7 @@ class MusicService :
         resolvedSourceIds.keys.retainAll(keepIds)
         failedSources.keys.retainAll(keepIds)
         failedSourcesAt.keys.retainAll(keepIds)
+        youTubeRescueTried.retainAll(keepIds)
         decoderNotices.keys.retainAll(keepIds)
         playingStreams.keys.retainAll(keepIds)
         preloader.keepOnly(keepIds)
@@ -4985,9 +4988,19 @@ class MusicService :
         if (forcedRoutes[mediaId]?.providerId == failed) {
             forcedRoutes.remove(mediaId)
         }
-        val next = sourceModules.order.value.firstOrNull { it !in skip && sourceModules.isUsable(it) } ?: return false
-        Timber.tag(TAG).i("Force playback: $mediaId failed from $failed, trying $next")
-        android.util.Log.i("SourceModules", "Force playback: ${sourceModules.nameOf(failed)} failed on $mediaId, trying ${sourceModules.nameOf(next)}")
+        val youTube = com.mochyy.mochymusic.modules.SourceModules.YouTubeId
+        val next = sourceModules.order.value.firstOrNull { it !in skip && sourceModules.isUsable(it) }
+        val canRescueYouTubeReupload = next == null &&
+            includeYouTube &&
+            dataStore.get(ForcePlaybackKey, true) &&
+            !mediaId.startsWith("LOCAL_") &&
+            !mediaId.startsWith("svc:") &&
+            sourceModules.isUsableForStream(youTube) &&
+            mediaId !in youTubeRescueTried
+        if (next == null && !canRescueYouTubeReupload) return false
+        val targetId = next ?: youTube
+        Timber.tag(TAG).i("Force playback: $mediaId failed from $failed, trying $targetId (reuploadRescue=$canRescueYouTubeReupload)")
+        android.util.Log.i("SourceModules", "Force playback: ${sourceModules.nameOf(failed)} failed on $mediaId, trying ${sourceModules.nameOf(targetId)}")
         resolvedStreamSources.remove(mediaId)
         songUrlCache.remove(mediaId)
         dropModuleCache(mediaId)
@@ -4995,7 +5008,7 @@ class MusicService :
         val position = player.currentPosition
         val wasPlaying = player.playWhenReady
         if (announce) {
-            showBanner(getString(R.string.s3_fallback_trying_next, sourceModules.nameOf(failed), sourceModules.nameOf(next)))
+            showBanner(getString(R.string.s3_fallback_trying_next, sourceModules.nameOf(failed), sourceModules.nameOf(targetId)))
         }
         player.stop()
         player.seekTo(index, position)
@@ -6221,6 +6234,7 @@ class MusicService :
         if (at != null && System.currentTimeMillis() - at > FailedSourceMemoryMs) {
             failedSources.remove(mediaId)
             failedSourcesAt.remove(mediaId)
+            youTubeRescueTried.remove(mediaId)
         }
         return failedSources[mediaId].orEmpty()
     }
@@ -6333,6 +6347,15 @@ class MusicService :
             if (modRoute is com.mochyy.mochymusic.modules.SourceModules.Route.Module) {
                 return moduleStream(mediaId, modRoute.module, modRoute.stream)
             }
+            // Smart Fallback: retry cross-provider audio modules with cleaned remix/SoundCloud/YouTube metadata
+            cleanedTrackQueryOf(svcTrack)?.let { cleanedTrack ->
+                val cleanedRoute = sourceModules.route(cleanedTrack, modSkip) { id, passed ->
+                    if (!decoderNotices.containsKey(mediaId)) noteMissingDecoder(mediaId, passed.codec?.uppercase(), passed.sampleRateHz, from = id)
+                }
+                if (cleanedRoute is com.mochyy.mochymusic.modules.SourceModules.Route.Module) {
+                    return moduleStream(mediaId, cleanedRoute.module, cleanedRoute.stream)
+                }
+            }
             if (youTube !in skip && sourceModules.isUsableForStream(youTube) && svcTrack != null) {
                 val matchedId = matchYouTubeVideoId(svcTrack)
                 if (matchedId != null) {
@@ -6357,10 +6380,28 @@ class MusicService :
             is com.mochyy.mochymusic.modules.SourceModules.Route.Module -> moduleStream(mediaId, route.module, route.stream)
             com.mochyy.mochymusic.modules.SourceModules.Route.YouTube -> youTubeRoute(mediaId)
             com.mochyy.mochymusic.modules.SourceModules.Route.Exhausted -> {
+                // Smart Fallback pass 1: retry enabled providers with cleaned title/artist when raw YouTube/remix titles miss
+                cleanedTrackQueryOf(track)?.let { cleanedTrack ->
+                    val cleanedRoute = sourceModules.route(cleanedTrack, skip) { id, passed ->
+                        if (!decoderNotices.containsKey(mediaId)) noteMissingDecoder(mediaId, passed.codec?.uppercase(), passed.sampleRateHz, from = id)
+                    }
+                    if (cleanedRoute is com.mochyy.mochymusic.modules.SourceModules.Route.Module) {
+                        return moduleStream(mediaId, cleanedRoute.module, cleanedRoute.stream)
+                    }
+                }
                 val youTube = com.mochyy.mochymusic.modules.SourceModules.YouTubeId
                 when {
                     // YouTube is in the order after providers that don't have it: it plays there
                     youTube !in skip && sourceModules.isUsableForStream(youTube) -> youTubeRoute(mediaId)
+                    // Smart Fallback pass 2: dead/403/404 YouTube video -> try one alternate working YouTube re-upload matching duration (±8s)
+                    youTube in skip && sourceModules.isUsableForStream(youTube) && track != null && youTubeRescueTried.add(mediaId) -> {
+                        val failedVideoId = com.mochyy.mochymusic.utils.youtubeIdOrNull(mediaId)
+                        val rescueId = matchYouTubeVideoId(track, excludeVideoId = failedVideoId)
+                        if (rescueId != null) {
+                            forcedYouTubeStream(mediaId, ForcedRoute(youTube, null, forcedVideoId = rescueId))?.let { return it }
+                        }
+                        throw com.mochyy.mochymusic.playback.custom.NoProviderException(getString(R.string.s3_all_providers_failed))
+                    }
                     // the user turned YouTube off to hear only their other providers
                     !sourceModules.isEnabled(youTube) ->
                         throw com.mochyy.mochymusic.playback.custom.NoProviderException(getString(R.string.s3_no_providers_youtube_off))
@@ -6530,6 +6571,7 @@ class MusicService :
         upgradeMissedAt.remove(mediaId)
         forcedRoutes.remove(mediaId)
         failedSources.remove(mediaId)
+        youTubeRescueTried.remove(mediaId)
         qualityUpgrader.start(mediaId)
         return true
     }
@@ -6747,7 +6789,17 @@ class MusicService :
         if (exactId != null && com.mochyy.mochymusic.modules.web.ProviderCatalog.parse(exactId)?.first == providerId) {
             return sourceModules.exact(exactId, track)?.stream
         }
-        return when (val result = module.resolve(track, sourceModules.playbackPicks(providerId, module))) {
+        val picks = sourceModules.playbackPicks(providerId, module)
+        var result = module.resolve(track, picks)
+        if (result is com.mochyy.mochymusic.module.ResolveResult.NotFound && overrideQuery == null) {
+            cleanedTrackQueryOf(track)?.let { cleaned ->
+                val retry = module.resolve(cleaned, picks)
+                if (retry is com.mochyy.mochymusic.module.ResolveResult.Found) {
+                    result = retry
+                }
+            }
+        }
+        return when (result) {
             is com.mochyy.mochymusic.module.ResolveResult.Found -> {
                 val safe = com.mochyy.mochymusic.modules.security.ModuleUrlGuard.sanitizeStream(
                     result.stream,
@@ -6787,51 +6839,68 @@ class MusicService :
         return moduleStream(mediaId, module, stream)
     }
 
-    private suspend fun matchYouTubeVideoId(track: com.mochyy.mochymusic.module.TrackQuery): String? {
-        val placeholderArtists = setOf("unknown", "unknown artist", "<unknown>", "spotify", "soundcloud", "various artists")
-        val cleanArtist = track.artists
-            .map { it.trim() }
-            .firstOrNull { it.isNotBlank() && it.lowercase() !in placeholderArtists }
-            .orEmpty()
-        val cleanTitle = track.title.trim()
-        if (cleanTitle.isBlank()) return null
-        val strippedTitle = cleanTitle
-            .replace(
-                Regex("""\s*[\[(][^)\]]*(?:feat\.?|ft\.?|remaster(?:ed)?|official|audio|video|lyrics?|hd|hq|explicit|deluxe|version)[^)\]]*[\])]""", RegexOption.IGNORE_CASE),
-                "",
-            )
-            .trim()
-            .ifBlank { cleanTitle }
-        val queries = buildList {
-            if (cleanArtist.isNotBlank()) add("$cleanTitle $cleanArtist")
-            if (strippedTitle != cleanTitle && cleanArtist.isNotBlank()) add("$strippedTitle $cleanArtist")
-            add(strippedTitle)
-        }.distinct()
+    private fun cleanedTrackQueryOf(track: com.mochyy.mochymusic.module.TrackQuery?): com.mochyy.mochymusic.module.TrackQuery? {
+        if (track == null) return null
+        val cleaned = com.mochyy.mochymusic.utils.SmartTrackMatcher.cleanTrackQuery(track.title, track.artists)
+        if (!cleaned.changed) return null
+        return track.copy(
+            title = cleaned.title,
+            artists = cleaned.artists.ifEmpty { track.artists },
+            videoId = null,
+        )
+    }
 
-        fun pickBest(items: List<SongItem>): SongItem? {
-            if (items.isEmpty()) return null
-            val targetDurSec = track.durationMs?.takeIf { it > 0L }?.div(1000L)?.toInt()
-            return items.take(8).maxByOrNull { cand ->
-                var score = 0
-                val cTitle = cand.title.lowercase()
-                val tTitle = strippedTitle.lowercase()
-                if (cTitle == tTitle) score += 6
-                else if (cTitle.contains(tTitle) || tTitle.contains(cTitle)) score += 3
-                if (cleanArtist.isNotBlank()) {
-                    val cArtists = cand.artists.joinToString(" ") { it.name }.lowercase()
-                    val aLower = cleanArtist.lowercase()
-                    if (cArtists.contains(aLower) || (cArtists.isNotBlank() && aLower.contains(cArtists.trim()))) score += 4
+    private suspend fun matchYouTubeVideoId(
+        track: com.mochyy.mochymusic.module.TrackQuery,
+        excludeVideoId: String? = null,
+    ): String? {
+        val rawTitle = track.title.trim()
+        if (rawTitle.isBlank()) return null
+        val cleaned = com.mochyy.mochymusic.utils.SmartTrackMatcher.cleanTrackQuery(rawTitle, track.artists)
+        val cleanArtist = cleaned.artists.firstOrNull().orEmpty()
+        val rawArtist = track.artists.firstOrNull { it.isNotBlank() }.orEmpty()
+        val queries = buildList {
+            if (cleaned.isRemixOrEdit || cleaned.variant != com.mochyy.mochymusic.utils.SmartTrackMatcher.TempoVariant.NORMAL) {
+                if (rawArtist.isNotBlank()) add("$rawTitle $rawArtist")
+                add(rawTitle)
+            }
+            if (cleanArtist.isNotBlank()) add("${cleaned.title} $cleanArtist")
+            add(cleaned.title)
+            if (cleaned.alternateTitle != null && cleaned.alternateArtist != null) {
+                add("${cleaned.alternateTitle} ${cleaned.alternateArtist}")
+            }
+        }.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+
+        var bestId: String? = null
+        var bestScore = Int.MIN_VALUE
+
+        fun consider(items: List<SongItem>): String? {
+            val filtered = items.asSequence()
+                .filter { it.id.isNotBlank() && it.id != excludeVideoId }
+                .take(10)
+                .toList()
+            if (filtered.isEmpty()) return null
+            var topItem: SongItem? = null
+            var topScore = Int.MIN_VALUE
+            for (cand in filtered) {
+                val s = com.mochyy.mochymusic.utils.SmartTrackMatcher.scoreCandidateMatch(
+                    query = cleaned,
+                    rawTitle = rawTitle,
+                    targetDurationMs = track.durationMs,
+                    candTitle = cand.title,
+                    candArtists = cand.artists.joinToString(" ") { it.name },
+                    candDurationMs = cand.duration?.takeIf { it > 0 }?.times(1000L),
+                )
+                if (s > topScore) {
+                    topScore = s
+                    topItem = cand
                 }
-                if (targetDurSec != null && cand.duration != null && cand.duration!! > 0) {
-                    val diff = kotlin.math.abs(targetDurSec - cand.duration!!)
-                    when {
-                        diff <= 5 -> score += 3
-                        diff <= 15 -> score += 1
-                        diff > 90 -> score -= 3
-                    }
-                }
-                score
-            } ?: items.first()
+            }
+            if (topItem != null && topScore > bestScore) {
+                bestScore = topScore
+                bestId = topItem.id
+            }
+            return topItem?.id?.takeIf { topScore >= 12 }
         }
 
         for (q in queries) {
@@ -6839,15 +6908,15 @@ class MusicService :
                 CatalogBackend.search(q, com.mochyy.mochymusic.module.catalog.SearchFilter.FILTER_SONG)
                     .getOrNull()?.items?.filterIsInstance<SongItem>().orEmpty()
             }.getOrDefault(emptyList())
-            pickBest(songs)?.id?.let { return it }
+            consider(songs)?.let { return it }
 
             val videos = runCatching {
                 CatalogBackend.search(q, com.mochyy.mochymusic.module.catalog.SearchFilter.FILTER_VIDEO)
                     .getOrNull()?.items?.filterIsInstance<SongItem>().orEmpty()
             }.getOrDefault(emptyList())
-            pickBest(videos)?.id?.let { return it }
+            consider(videos)?.let { return it }
         }
-        return null
+        return bestId?.takeIf { bestScore > 0 }
     }
 
     private suspend fun forcedYouTubeStream(mediaId: String, forced: ForcedRoute): com.mochyy.mochymusic.playback.custom.CustomStreamResult? {
@@ -6958,6 +7027,7 @@ class MusicService :
             forcedRoutes[mediaId] = route
             failedSources.remove(mediaId)
             failedSourcesAt.remove(mediaId)
+            youTubeRescueTried.remove(mediaId)
             val index = player.currentMediaItemIndex
             val position = if (fromStart) 0L else player.currentPosition
             // stopping releases the song's source; preparing again fetches it, now from the picked provider

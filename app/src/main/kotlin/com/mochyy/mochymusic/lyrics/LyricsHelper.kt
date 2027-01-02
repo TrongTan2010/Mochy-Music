@@ -180,12 +180,85 @@ constructor(
                 candidates = candidates + found
                 best = withContext(Dispatchers.Default) { pickBest(mediaMetadata, candidates, providers.size, orderFirst) }
             }
+            // Smart Lyrics Matcher (Pass 2): clean messy Remix / SoundCloud / YouTube titles & uploader names
+            // only when Pass 1 missed or returned unsynced lyrics, then rescale synced timestamps for Sped-Up / Slowed variants.
+            val cleaned = com.mochyy.mochymusic.utils.SmartTrackMatcher.cleanTrackQuery(
+                rawTitle = mediaMetadata.title,
+                rawArtists = mediaMetadata.artists.map { it.name },
+            )
+            var matchedViaStudioRescue = false
+            val needsRescue = best == null || best.sync < LyricsUtils.SyncKind.LINE
+            if (needsRescue && (cleaned.changed || cleaned.isRemixOrEdit) && regular.isNotEmpty()) {
+                val relaxedDuration =
+                    if (cleaned.isRemixOrEdit || cleaned.variant != com.mochyy.mochymusic.utils.SmartTrackMatcher.TempoVariant.NORMAL) {
+                        -1
+                    } else {
+                        mediaMetadata.duration
+                    }
+                val rescueVariants = buildList {
+                    add(
+                        mediaMetadata.copy(
+                            title = cleaned.title,
+                            artists = cleaned.artists.map { MediaMetadata.Artist(id = null, name = it) },
+                            duration = relaxedDuration,
+                        ),
+                    )
+                    if (cleaned.alternateTitle != null && cleaned.alternateArtist != null) {
+                        add(
+                            mediaMetadata.copy(
+                                title = cleaned.alternateTitle,
+                                artists = listOf(MediaMetadata.Artist(id = null, name = cleaned.alternateArtist)),
+                                duration = relaxedDuration,
+                            ),
+                        )
+                    }
+                    if (cleaned.artists.isNotEmpty()) {
+                        add(
+                            mediaMetadata.copy(
+                                title = cleaned.title,
+                                artists = emptyList(),
+                                duration = -1,
+                            ),
+                        )
+                    }
+                }.distinctBy { "${it.title}|${it.artists.joinToString(",") { a -> a.name }}|${it.duration}" }
+
+                val rescueProviders = regular.take(3)
+                for (variantMeta in rescueVariants) {
+                    val rescued = fetchIndexed(variantMeta, rescueProviders)
+                    if (rescued.isNotEmpty()) {
+                        candidates = candidates + rescued
+                        val picked = withContext(Dispatchers.Default) {
+                            pickBest(variantMeta, candidates, providers.size, orderFirst)
+                        }
+                        if (picked != null && (best == null || picked.sync > best.sync)) {
+                            best = picked
+                            matchedViaStudioRescue = true
+                        }
+                        if (isSettled(variantMeta, best)) break
+                    }
+                }
+            }
             if (best == null && lastResort.isNotEmpty()) {
                 candidates = candidates + fetchIndexed(mediaMetadata, lastResort)
                 best = withContext(Dispatchers.Default) { pickBest(mediaMetadata, candidates, providers.size, orderFirst) }
             }
             if (best == null) return@withPermit LyricsWithProvider(LYRICS_NOT_FOUND, "Unknown")
-            val result = LyricsWithProvider(best.lyrics, best.providerName)
+            val finalLyrics =
+                if (cleaned.variant != com.mochyy.mochymusic.utils.SmartTrackMatcher.TempoVariant.NORMAL &&
+                    best.sync >= LyricsUtils.SyncKind.LINE
+                ) {
+                    com.mochyy.mochymusic.utils.SmartTrackMatcher.scaleSyncedLyricsTimestamps(
+                        rawLyrics = best.lyrics,
+                        variant = cleaned.variant,
+                        explicitSpeedFactor = cleaned.explicitSpeedFactor,
+                        trackDurationSec = mediaMetadata.duration,
+                        fromStudioRescue = matchedViaStudioRescue,
+                    )
+                } else {
+                    best.lyrics
+                }
+            val result = LyricsWithProvider(finalLyrics, best.providerName)
             bestCache.put(mediaMetadata.id, result)
             result
         }
@@ -210,8 +283,54 @@ constructor(
     suspend fun fetchCandidates(
         mediaMetadata: MediaMetadata,
         providers: List<LyricsProvider>? = null,
-    ): List<ProviderCandidate> =
-        fetchIndexed(mediaMetadata, (providers ?: resolveLyricsProviders()).withIndex().toList())
+    ): List<ProviderCandidate> {
+        val indexed = (providers ?: resolveLyricsProviders()).withIndex().toList()
+        val rawCandidates = fetchIndexed(mediaMetadata, indexed)
+        val cleaned = com.mochyy.mochymusic.utils.SmartTrackMatcher.cleanTrackQuery(
+            rawTitle = mediaMetadata.title,
+            rawArtists = mediaMetadata.artists.map { it.name },
+        )
+        val hasSynced = rawCandidates.any { it.sync >= LyricsUtils.SyncKind.LINE }
+        if (hasSynced || (!cleaned.changed && !cleaned.isRemixOrEdit)) {
+            return rawCandidates
+        }
+        val relaxedDuration =
+            if (cleaned.isRemixOrEdit || cleaned.variant != com.mochyy.mochymusic.utils.SmartTrackMatcher.TempoVariant.NORMAL) {
+                -1
+            } else {
+                mediaMetadata.duration
+            }
+        val cleanedMeta = mediaMetadata.copy(
+            title = cleaned.title,
+            artists = cleaned.artists.map { MediaMetadata.Artist(id = null, name = it) },
+            duration = relaxedDuration,
+        )
+        val rescued = fetchIndexed(cleanedMeta, indexed).map { cand ->
+            if (cleaned.variant != com.mochyy.mochymusic.utils.SmartTrackMatcher.TempoVariant.NORMAL &&
+                cand.sync >= LyricsUtils.SyncKind.LINE
+            ) {
+                cand.copy(
+                    lyrics = com.mochyy.mochymusic.utils.SmartTrackMatcher.scaleSyncedLyricsTimestamps(
+                        rawLyrics = cand.lyrics,
+                        variant = cleaned.variant,
+                        explicitSpeedFactor = cleaned.explicitSpeedFactor,
+                        trackDurationSec = mediaMetadata.duration,
+                        fromStudioRescue = true,
+                    ),
+                )
+            } else {
+                cand
+            }
+        }
+        if (rescued.isEmpty()) return rawCandidates
+        val merged = LinkedHashMap<String, ProviderCandidate>()
+        for (c in rawCandidates) merged[c.providerName] = c
+        for (c in rescued) {
+            val prev = merged[c.providerName]
+            if (prev == null || c.sync > prev.sync) merged[c.providerName] = c
+        }
+        return merged.values.sortedBy { it.order }
+    }
 
     // providers asked at once each keeping its place in the full order, graded on a background thread since grading parses every answer and the player asks from main
     private suspend fun fetchIndexed(

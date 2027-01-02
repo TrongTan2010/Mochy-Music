@@ -31,7 +31,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.border
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import java.util.Locale
+import kotlin.math.abs
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -364,15 +372,33 @@ fun LyricsScreen(
     }
 
     var immersive by remember { mutableStateOf(false) }
+    var offsetBarExpanded by remember { mutableStateOf(false) }
+    var offsetLastTouchMs by remember { mutableLongStateOf(0L) }
+    var localOffsetMs by remember(mediaMetadata?.id) { mutableIntStateOf(lyricsOffsetMs.value) }
 
-    LaunchedEffect(immersive, listState) {
-        if (immersive) return@LaunchedEffect
+    LaunchedEffect(mediaMetadata?.id, lyricsOffsetMs.value) {
+        val remaining = 350L - (System.currentTimeMillis() - offsetLastTouchMs)
+        if (remaining > 0L) delay(remaining)
+        localOffsetMs = lyricsOffsetMs.value
+    }
+
+    LaunchedEffect(offsetBarExpanded, offsetLastTouchMs) {
+        if (!offsetBarExpanded) return@LaunchedEffect
+        delay(6_500L)
+        offsetBarExpanded = false
+    }
+
+    LaunchedEffect(immersive, listState, offsetBarExpanded) {
+        if (immersive || offsetBarExpanded) return@LaunchedEffect
         snapshotFlow { userScrollingState.value }.collectLatest { scrolling ->
             if (!scrolling && controls?.mayHide != false) {
                 delay(ImmersiveDelayMs)
                 immersive = true
             }
         }
+    }
+    LaunchedEffect(immersive) {
+        if (immersive) offsetBarExpanded = false
     }
     WakeControls(controls) { immersive = false }
 
@@ -407,6 +433,7 @@ fun LyricsScreen(
         lastSongId = currentId
         followPlayback = true
         immersive = false
+        offsetBarExpanded = false
         listState.scrollToItem(0, 0)
     }
 
@@ -829,6 +856,48 @@ fun LyricsScreen(
                 }
             }
 
+            // Quick ±0.1s live lyrics offset pill: floats cleanly at the bottom-end of the lyrics viewport
+            // (zero collision with morphed header art/title or the top-anchored active lyric line) and fades out in immersive mode.
+            val currentSongId = mediaMetadata?.id
+            if (!unsynced && lines.isNotEmpty() && currentSongId != null) {
+                LyricsQuickOffsetPill(
+                    offsetMs = localOffsetMs,
+                    expanded = offsetBarExpanded,
+                    visibleAlphaProvider = {
+                        ((1f - immersion.value) * enterProgressProvider()).coerceIn(0f, 1f)
+                    },
+                    interactive = !immersive,
+                    onExpandedChange = { expand ->
+                        offsetBarExpanded = expand
+                        offsetLastTouchMs = System.currentTimeMillis()
+                        if (expand) immersive = false
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    },
+                    onNudge = { deltaMs ->
+                        val next = (localOffsetMs + deltaMs).coerceIn(-QuickOffsetMaxMs, QuickOffsetMaxMs)
+                        localOffsetMs = next
+                        offsetLastTouchMs = System.currentTimeMillis()
+                        immersive = false
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        playerConnection.database.query { updateLyricsOffset(currentSongId, next) }
+                    },
+                    onReset = {
+                        if (localOffsetMs != 0) {
+                            localOffsetMs = 0
+                            offsetLastTouchMs = System.currentTimeMillis()
+                            immersive = false
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            playerConnection.database.query { updateLyricsOffset(currentSongId, 0) }
+                        } else {
+                            offsetBarExpanded = false
+                        }
+                    },
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(horizontal = 18.dp, vertical = 10.dp),
+                )
+            }
+
             // repeat and like now sit under the playback timestamps in the bottom sheet player, next to the song info row's own pair
         }
 
@@ -837,6 +906,158 @@ fun LyricsScreen(
     // holding a line opens the song share on its line picker, the same share the menus open
     shareSession?.let { pick ->
         mediaMetadata?.let { song -> LyricsSongShare(song, pick, lines, onDismiss = { shareSession = null }) }
+    }
+}
+
+private const val QuickOffsetMaxMs = 120_000
+
+internal fun formatQuickOffset(offsetMs: Int): String {
+    if (offsetMs == 0) return "±0.0s"
+    val sign = if (offsetMs > 0) "+" else "-"
+    val absMs = abs(offsetMs)
+    return if (absMs % 100 == 0) {
+        String.format(Locale.US, "%s%.1fs", sign, absMs / 1000f)
+    } else {
+        String.format(Locale.US, "%s%.2fs", sign, absMs / 1000f)
+    }
+}
+
+@Composable
+private fun LyricsQuickOffsetPill(
+    offsetMs: Int,
+    expanded: Boolean,
+    visibleAlphaProvider: () -> Float,
+    interactive: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
+    onNudge: (Int) -> Unit,
+    onReset: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val mw = com.mochyy.mochymusic.ui.utils.LocalMultiWindowMetrics.current
+    val pillShape = RoundedCornerShape(999.dp)
+    val accentActive = offsetMs != 0
+    val borderColor = Color.White.copy(alpha = if (accentActive || expanded) 0.28f else 0.14f)
+    val bgColor = Color.Black.copy(alpha = if (expanded) 0.56f else 0.36f)
+
+    Box(
+        modifier = modifier
+            .graphicsLayer {
+                alpha = visibleAlphaProvider()
+            }
+            .clip(pillShape)
+            .background(bgColor, pillShape)
+            .border(1.dp, borderColor, pillShape),
+    ) {
+        AnimatedContent(
+            targetState = expanded,
+            transitionSpec = {
+                fadeIn(tween(180)) togetherWith fadeOut(tween(140))
+            },
+            label = "lyricsQuickOffsetMode",
+        ) { isExpanded ->
+            if (!isExpanded) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .clickable(enabled = interactive) { onExpandedChange(true) }
+                        .padding(horizontal = 11.dp, vertical = 6.dp),
+                ) {
+                    Text(
+                        text = formatQuickOffset(offsetMs),
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = if (accentActive) FontWeight.SemiBold else FontWeight.Medium,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        color = Color.White.copy(alpha = if (accentActive) 0.96f else 0.72f),
+                        maxLines = 1,
+                    )
+                }
+            } else {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 4.dp),
+                ) {
+                    if (!mw.isCompactWidth) {
+                        QuickOffsetChip(
+                            label = "-0.5s",
+                            enabled = interactive,
+                            onClick = { onNudge(-500) },
+                        )
+                    }
+                    QuickOffsetChip(
+                        label = "-0.1s",
+                        enabled = interactive,
+                        onClick = { onNudge(-100) },
+                    )
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .clip(pillShape)
+                            .background(
+                                Color.White.copy(alpha = if (accentActive) 0.20f else 0.10f),
+                                pillShape,
+                            )
+                            .clickable(enabled = interactive) { onReset() }
+                            .padding(horizontal = 9.dp, vertical = 5.dp),
+                    ) {
+                        Text(
+                            text = formatQuickOffset(offsetMs),
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                fontFeatureSettings = "tnum",
+                            ),
+                            color = Color.White,
+                            maxLines = 1,
+                        )
+                    }
+                    QuickOffsetChip(
+                        label = "+0.1s",
+                        enabled = interactive,
+                        onClick = { onNudge(100) },
+                    )
+                    if (!mw.isCompactWidth) {
+                        QuickOffsetChip(
+                            label = "+0.5s",
+                            enabled = interactive,
+                            onClick = { onNudge(500) },
+                        )
+                    }
+                    QuickOffsetChip(
+                        label = "×",
+                        enabled = interactive,
+                        muted = true,
+                        onClick = { onExpandedChange(false) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickOffsetChip(
+    label: String,
+    enabled: Boolean,
+    muted: Boolean = false,
+    onClick: () -> Unit,
+) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 5.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontWeight = FontWeight.Medium,
+                fontFeatureSettings = "tnum",
+            ),
+            color = Color.White.copy(alpha = if (muted) 0.65f else 0.90f),
+            maxLines = 1,
+        )
     }
 }
 
