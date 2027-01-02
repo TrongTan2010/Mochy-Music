@@ -157,14 +157,14 @@ jobs:
           cp "$ARM64_APK" "release-assets/MochyMusic-${TAG}_arm64-v8a.apk"
           cp apk-generated/packs/mochy-spotify.mochypck release-assets/mochy-spotify.mochypck
           cp apk-generated/packs/mochy-soundcloud.mochypck release-assets/mochy-soundcloud.mochypck
-          TITLE="Mochy Music ${TAG} (Fix menu nổi đè bảng Tốc độ/Hẹn giờ/Thiết bị + Cross-Source Loudness + Per-Device AutoEQ Harman)"
+          TITLE="Mochy Music ${TAG} (Khôi phục hỗ trợ Cửa sổ nổi & Mini Window trên HyperOS/MIUI/ColorOS + Fix menu nổi + AutoEQ & Loudness)"
           NOTES="Mochy Music ${TAG} (${GITHUB_SHA::8}):
 
-          • SỬA LỖI MENU NỔI LIQUID GLASS ĐÈ BẢNG CON TRONG TRÌNH PHÁT:
-            - Khi mở các bảng con dạng sheet từ Menu khác của trình phát (Tốc độ phát và nhịp độ, Hẹn giờ ngủ, Đổi thiết bị phát âm thanh...), menu nổi Liquid Glass sẽ tự thu gọn mượt ngay lập tức thay vì nằm kẹt đè lên bảng con và làm đóng luôn bảng con khi chạm ra ngoài.
-            - Đóng bảng con xong tự trả về trình phát sạch sẽ, không ảnh hưởng các popup mở chồng trên trang thông tin.
-          • CROSS-SOURCE LOUDNESS NORMALIZATION + SOFT LIMITER (-0.5 dBFS) & PER-DEVICE AUTOEQ HARMAN (13 preset offline + giới hạn âm lượng an toàn) + SMART FALLBACK / SMART LYRICS / QUICK OFFSET ±0.1s + TỐI ƯU CỬA SỔ NỔI / CHIA ĐÔI.
-          • Giữ cố định versionCode = 11002 để cài đè/hạ cấp thẳng không mất dữ liệu."
+          • KHẮC PHỤC HỆ THỐNG CHẶN MỞ CỬA SỔ NỔI (FLOATING WINDOW / MINI WINDOW):
+            - Xóa thẻ <layout minWidth=260dp minHeight=300dp defaultWidth=360dp defaultHeight=640dp> khỏi MainActivity trong AndroidManifest (thẻ này vượt giới hạn chiều rộng cửa sổ nổi/mini của HyperOS/MIUI/ColorOS khiến hệ thống từ chối trực tiếp không cho mở cửa sổ nổi).
+            - Bổ sung android:resizeableActivity=true lên cả <application> để mọi launcher icon alias đều được hệ thống nhận diện hỗ trợ đa nhiệm đầy đủ.
+            - Giữ nguyên toàn bộ tối ưu bố cục nhỏ gọn, không reload khi kéo cỡ, snap BottomSheet mượt và tối ưu GPU khi ở cửa sổ nổi / chia đôi.
+          • Giữ đầy đủ mọi tính năng v1.10.22 (Fix menu nổi đè bảng Tốc độ/Hẹn giờ/Thiết bị, Cross-Source Loudness + Soft Limiter, Per-Device AutoEQ Harman 13 preset offline, Smart Fallback, Smart Lyrics + Quick Offset ±0.1s) và versionCode = 11002 cài đè/hạ cấp thẳng."
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \
             --title "$TITLE" \
             --notes "$NOTES"
