@@ -2041,7 +2041,7 @@ class MusicService :
             hasInitializedAudioDevice = true
         }
         // Live cross-source normalization changes (Target LUFS, Cross-Source, Soft Limiter) apply immediately
-        audioLab.normalize.distinctUntilChanged().collect(scope) {
+        audioLab.normalize.collect(scope) {
             updateTrackLevel(player)
             secondaryPlayer?.let(::updateTrackLevel)
             fadingPlayer?.let(::updateTrackLevel)
