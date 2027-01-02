@@ -151,24 +151,33 @@ jobs:
           set -euo pipefail
           mkdir -p release-assets
           ARM64_APK=$(ls app/build/outputs/apk/arm64Foss/release/*.apk | head -n 1)
-          cp "$ARM64_APK" release-assets/MochyMusic-v1.10.19_arm64-v8a.apk
+          VERSION_NAME=$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts | head -n 1)
+          TAG="v${VERSION_NAME}"
+          cp "$ARM64_APK" "release-assets/MochyMusic-${TAG}_arm64-v8a.apk"
           cp apk-generated/packs/mochy-spotify.mochypck release-assets/mochy-spotify.mochypck
           cp apk-generated/packs/mochy-soundcloud.mochypck release-assets/mochy-soundcloud.mochypck
-          TAG="v1.10.19"
-          TITLE="Mochy Music v1.10.19 (Tối ưu toàn diện Cửa sổ nổi & Chia đôi màn hình: không reload khi resize, bố cục gọn thông minh, mượt GPU đa nhiệm)"
-          NOTES="Mochy Music v1.10.19 (${GITHUB_SHA::8}) — Tối ưu chuyên sâu khi mở ở chế độ Cửa sổ nổi (Floating Window) và Chia đôi màn hình (Split-Screen):
+          TITLE="Mochy Music ${TAG} (Cross-Source Loudness + Soft Limiter, Per-Device AutoEQ Harman, Smart Fallback, Smart Lyrics & Quick Offset ±0.1s)"
+          NOTES="Mochy Music ${TAG} (${GITHUB_SHA::8}):
 
-          • KHÔNG KHỞI ĐỘNG LẠI ACTIVITY & SNAP MƯỢT KHI KÉO CỠ CỬA SỔ:
-            - Khai báo resizeableActivity=true, bổ sung density|fontScale vào configChanges và kích thước mặc định/tối thiểu (<layout minWidth=260dp minHeight=300dp>) trong AndroidManifest để mở/kéo cỡ cửa sổ nổi ColorOS/HyperOS/MIUI/OneUI không bị nháy đen hay reset nhạc/trang.
-            - BottomSheetPlayer & Mini Player snap sát mép cửa sổ tức thì theo từng pixel thay vì kích hoạt spring 350ms lặp lại gây giật lắc khi kéo thanh chia đôi.
-            - Tự động bỏ khóa hướng dọc và giữ nguyên thanh hệ thống khi vào đa nhiệm để không ẩn nhầm thanh trạng thái/thanh kéo của app kia.
-          • BỐ CỤC THÔNG MINH CHO CỬA SỔ NHỎ & CHIA ĐÔI 50/50:
-            - Chặn tình trạng chia đôi dọc 50/50 (~390×375dp) bị ép sang giao diện ngang 2 cột làm bóp nghẹt nút điều khiển (chỉ kích hoạt player 2 cột từ 480dp trở lên); đồng thời thu gọn khoảng đệm, dùng nút điều khiển compact cho cả Portrait lẫn Landscape ở khung nhỏ.
-            - Tự thu gọn thanh Bottom Nav, Mini Player, Live Capsule (tự ẩn chữ tab khi rộng < 340dp, thu gọn orb + khoảng cách để tiêu đề bài hát rộng rãi hơn) và tự nén chiều cao Hero Carousel / ảnh bìa Playlist để luôn nhìn thấy nội dung ngay không bị chiếm kín màn hình.
-          • TỐI ƯU GPU KHI CHẠY SONG SONG 2 ỨNG DỤNG:
-            - Khi ở chế độ đa nhiệm, tự hạ mức BlurQuality xuống LOW, tắt hiệu ứng zoom offscreen nền khi mở trình phát, và tạm dừng SurfaceView hiệu ứng lễ để không lỗi bo góc cửa sổ nổi & giữ khung hình mượt nhẹ.
-          • Giữ cố định versionCode = 11002 để cài đè/hạ cấp thẳng không mất dữ liệu."
+          • CROSS-SOURCE LOUDNESS NORMALIZATION + SOFT LIMITER (-0.5 dBFS):
+            - Tự cân bằng âm lượng giữa SoundCloud remix (-4 dB nền), YouTube (-14 LUFS), Spotify/JioSaavn và NCT Lossless (+1.5 dB nền) kết hợp Adaptive RMS Leveler có cổng im lặng (-42 dBFS) để chuyển nguồn không bị giật mình hay đẩy nhiễu nền.
+            - Soft-Knee Peak Limiter (-0.5 dBFS) chống vỡ tiếng/clipping khi gặp remix quá to hoặc boost EQ.
+            - Tùy chỉnh ngay trong Audio Lab -> Audio FX -> Chuẩn hóa âm lượng (mức mục tiêu -16 / -14 / -12 LUFS).
+          • PER-DEVICE AUTOEQ THEO TAI NGHE BLUETOOTH / USB DAC:
+            - Tích hợp sẵn 13 đường cong Harman Parametric EQ offline (AirPods Pro/Open/Max, OPPO Enco, Redmi/Xiaomi Buds, Sony WF/WH, Galaxy Buds, KZ/CCA, Moondrop, JBL/Beats, USB DAC Reference, Loa máy) kèm đồ thị đáp tuyến live.
+            - Tự động đổi AutoEQ + StudioFX + Giới hạn âm lượng an toàn (40%-100%) theo từng thiết bị Bluetooth / USB DAC kết nối và tự tắt EQ tai nghe khi rút về loa máy.
+          • SMART FALLBACK & SMART LYRICS MATCHER + QUICK OFFSET ±0.1s:
+            - Tự làm sạch tiêu đề remix/SoundCloud/YouTube để cứu nguồn chéo giữa các module đang bật và tự tìm bản YouTube re-upload khớp thời lượng (±8s) khi link gốc lỗi 403/404.
+            - Tự lọc nhiễu tiêu đề/tên kênh rác khi tra lyrics remix và tự scale lại timestamp LRC/từng từ cho nhạc Sped Up / Nightcore & Slowed + Reverb.
+            - Thêm nút nổi Quick Offset ±0.1s ngay màn Lyrics (-0.5s | -0.1s | ±0.0s reset | +0.1s | +0.5s), ẩn mượt khi vào chế độ toàn màn hình.
+          • Bao gồm toàn bộ tối ưu Cửa sổ nổi & Chia đôi màn hình (v1.10.19) và giữ cố định versionCode = 11002 để cài đè/hạ cấp thẳng không mất dữ liệu."
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \
             --title "$TITLE" \
             --notes "$NOTES"
-          gh release upload "$TAG" release-assets/* --clobber
+          for attempt in 1 2 3; do
+            if gh release upload "$TAG" release-assets/* --clobber; then
+              break
+            fi
+            echo "Upload attempt $attempt failed, retrying in 5s..."
+            sleep 5
+          done
