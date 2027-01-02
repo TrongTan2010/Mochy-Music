@@ -104,6 +104,7 @@ jobs:
             --tests "com.mochyy.mochymusic.modules.skin.SkinBarParserTest" \
             --tests "com.mochyy.mochymusic.modules.skin.SkinOverlayParserTest" \
             --tests "com.mochyy.mochymusic.ui.player.customize.CoverPlaceTest" \
+            --tests "com.mochyy.mochymusic.ui.player.menu.MenuPopupHandoffTest" \
             --tests "com.mochyy.mochymusic.modules.graph.SignalChainTest" \
             --tests "com.mochyy.mochymusic.backend.AnonymousYouTubeSearchTest" \
             --tests "com.mochyy.mochymusic.backend.ServiceLinkResolverTest" \
@@ -156,21 +157,14 @@ jobs:
           cp "$ARM64_APK" "release-assets/MochyMusic-${TAG}_arm64-v8a.apk"
           cp apk-generated/packs/mochy-spotify.mochypck release-assets/mochy-spotify.mochypck
           cp apk-generated/packs/mochy-soundcloud.mochypck release-assets/mochy-soundcloud.mochypck
-          TITLE="Mochy Music ${TAG} (Cross-Source Loudness + Soft Limiter, Per-Device AutoEQ Harman, Smart Fallback, Smart Lyrics & Quick Offset ±0.1s)"
+          TITLE="Mochy Music ${TAG} (Fix menu nổi đè bảng Tốc độ/Hẹn giờ/Thiết bị + Cross-Source Loudness + Per-Device AutoEQ Harman)"
           NOTES="Mochy Music ${TAG} (${GITHUB_SHA::8}):
 
-          • CROSS-SOURCE LOUDNESS NORMALIZATION + SOFT LIMITER (-0.5 dBFS):
-            - Tự cân bằng âm lượng giữa SoundCloud remix (-4 dB nền), YouTube (-14 LUFS), Spotify/JioSaavn và NCT Lossless (+1.5 dB nền) kết hợp Adaptive RMS Leveler có cổng im lặng (-42 dBFS) để chuyển nguồn không bị giật mình hay đẩy nhiễu nền.
-            - Soft-Knee Peak Limiter (-0.5 dBFS) chống vỡ tiếng/clipping khi gặp remix quá to hoặc boost EQ.
-            - Tùy chỉnh ngay trong Audio Lab -> Audio FX -> Chuẩn hóa âm lượng (mức mục tiêu -16 / -14 / -12 LUFS).
-          • PER-DEVICE AUTOEQ THEO TAI NGHE BLUETOOTH / USB DAC:
-            - Tích hợp sẵn 13 đường cong Harman Parametric EQ offline (AirPods Pro/Open/Max, OPPO Enco, Redmi/Xiaomi Buds, Sony WF/WH, Galaxy Buds, KZ/CCA, Moondrop, JBL/Beats, USB DAC Reference, Loa máy) kèm đồ thị đáp tuyến live.
-            - Tự động đổi AutoEQ + StudioFX + Giới hạn âm lượng an toàn (40%-100%) theo từng thiết bị Bluetooth / USB DAC kết nối và tự tắt EQ tai nghe khi rút về loa máy.
-          • SMART FALLBACK & SMART LYRICS MATCHER + QUICK OFFSET ±0.1s:
-            - Tự làm sạch tiêu đề remix/SoundCloud/YouTube để cứu nguồn chéo giữa các module đang bật và tự tìm bản YouTube re-upload khớp thời lượng (±8s) khi link gốc lỗi 403/404.
-            - Tự lọc nhiễu tiêu đề/tên kênh rác khi tra lyrics remix và tự scale lại timestamp LRC/từng từ cho nhạc Sped Up / Nightcore & Slowed + Reverb.
-            - Thêm nút nổi Quick Offset ±0.1s ngay màn Lyrics (-0.5s | -0.1s | ±0.0s reset | +0.1s | +0.5s), ẩn mượt khi vào chế độ toàn màn hình.
-          • Bao gồm toàn bộ tối ưu Cửa sổ nổi & Chia đôi màn hình (v1.10.19) và giữ cố định versionCode = 11002 để cài đè/hạ cấp thẳng không mất dữ liệu."
+          • SỬA LỖI MENU NỔI LIQUID GLASS ĐÈ BẢNG CON TRONG TRÌNH PHÁT:
+            - Khi mở các bảng con dạng sheet từ Menu khác của trình phát (Tốc độ phát và nhịp độ, Hẹn giờ ngủ, Đổi thiết bị phát âm thanh...), menu nổi Liquid Glass sẽ tự thu gọn mượt ngay lập tức thay vì nằm kẹt đè lên bảng con và làm đóng luôn bảng con khi chạm ra ngoài.
+            - Đóng bảng con xong tự trả về trình phát sạch sẽ, không ảnh hưởng các popup mở chồng trên trang thông tin.
+          • CROSS-SOURCE LOUDNESS NORMALIZATION + SOFT LIMITER (-0.5 dBFS) & PER-DEVICE AUTOEQ HARMAN (13 preset offline + giới hạn âm lượng an toàn) + SMART FALLBACK / SMART LYRICS / QUICK OFFSET ±0.1s + TỐI ƯU CỬA SỔ NỔI / CHIA ĐÔI.
+          • Giữ cố định versionCode = 11002 để cài đè/hạ cấp thẳng không mất dữ liệu."
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \
             --title "$TITLE" \
             --notes "$NOTES"
