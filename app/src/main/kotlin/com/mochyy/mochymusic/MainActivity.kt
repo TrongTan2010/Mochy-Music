@@ -327,6 +327,18 @@ class MainActivity : ComponentActivity() {
     private var introPlays = false
     private var rootGlassState: GlassState? = null
     private var highRefreshEnabled = true
+    private var inMultiWindow by mutableStateOf(false)
+
+    private fun syncMultiWindowState(multiWindow: Boolean = isInMultiWindowMode) {
+        val changed = inMultiWindow != multiWindow
+        inMultiWindow = multiWindow
+        if (!isTelevision()) {
+            com.mochyy.mochymusic.ui.utils.WindowTurning.setMultiWindow(this, multiWindow)
+        }
+        if (changed) {
+            com.mochyy.mochymusic.ui.component.GlassState.discardAll()
+        }
+    }
 
     private val serviceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
@@ -397,7 +409,19 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        syncMultiWindowState()
         applyRefreshRate(highRefreshEnabled)
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        syncMultiWindowState()
+    }
+
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.O)
+    override fun onMultiWindowModeChanged(isInMultiWindowMode: Boolean, newConfig: android.content.res.Configuration) {
+        super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig)
+        syncMultiWindowState(isInMultiWindowMode)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -547,6 +571,7 @@ class MainActivity : ComponentActivity() {
 
         window.decorView.layoutDirection = View.LAYOUT_DIRECTION_LTR
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        inMultiWindow = isInMultiWindowMode
         // upright unless landscape is unlocked in Experimental; set before the first frame, so it never opens sideways and then turns
         if (!isTelevision()) {
             com.mochyy.mochymusic.ui.utils.WindowTurning.setUnlocked(this, dataStore[com.mochyy.mochymusic.constants.LandscapeUnlockedKey] == true)
@@ -688,6 +713,16 @@ class MainActivity : ComponentActivity() {
             val config = LocalConfiguration.current
             val rootMaxWidth = if (windowSize.width > 0) with(density) { windowSize.width.toDp() } else config.screenWidthDp.dp
             val rootMaxHeight = if (windowSize.height > 0) with(density) { windowSize.height.toDp() } else config.screenHeightDp.dp
+            val multiWindowMetrics = remember(inMultiWindow, rootMaxWidth, rootMaxHeight) {
+                com.mochyy.mochymusic.ui.utils.computeMultiWindowMetrics(
+                    inMultiWindow = inMultiWindow,
+                    widthDp = rootMaxWidth.value,
+                    heightDp = rootMaxHeight.value,
+                )
+            }
+            CompositionLocalProvider(
+                com.mochyy.mochymusic.ui.utils.LocalMultiWindowMetrics provides multiWindowMetrics,
+            ) {
             val paper = lookPaper ?: if (pureBlack) Color.Black else MaterialTheme.colorScheme.surface
             // the window is already painted in this colour, a second full screen of it on every frame is work the gpu could spend on the page
             val windowIsPaper = lookPaper == null && paper == androidx.compose.ui.res.colorResource(R.color.window_background)
@@ -801,26 +836,43 @@ class MainActivity : ComponentActivity() {
                 }
                 val chromeRoom = com.mochyy.mochymusic.ui.component.rememberChromeRoom()
                 val besideNow = sidebarFold?.beside ?: 0.dp
-                val phoneMiniPill = remember(moduleMiniPill, lookPlace, chromeRoom, besideNow, sidebarFold) {
+                val phoneMiniPill = remember(moduleMiniPill, lookPlace, chromeRoom, besideNow, sidebarFold, multiWindowMetrics) {
                     moduleMiniPill?.let {
                         if (lookPlace != com.mochyy.mochymusic.modules.skin.LookPlace.Phone) {
                             return@let com.mochyy.mochymusic.ui.component.lookMiniFrame(it, lookPlace, chromeRoom, besideNow, if (sidebarFold?.over == false) besideWidth else besideNow)
                         }
                         com.mochyy.mochymusic.ui.component.MiniPillFrame(start = it.side, end = it.side, merged = false, withPrevious = false, height = it.height)
-                    } ?: com.mochyy.mochymusic.ui.component.PhoneMiniPill
+                    } ?: if (multiWindowMetrics.inMultiWindow) {
+                        val side = multiWindowMetrics.barSideInsetDp.dp
+                        com.mochyy.mochymusic.ui.component.MiniPillFrame(
+                            start = side,
+                            end = side,
+                            merged = false,
+                            withPrevious = false,
+                            height = multiWindowMetrics.miniPlayerHeightDp.dp,
+                        )
+                    } else {
+                        com.mochyy.mochymusic.ui.component.PhoneMiniPill
+                    }
                 }
                 val miniPill = wideBar?.miniFrame ?: phoneMiniPill
-                val phoneMiniHeight = moduleMiniPill?.height ?: MiniPlayerHeight
+                val phoneMiniHeight = moduleMiniPill?.height
+                    ?: if (multiWindowMetrics.inMultiWindow) multiWindowMetrics.miniPlayerHeightDp.dp else MiniPlayerHeight
 
-                // the row the tabs take along the bottom: the wide bar's shrinks with a short screen
+                // the row the tabs take along the bottom: the wide bar's shrinks with a short screen, and multi-window uses compact chrome
                 val moduleBar = when {
                     wideBar != null || sidebar != null -> null
                     else -> lookWideBar ?: com.mochyy.mochymusic.modules.skin.ActiveSkin.bar
                 }
                 // a look's bar can ask for more room than mochy's own, or next to none once it's gone; beside a column of places the mini player has the foot of the screen to itself
                 val moduleRoom = if (sidebar != null) 10.dp else moduleBar?.bar?.room
-                val navRowHeight = wideBar?.rowHeight ?: moduleRoom ?: NavigationBarHeight
-                val navPadding = if (slimNav && wideBar == null && moduleRoom == null) SlimNavBarHeight else navRowHeight
+                val compactNavRowHeight = if (multiWindowMetrics.inMultiWindow) {
+                    (multiWindowMetrics.navBarHeightDp + if (multiWindowMetrics.isCompactHeight) 8f else 12f).dp
+                } else {
+                    NavigationBarHeight
+                }
+                val navRowHeight = wideBar?.rowHeight ?: moduleRoom ?: compactNavRowHeight
+                val navPadding = if (slimNav && wideBar == null && moduleRoom == null && !multiWindowMetrics.inMultiWindow) SlimNavBarHeight else navRowHeight
 
                 val playerBottomSheetState = rememberBottomSheetState(
                     dismissedBound = 0.dp,
@@ -1095,7 +1147,9 @@ class MainActivity : ComponentActivity() {
                     LocalGridItemSize provides gridItemSize,
                     LocalSwipeToSong provides swipeToSong,
                     LocalLaunchIntro provides launchIntro,
-                    com.mochyy.mochymusic.ui.component.LocalBlurQuality provides blurQuality,
+                    // Drop live blur tier to LOW while sharing the GPU with a second app in Split-Screen / Floating Window
+                    com.mochyy.mochymusic.ui.component.LocalBlurQuality provides
+                        if (multiWindowMetrics.inMultiWindow) com.mochyy.mochymusic.constants.BlurQuality.LOW else blurQuality,
                     com.mochyy.mochymusic.ui.screens.profiles.LocalProfileSheet provides profileSheet,
                     com.mochyy.mochymusic.ui.screens.profiles.LocalProfileQuickPopup provides profileQuickPopup,
                 ) {
@@ -1532,7 +1586,7 @@ class MainActivity : ComponentActivity() {
                                         .weight(1f)
 
                                         .graphicsLayer {
-                                            val p = if (BackgroundZoomOnExpand) {
+                                            val p = if (BackgroundZoomOnExpand && !multiWindowMetrics.inMultiWindow) {
                                                 playerBottomSheetState.progress.coerceIn(0f, 1f)
                                             } else 0f
                                             if (p > 0.001f) {
@@ -1778,7 +1832,8 @@ class MainActivity : ComponentActivity() {
                             chrome = chromeScrollCollapse.takeIf { wideBar == null },
                             topBarBottom = AppBarHeight + with(density) { windowsInsets.getTop(density).toDp() },
                             quiet = {
-                                inSetup || choosingProfile || specialOffer.holds || popupStates.any { it.isVisible } ||
+                                multiWindowMetrics.inMultiWindow ||
+                                    inSetup || choosingProfile || specialOffer.holds || popupStates.any { it.isVisible } ||
                                     profileQuickPopup.isOpen || profileSheet.isOpen || sharedSong != null ||
                                     (!launchIntro.done && !packOpening.showing)
                             },
@@ -1797,7 +1852,8 @@ class MainActivity : ComponentActivity() {
                         com.mochyy.mochymusic.ui.holiday.HolidayOverlay(
                             playerProgress = { playerBottomSheetState.progress },
                             quiet = {
-                                inSetup || choosingProfile || specialOffer.holds || !launchIntro.done ||
+                                multiWindowMetrics.inMultiWindow ||
+                                    inSetup || choosingProfile || specialOffer.holds || !launchIntro.done ||
                                     popupStates.any { it.isVisible } ||
                                     profileQuickPopup.isOpen || profileSheet.isOpen || sharedSong != null ||
                                     onSettingsRoute
@@ -1878,6 +1934,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+            }
         }
     }
 
@@ -1937,10 +1994,18 @@ class MainActivity : ComponentActivity() {
         val styleHidesStatusBar = !statusBarShown || !portrait || playerStyle == com.mochyy.mochymusic.constants.PlayerStyle.VIDEO || playerStyle.isBedside
         // a module's live surface gone fullscreen takes both bars' room too, only while it's up
         val surfaceFullscreen = com.mochyy.mochymusic.ui.player.styles.SurfaceSession.fullscreen
-        val hideStatusBar = styleHidesStatusBar || surfaceFullscreen
+        // Never hide system bars while in Split-Screen or Floating Window: hiding them hides the other app's bars & floating drag bar
+        val inMultiWindowNow = com.mochyy.mochymusic.ui.utils.LocalMultiWindowMetrics.current.inMultiWindow
+        val hideStatusBar = !inMultiWindowNow && (styleHidesStatusBar || surfaceFullscreen)
         // customize's bottom bar brings the navigation bar back, except where it would cut into the video or glow by the bed
         val (navBarShown) = rememberPreference(com.mochyy.mochymusic.constants.PlayerNavBarKey, defaultValue = com.mochyy.mochymusic.constants.PlayerNavBarDefault)
-        val hideNavBar = !navBarShown || playerStyle == com.mochyy.mochymusic.constants.PlayerStyle.VIDEO || playerStyle.isBedside || surfaceFullscreen
+        val hideNavBar = !inMultiWindowNow && (!navBarShown || playerStyle == com.mochyy.mochymusic.constants.PlayerStyle.VIDEO || playerStyle.isBedside || surfaceFullscreen)
+        LaunchedEffect(inMultiWindowNow) {
+            if (inMultiWindowNow) {
+                WindowCompat.getInsetsController(window, window.decorView.rootView)
+                    .show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
         // back in the app from home, recents or a dialog it's hidden again, with gesture navigation a swipe from the bottom brings it back for good
         val windowFocused = LocalWindowInfo.current.isWindowFocused
         // the open player hides the navigation bar once the sheet sits at the top and brings it back as soon as it heads down, not whenever it stops exactly at the top which brought the bar back over the open player

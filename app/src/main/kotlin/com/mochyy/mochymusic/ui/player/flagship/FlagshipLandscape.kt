@@ -362,12 +362,15 @@ internal fun FlagshipLandscape(
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val screenHeight = maxHeight
         val screenWidth = maxWidth
+        val compactWideSplit = screenWidth < 640.dp
+        val panelGutter = if (compactWideSplit) 14.dp else PanelGutter
         val squareSide = minOf(maxHeight * LandscapeSquareHeightShare, maxWidth * LandscapeSquareWidthShare)
         val squareStart = startInset + maxOf(18.dp, (maxHeight - squareSide) * 0.36f)
         val recordBox = maxHeight * RecordBoxPerHeight
+        val fullWidthShare = if (compactWideSplit) 0.40f else LandscapeFullCoverWidthShare
         val leftColWidth = when (look) {
-            CoverLook.FULL, CoverLook.TV_SQUARE -> minOf(maxHeight * LandscapeFullCoverAspect, maxWidth * LandscapeFullCoverWidthShare)
-            CoverLook.SQUARE, CoverLook.DISC -> (squareStart + squareSide + PanelGap).coerceAtMost(maxWidth * 0.46f)
+            CoverLook.FULL, CoverLook.TV_SQUARE -> minOf(maxHeight * LandscapeFullCoverAspect, maxWidth * fullWidthShare)
+            CoverLook.SQUARE, CoverLook.DISC -> (squareStart + squareSide + PanelGap).coerceAtMost(maxWidth * if (compactWideSplit) 0.40f else 0.46f)
             CoverLook.RECORD -> startInset + recordBox + PanelGap / 2
         }
 
@@ -643,7 +646,7 @@ internal fun FlagshipLandscape(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = PanelGutter)
+                                .padding(horizontal = panelGutter)
                                 .then(if (studioAnchors != null) Modifier.studioAnchor(studioAnchors) { it.songInfo } else Modifier)
                                 .then(Modifier.studioMiddleLayer(studioParts) { it.songInfo }),
                         ) {
@@ -666,7 +669,7 @@ internal fun FlagshipLandscape(
                                 },
                                 seekBarModifier = if (studioPieces != null) Modifier.studioPiece(studioPieces, StudioPieces.SEEK_BAR) else Modifier,
                                 endTimeModifier = if (studioPieces != null) Modifier.studioPiece(studioPieces, StudioPieces.END_TIME) else Modifier,
-                                horizontalPadding = PanelGutter,
+                                horizontalPadding = panelGutter,
                             )
                         }
                         if (!onTv) {

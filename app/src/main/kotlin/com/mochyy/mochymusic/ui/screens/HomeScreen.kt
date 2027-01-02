@@ -1522,8 +1522,9 @@ fun HomeScreen(
                                     translationY = -(1f - chipAlpha) * 8.dp.toPx()
                                 }
                                 .padding(
-                                    top = WindowInsets.stableSystemBars.asPaddingValues().calculateTopPadding() + 72.dp,
-                                    bottom = 10.dp,
+                                    top = WindowInsets.stableSystemBars.asPaddingValues().calculateTopPadding() +
+                                        if (com.mochyy.mochymusic.ui.utils.LocalMultiWindowMetrics.current.let { it.inMultiWindow && it.isCompactHeight }) 56.dp else 72.dp,
+                                    bottom = if (com.mochyy.mochymusic.ui.utils.LocalMultiWindowMetrics.current.let { it.inMultiWindow && it.isCompactHeight }) 6.dp else 10.dp,
                                     start = HomeContentInset,
                                     end = HomeContentInset,
                                 ),
@@ -2531,14 +2532,15 @@ fun HomeScreen(
                 }
 
                 com.mochyy.mochymusic.ui.utils.OwnScope {
+                val compactTopBar = com.mochyy.mochymusic.ui.utils.LocalMultiWindowMetrics.current.let { it.inMultiWindow && it.isCompactHeight }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(
-                            top = WindowInsets.stableSystemBars.asPaddingValues().calculateTopPadding() + 14.dp,
-                            bottom = 16.dp,
+                            top = WindowInsets.stableSystemBars.asPaddingValues().calculateTopPadding() + if (compactTopBar) 8.dp else 14.dp,
+                            bottom = if (compactTopBar) 10.dp else 16.dp,
                             start = HomeContentInset,
-                            end = 30.dp
+                            end = if (compactTopBar) 18.dp else 30.dp
                         ),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically

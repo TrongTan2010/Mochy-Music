@@ -537,6 +537,8 @@ internal fun ColorOs17CollapsedLiveRow(
     val capsuleRect = remember { FloatArray(4) }
     val dragRubberX = remember { Animatable(0f) }
     val dragRubberY = remember { Animatable(0f) }
+    val mw = com.mochyy.mochymusic.ui.utils.LocalMultiWindowMetrics.current
+    val threePieceGapDp = mw.capsuleOrbGapDp.dp
     val collapsedMode = miniStyle.collapsedMode
     val hasLeftOrb = (collapsedMode == MiniCollapsedMode.THREE_PIECE_ORBS || collapsedMode == MiniCollapsedMode.TWO_PIECE_WIDE) && activeScreen != null
     val hasRightOrb = collapsedMode == MiniCollapsedMode.THREE_PIECE_ORBS && rightOrbScreen != null
@@ -680,7 +682,7 @@ internal fun ColorOs17CollapsedLiveRow(
                 rowWidth = rowW,
                 rowHeight = rowH,
                 orbSize = orbPxF,
-                gap = 18.dp.toPx(),
+                gap = threePieceGapDp.toPx(),
                 miniFromLeft = miniOrigin.left,
                 miniFromRight = miniOrigin.right,
                 miniFromTop = miniOrigin.top,
@@ -1147,16 +1149,20 @@ private fun ColorOs17LiveCapsule(
         }
         val vinylSpinState: State<Float>? = if (miniStyle == MiniPlayerStyle.VINYL_SPIN) vinylAngleState else null
 
+        val mwCapsule = com.mochyy.mochymusic.ui.utils.LocalMultiWindowMetrics.current
+        val effectiveCoverDp = if (mwCapsule.inMultiWindow) minOf(capsuleSize.coverDp, mwCapsule.compactOrbMaxDp - 10f).coerceAtLeast(28f) else capsuleSize.coverDp
+        val effectivePlayBtnDp = if (mwCapsule.inMultiWindow) minOf(capsuleSize.playBtnDp, mwCapsule.compactOrbMaxDp - 10f).coerceAtLeast(28f) else capsuleSize.playBtnDp
+
         Row(
             modifier = Modifier
                 .atLeastMinWidth(capsuleFinalWidth)
                 .fillMaxSize()
-                .padding(horizontal = if (isRectangularBar) 8.dp else 9.dp),
+                .padding(horizontal = if (isRectangularBar || mwCapsule.isCompactWidth) 7.dp else 9.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(if (isRectangularBar) 8.dp else 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (isRectangularBar || mwCapsule.isCompactWidth) 7.dp else 10.dp),
         ) {
             Box(
-                modifier = Modifier.size(capsuleSize.coverDp.dp),
+                modifier = Modifier.size(effectiveCoverDp.dp),
             ) {
                 AsyncImage(
                     model = media.thumbnailUrl?.resize(256, 256),
@@ -1317,7 +1323,7 @@ private fun ColorOs17LiveCapsule(
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(capsuleSize.playBtnDp.dp)
+                        .size(effectivePlayBtnDp.dp)
                         .pressBounce(playInteraction, pressedScale = 0.88f)
                         .clip(CircleShape)
                         .drawWithCache {
@@ -1371,7 +1377,7 @@ private fun ColorOs17LiveCapsule(
                         painter = painterResource(if (isPlaying) R.drawable.pause else R.drawable.play),
                         contentDescription = null,
                         tint = Color.White,
-                        modifier = Modifier.size((capsuleSize.playBtnDp * 0.47f).dp),
+                        modifier = Modifier.size((effectivePlayBtnDp * 0.47f).dp),
                     )
                 }
             }

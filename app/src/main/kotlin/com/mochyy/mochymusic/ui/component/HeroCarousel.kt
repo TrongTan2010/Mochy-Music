@@ -192,12 +192,18 @@ internal val LocalHeroPeek = androidx.compose.runtime.staticCompositionLocalOf {
 @Composable
 @androidx.compose.runtime.ReadOnlyComposable
 fun heroHeight(): androidx.compose.ui.unit.Dp {
+    val mw = com.mochyy.mochymusic.ui.utils.LocalMultiWindowMetrics.current
+    val windowHeightDp = if (mw.heightDp > 0f) mw.heightDp else LocalConfiguration.current.screenHeightDp.toFloat()
+    if (mw.inMultiWindow && !isTvLayout()) {
+        val raw = windowHeightDp * mw.heroHeightFraction
+        return raw.coerceIn(mw.heroMinHeightDp, mw.heroMaxHeightDp).dp
+    }
     val fraction = when {
         isTvLayout() -> TvHeroHeightFraction
         isWideLayout() && isLandscapeWindow() -> LandscapeHeroHeightFraction
         else -> HeroHeightFraction
     }
-    return (LocalConfiguration.current.screenHeightDp * fraction).dp
+    return (windowHeightDp * fraction).dp
 }
 
 // a wide card: the hero's width less the gap, of which the card takes its share and the next card the rest
@@ -1223,7 +1229,12 @@ internal fun HeroText(
     pillEnabled: Boolean = true,
     titleStyle: androidx.compose.ui.text.TextStyle = HomeTitleStyle,
 ) {
-    val bottom = if (isWideLayout() && isLandscapeWindow() && !isTvLayout()) LandscapeHeroTextBottom else 64.dp
+    val mw = com.mochyy.mochymusic.ui.utils.LocalMultiWindowMetrics.current
+    val bottom = when {
+        mw.inMultiWindow && mw.isCompactHeight -> 26.dp
+        isWideLayout() && isLandscapeWindow() && !isTvLayout() -> LandscapeHeroTextBottom
+        else -> 64.dp
+    }
     Column(
         modifier = modifier.padding(start = HomeContentInset, end = HomeContentInset, bottom = bottom)
     ) {

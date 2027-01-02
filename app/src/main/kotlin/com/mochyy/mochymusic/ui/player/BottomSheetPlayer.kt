@@ -1487,11 +1487,17 @@ private fun PlayerSheet(
                 showPlayerBottomCard -> PlayerDeckHeight
                 else -> WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 8.dp
             }
-            val transportGap = (screenHeight * 0.19f - 37.dp - belowControls + TransportGapAboveRow + controlsDrawShift) / 2f
+            val compactPlayerHeight = screenHeight < 560.dp
+            val effectiveDrawShift = if (compactPlayerHeight) {
+                controlsDrawShift * ((screenHeight.value - 400f) / 180f).coerceIn(0.15f, 1f)
+            } else {
+                controlsDrawShift
+            }
+            val transportGap = (screenHeight * 0.19f - 37.dp - belowControls + TransportGapAboveRow + effectiveDrawShift) / 2f
             // What's left of the gap above once the bar's own lift and the draw shift are counted.
-            val transportSpacer = (transportGap - SeekBarLift - controlsDrawShift).coerceAtLeast(0.dp)
+            val transportSpacer = (transportGap - SeekBarLift - effectiveDrawShift).coerceAtLeast(0.dp)
             // the buttons sit halfway between the seek bar and the bottom part: once the spacer above runs out they'd sit low, so they're lifted by half the difference
-            val gapAboveButtons = transportSpacer + SeekBarLift + controlsDrawShift
+            val gapAboveButtons = transportSpacer + SeekBarLift + effectiveDrawShift
             val gapBelowButtons = transportGap.coerceAtLeast(0.dp)
             val buttonsLift = (gapAboveButtons - gapBelowButtons) / 2f
             // how far the editor's hold may move the controls, and pull the card taller
@@ -1527,14 +1533,14 @@ private fun PlayerSheet(
                         val bounds = coords.boundsInRoot()
                         rects.controls = androidx.compose.ui.geometry.Rect(
                             left = bounds.left,
-                            top = bounds.top - with(density) { controlsDrawShift.toPx() },
+                            top = bounds.top - with(density) { effectiveDrawShift.toPx() },
                             right = bounds.right,
                             bottom = bounds.bottom,
                         )
                     }
             ) {
-                Column(modifier = Modifier.offset(y = -controlsDrawShift)) {
-                    Spacer(modifier = Modifier.height(20.dp))
+                Column(modifier = Modifier.offset(y = -effectiveDrawShift)) {
+                    Spacer(modifier = Modifier.height(if (compactPlayerHeight) 6.dp else 20.dp))
 
                     Box(
                         modifier = Modifier
@@ -1597,7 +1603,7 @@ private fun PlayerSheet(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(if (compactPlayerHeight) 8.dp else 16.dp))
 
                     com.mochyy.mochymusic.ui.utils.OwnScope {
                     if (lyricsMountedState.value) {
@@ -1779,6 +1785,7 @@ private fun PlayerSheet(
                         layout = transportLayout,
                         queueOpen = showQueueState.value,
                         onQueue = { if (showQueueState.value) transition.close() else transition.open(PlayerPage.QUEUE) },
+                        compact = screenHeight < 540.dp,
                         modifier = transportModifier,
                         flight = buttonFlight,
                     )

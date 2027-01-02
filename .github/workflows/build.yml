@@ -88,6 +88,7 @@ jobs:
             --tests "com.mochyy.mochymusic.ui.component.ColorOs17ChromePhysicsTest" \
             --tests "com.mochyy.mochymusic.ui.component.LiquidGlassEngineTest" \
             --tests "com.mochyy.mochymusic.ui.component.SpringOverscrollPhysicsTest" \
+            --tests "com.mochyy.mochymusic.ui.utils.MultiWindowLayoutTest" \
             --tests "com.mochyy.mochymusic.ui.holiday.HolidayResolverTest" \
             --tests "com.mochyy.mochymusic.ui.overlay.StackBodiesTest" \
             --tests "com.mochyy.mochymusic.ui.overlay.OverlaySkyTest" \
@@ -147,24 +148,22 @@ jobs:
           set -euo pipefail
           mkdir -p release-assets
           ARM64_APK=$(ls app/build/outputs/apk/arm64Foss/release/*.apk | head -n 1)
-          cp "$ARM64_APK" release-assets/MochyMusic-v1.10.18_arm64-v8a.apk
+          cp "$ARM64_APK" release-assets/MochyMusic-v1.10.19_arm64-v8a.apk
           cp apk-generated/packs/mochy-spotify.mochypck release-assets/mochy-spotify.mochypck
           cp apk-generated/packs/mochy-soundcloud.mochypck release-assets/mochy-soundcloud.mochypck
-          TAG="v1.10.18"
-          TITLE="Mochy Music v1.10.18 (Fix mất nền kính Mini Player trên Trang chủ, fix lệch Bottom Nav lúc cuộn, fix Hero mất thành mảng đen & Z-order pháo hoa đè Popup)"
-          NOTES="Mochy Music v1.10.18 (${GITHUB_SHA::8}) — Sửa toàn bộ lỗi hiển thị phát hiện qua phân tích 16 khung hình cùng Gemini App:
+          TAG="v1.10.19"
+          TITLE="Mochy Music v1.10.19 (Tối ưu toàn diện Cửa sổ nổi & Chia đôi màn hình: không reload khi resize, bố cục gọn thông minh, mượt GPU đa nhiệm)"
+          NOTES="Mochy Music v1.10.19 (${GITHUB_SHA::8}) — Tối ưu chuyên sâu khi mở ở chế độ Cửa sổ nổi (Floating Window) và Chia đôi màn hình (Split-Screen):
 
-          • FIX MẤT NỀN KÍNH & RÁCH VIỀN MINI PLAYER / BOTTOM NAV TRÊN TRANG CHỦ:
-            - Bổ sung nền đục (alpha = 1.0) trong vùng ghi glassRoot tại MainActivity + nền tối cơ sở cho thanh kính trong ModuleChromeGlass + bù alpha nội khối trong AGSL LiquidGlassEngine.
-            - Khắc phục triệt để tình trạng các khe đen rỗng trên Trang chủ ghi alpha=0 khiến Mini Player mất sạch blur/viền và chữ bài hát đè lên danh sách phía dưới.
-          • FIX LỆCH & CẮT ĐÔI BOTTOM NAV KHI CUỘN THU GỌN THÀNH LIVE CAPSULE:
-            - Sửa công thức dịch chuyển tab trong keepBuiltInTabsCentered (computeBuiltInTabShiftPx) để tab trượt mượt liên tục từ vị trí gốc về tâm orb mà không bị nhảy cóc +375px ở khung hình đầu tiên.
-          • FIX HERO CAROUSEL BIẾN MẤT THÀNH KHOẢNG ĐEN TRỐNG & FIX CHIP NGUỒN NHẠC ĐÈ LOGO:
-            - Tính heroScrollProgress theo đúng item Hero thay vì item 0 (hàng chip YT Music / SoundCloud / Spotify) để không bị nhảy đột ngột sang 100% khi mới cuộn qua hàng chip.
-            - Làm mờ mượt hàng chip nguồn nhạc trước khi chạm logo + tăng độ che scrim thanh trên BarGlass để tiêu đề mục không nhòe đè vào chữ Trang chủ.
-          • FIX Z-ORDER PHÁO HOA ĐÈ POPUP HỒ SƠ & CÀI ĐẶT + PHÁO HOA NỞ RỘNG RŨ ĐẸP HƠN:
-            - Tạm dừng và xóa ngay bề mặt HolidayOverlaySurface (PorterDuff.Mode.CLEAR) khi mở Popup Hồ sơ, BottomSheet, Dialog hoặc đang ở Cài đặt.
-            - Mở rộng bán kính nổ & độ rũ trọng lực Kamuro Willow / Peony / Strobe / Golden Palm giữ nguyên số hạt nhẹ 90 FPS; làm dịu viền vàng trên đỉnh dock AMOLED và sửa 'dạng xem' -> 'Dạng xem'.
+          • KHÔNG KHỞI ĐỘNG LẠI ACTIVITY & SNAP MƯỢT KHI KÉO CỠ CỬA SỔ:
+            - Khai báo resizeableActivity=true, bổ sung density|fontScale vào configChanges và kích thước mặc định/tối thiểu (<layout minWidth=260dp minHeight=300dp>) trong AndroidManifest để mở/kéo cỡ cửa sổ nổi ColorOS/HyperOS/MIUI/OneUI không bị nháy đen hay reset nhạc/trang.
+            - BottomSheetPlayer & Mini Player snap sát mép cửa sổ tức thì theo từng pixel thay vì kích hoạt spring 350ms lặp lại gây giật lắc khi kéo thanh chia đôi.
+            - Tự động bỏ khóa hướng dọc và giữ nguyên thanh hệ thống khi vào đa nhiệm để không ẩn nhầm thanh trạng thái/thanh kéo của app kia.
+          • BỐ CỤC THÔNG MINH CHO CỬA SỔ NHỎ & CHIA ĐÔI 50/50:
+            - Chặn tình trạng chia đôi dọc 50/50 (~390×375dp) bị ép sang giao diện ngang 2 cột làm bóp nghẹt nút điều khiển (chỉ kích hoạt player 2 cột từ 480dp trở lên); đồng thời thu gọn khoảng đệm, dùng nút điều khiển compact cho cả Portrait lẫn Landscape ở khung nhỏ.
+            - Tự thu gọn thanh Bottom Nav, Mini Player, Live Capsule (tự ẩn chữ tab khi rộng < 340dp, thu gọn orb + khoảng cách để tiêu đề bài hát rộng rãi hơn) và tự nén chiều cao Hero Carousel / ảnh bìa Playlist để luôn nhìn thấy nội dung ngay không bị chiếm kín màn hình.
+          • TỐI ƯU GPU KHI CHẠY SONG SONG 2 ỨNG DỤNG:
+            - Khi ở chế độ đa nhiệm, tự hạ mức BlurQuality xuống LOW, tắt hiệu ứng zoom offscreen nền khi mở trình phát, và tạm dừng SurfaceView hiệu ứng lễ để không lỗi bo góc cửa sổ nổi & giữ khung hình mượt nhẹ.
           • Giữ cố định versionCode = 11002 để cài đè/hạ cấp thẳng không mất dữ liệu."
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \
             --title "$TITLE" \

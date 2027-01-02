@@ -278,7 +278,15 @@ internal val LocalPlaylistFramedCover = staticCompositionLocalOf<(@Composable (M
 
 /** the cover band at the top of a playlist, shared by the header item and the backdrop behind it */
 @Composable
-fun playlistCoverHeight(): Dp = (LocalConfiguration.current.screenHeightDp * 0.6f).dp
+fun playlistCoverHeight(): Dp {
+    val mw = com.mochyy.mochymusic.ui.utils.LocalMultiWindowMetrics.current
+    val h = if (mw.heightDp > 0f) mw.heightDp else LocalConfiguration.current.screenHeightDp.toFloat()
+    return if (mw.inMultiWindow) {
+        (h * mw.heroHeightFraction).coerceIn(mw.heroMinHeightDp, mw.heroMaxHeightDp).dp
+    } else {
+        (h * 0.6f).dp
+    }
+}
 
 // shell every playlist screen sits in, it grows out of the tapped home card, takes its colour from the cover's bottom, draws the cover behind the list and runs the top bar with a small cover that springs out of the back button
 @Composable

@@ -1531,6 +1531,7 @@ fun rememberBottomSheetState(
         )
     }
 
+    val isMultiWindowResize = com.mochyy.mochymusic.ui.utils.LocalMultiWindowMetrics.current.inMultiWindow
     LaunchedEffect(safeDismissed, safeExpanded, safeCollapsed) {
         val initialValue = when (previousAnchor) {
             expandedAnchor -> safeExpanded
@@ -1540,7 +1541,13 @@ fun rememberBottomSheetState(
         }
         animatable.updateBounds(safeDismissed, safeExpanded)
         if (animatable.value != initialValue) {
-            animatable.animateTo(initialValue, NavigationBarAnimationSpec)
+            // Snap immediately during live Floating Window / Split-Screen resizing (or when already at rest)
+            // instead of launching a 350ms spring per resize pixel that makes the player lag behind the window edge
+            if (isMultiWindowResize || !animatable.isRunning) {
+                animatable.snapTo(initialValue)
+            } else {
+                animatable.animateTo(initialValue, NavigationBarAnimationSpec)
+            }
         }
     }
 

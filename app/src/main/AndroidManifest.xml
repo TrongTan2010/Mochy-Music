@@ -152,14 +152,21 @@
             </intent-filter>
         </activity>
 
-        <!-- a turn of the phone only lays compose out again, so the open player, its video and any sheet carry on instead of starting over -->
+        <!-- a turn of the phone or floating/split-screen resize only lays compose out again, so the open player, its video and any sheet carry on instead of restarting -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTask"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:resizeableActivity="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|density|fontScale"
             android:theme="@style/Theme.App.Starting"
             android:windowSoftInputMode="adjustResize">
+            <layout
+                android:defaultWidth="360dp"
+                android:defaultHeight="640dp"
+                android:gravity="top|end"
+                android:minWidth="260dp"
+                android:minHeight="300dp" />
             <!-- not in the launcher itself: one of the icon aliases below is, the one picked in customisation -->
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

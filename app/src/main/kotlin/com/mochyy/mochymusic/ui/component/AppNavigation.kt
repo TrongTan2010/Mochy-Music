@@ -288,16 +288,23 @@ fun AppNavigationBar(
     }
     val (miniStyle) = rememberEnumPreference(MiniPlayerStyleKey, defaultValue = MiniPlayerStyle.COLOROS_CAPSULE)
     val (capsuleSize) = rememberEnumPreference(MiniCapsuleSizeKey, defaultValue = MiniCapsuleSize.MEDIUM)
-    val (showSideArcs) = rememberPreference(MiniCapsuleSideArcsKey, defaultValue = true)
+    val (showSideArcsPref) = rememberPreference(MiniCapsuleSideArcsKey, defaultValue = true)
     val (glassLevel) = rememberEnumPreference(MiniCapsuleGlassKey, defaultValue = MiniCapsuleGlassLevel.BALANCED)
-    val collapsedOrbSize = capsuleSize.orbDp.dp
-    val expandedBarHeight = maxOf(if (slimNav) 60.dp else NavBarHeight, collapsedOrbSize + 4.dp)
-    val barSidePadding = 12.dp
+    val mw = com.mochyy.mochymusic.ui.utils.LocalMultiWindowMetrics.current
+    val showSideArcs = showSideArcsPref && mw.showCapsuleSideArcs
+    val collapsedOrbSize = if (mw.inMultiWindow) minOf(capsuleSize.orbDp.dp, mw.compactOrbMaxDp.dp) else capsuleSize.orbDp.dp
+    val expandedBarHeight = if (mw.inMultiWindow) {
+        maxOf(mw.navBarHeightDp.dp, collapsedOrbSize + 2.dp)
+    } else {
+        maxOf(if (slimNav) 60.dp else NavBarHeight, collapsedOrbSize + 4.dp)
+    }
+    val barVerticalPadding = if (mw.inMultiWindow && mw.isCompactHeight) 4.dp else 8.dp
+    val barSidePadding = if (mw.inMultiWindow) mw.barSideInsetDp.dp else 12.dp
     val collapsedRowSidePadding = when (miniStyle.collapsedMode) {
         MiniCollapsedMode.EDGE_TO_EDGE_BAR -> 0.dp
-        MiniCollapsedMode.FULL_WIDTH_BAR -> 8.dp
-        MiniCollapsedMode.TWO_PIECE_WIDE -> 10.dp
-        else -> 12.dp
+        MiniCollapsedMode.FULL_WIDTH_BAR -> if (mw.inMultiWindow) mw.barSideInsetDp.dp else 8.dp
+        MiniCollapsedMode.TWO_PIECE_WIDE -> if (mw.inMultiWindow) mw.barSideInsetDp.dp else 10.dp
+        else -> barSidePadding
     }
     val hasCollapsedLeftOrb = miniStyle.collapsedMode == MiniCollapsedMode.THREE_PIECE_ORBS ||
         miniStyle.collapsedMode == MiniCollapsedMode.TWO_PIECE_WIDE
@@ -332,7 +339,7 @@ fun AppNavigationBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Horizontal))
-                .padding(vertical = 8.dp)
+                .padding(vertical = barVerticalPadding)
                 .height(expandedBarHeight)
                 .align(Alignment.TopCenter),
             contentAlignment = Alignment.BottomCenter,
@@ -492,6 +499,7 @@ fun AppNavigationBar(
                                 hoverWeight = { pill.hoverOver(index) },
                                 compactFold = compactFold,
                                 unselectedFade = { if (mergesMini) (1f - compactFold() * 2.8f).coerceIn(0f, 1f) else 1f },
+                                hideLabel = mw.hideNavLabels,
                             )
                         }
                     }
@@ -567,6 +575,7 @@ internal fun RowScope.NavTab(
     hoverWeight: () -> Float = { 0f },
     compactFold: () -> Float = { 0f },
     unselectedFade: () -> Float = { 1f },
+    hideLabel: Boolean = false,
 ) {
     val viewConfiguration = LocalViewConfiguration.current
     val haptics = LocalMochyHaptics.current
@@ -644,7 +653,7 @@ internal fun RowScope.NavTab(
                     TabIcons(screen, unlitIcon, litIcon, iconSize, effectiveLit, activeTint)
                 }
             }
-            Column(
+            if (!hideLabel) Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
                     .layout { measurable, constraints ->
