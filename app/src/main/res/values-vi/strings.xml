@@ -484,4 +484,16 @@
     <string name="mixit_clear_all_confirm">Nhấn lại để đặt lại tất cả %1$d đoạn chuyển tùy chỉnh</string>
     <string name="mixit_need_two_songs">Thêm ít nhất 2 bài hát để tùy chỉnh đoạn chuyển</string>
     <string name="settings_section_streaming">Trình phân giải liên kết phát trực tuyến</string>
+    <string name="fx_cross_source_norm">Cân bằng âm lượng đa nguồn</string>
+    <string name="fx_soft_limiter">Giới hạn đỉnh mềm (-0.5 dBFS)</string>
+    <string name="fx_target_lufs">Mức âm lượng mục tiêu</string>
+    <string name="fx_cross_source_note">Tự cân bằng âm lượng giữa remix SoundCloud (rất to), YouTube (-14 LUFS), Spotify và NCT Lossless (dải động rộng) để chuyển nguồn không bị giật mình hay vỡ tiếng.</string>
+    <string name="autoeq_per_device_section">AutoEQ theo thiết bị</string>
+    <string name="autoeq_per_device_toggle">Tự đổi EQ khi đổi tai nghe / DAC</string>
+    <string name="autoeq_auto_match_harman">Tự khớp đường cong Harman</string>
+    <string name="autoeq_curated_harman_label">Đường cong Harman có sẵn (offline)</string>
+    <string name="autoeq_device_volume_cap">Giới hạn âm lượng an toàn</string>
+    <string name="autoeq_device_volume_uncapped">Không giới hạn</string>
+    <string name="autoeq_saved_devices">Thiết bị đã ghi nhớ</string>
+    <string name="autoeq_device_none_bound">Chưa gắn đường cong Harman</string>
 </resources>

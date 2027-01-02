@@ -560,4 +560,16 @@
     <string name="player_style_youtube_music" translatable="false">YouTube Music</string>
     <string name="player_style_soundcloud" translatable="false">SoundCloud</string>
     <string name="player_style_tidal" translatable="false">TIDAL HiFi</string>
+    <string name="fx_cross_source_norm">Cross-source leveling</string>
+    <string name="fx_soft_limiter">Soft-knee peak limiter (-0.5 dBFS)</string>
+    <string name="fx_target_lufs">Target loudness</string>
+    <string name="fx_cross_source_note">Balances volume across SoundCloud remixes, YouTube (-14 LUFS), Spotify, and NCT Lossless without sudden jumps or clipping.</string>
+    <string name="autoeq_per_device_section">Per-device AutoEQ</string>
+    <string name="autoeq_per_device_toggle">Auto-switch by output device</string>
+    <string name="autoeq_auto_match_harman">Auto-match Harman profile</string>
+    <string name="autoeq_curated_harman_label">Curated Harman presets (offline)</string>
+    <string name="autoeq_device_volume_cap">Safe max volume limit</string>
+    <string name="autoeq_device_volume_uncapped">Uncapped</string>
+    <string name="autoeq_saved_devices">Remembered devices</string>
+    <string name="autoeq_device_none_bound">No Harman curve bound</string>
 </resources>

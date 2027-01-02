@@ -396,6 +396,7 @@ class MusicService :
 
     /** the outputs, the one picked in the player, the usb dac's mixer, and whether 32-bit float may pass */
     val audioOutputs by lazy { com.mochyy.mochymusic.playback.audio.AudioOutputs(this) }
+    private var hasInitializedAudioDevice = false
 
     /** the exclusive output every player shares: bit-perfect, aaudio exclusive and the direct usb driver */
     val audioPass by lazy {
@@ -1939,8 +1940,8 @@ class MusicService :
         player.addListener(object : Player.Listener {
             override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
                 replayGain.update(tracks)
-                // a mix's next song gets its level before it's heard, not when it takes over
-                if (player !== this@MusicService.player) updateTrackLevel(player)
+                // refresh track level once audio tracks & ReplayGain comments are known
+                updateTrackLevel(player)
                 val mediaId = player.currentMediaItem?.mediaId
                 chainProcessor.providerId = if (player === qualityUpgrader.standby) {
                     upgradeProvider
@@ -2013,9 +2014,37 @@ class MusicService :
             wants && !shapesSound && playback.speed == 1f && playback.pitch == 1f && !mixIt && !previewing
         }.distinctUntilChanged().collect(scope) { audioOutputs.floatAllowed = it }
 
-        // 3d sims plays differently on headphones and on a speaker, so it follows wherever the music goes
+        // 3d sims + Per-Device AutoEQ follow wherever the music goes (Bluetooth / USB DAC / Wired / Speaker)
         audioOutputs.devices.collect(scope) {
-            audioLab.setStageOutput(com.mochyy.mochymusic.eq.stage.StageOutput.of(this, audioOutputs.activeDevice()))
+            val active = audioOutputs.activeDevice()
+            audioLab.setStageOutput(com.mochyy.mochymusic.eq.stage.StageOutput.of(this, active))
+            val kind = active?.let { com.mochyy.mochymusic.playback.audio.AudioOutputs.kindOf(it.type) }
+                ?: com.mochyy.mochymusic.playback.audio.AudioOutputs.Kind.PHONE
+            val rawName = if (kind == com.mochyy.mochymusic.playback.audio.AudioOutputs.Kind.PHONE ||
+                kind == com.mochyy.mochymusic.playback.audio.AudioOutputs.Kind.WIRED
+            ) {
+                ""
+            } else {
+                active?.productName?.toString()?.trim().orEmpty()
+            }
+            val fallbackName = when (kind) {
+                com.mochyy.mochymusic.playback.audio.AudioOutputs.Kind.PHONE -> getString(R.string.audiopass_kind_speaker)
+                com.mochyy.mochymusic.playback.audio.AudioOutputs.Kind.WIRED -> getString(R.string.audiopass_status_wired)
+                com.mochyy.mochymusic.playback.audio.AudioOutputs.Kind.USB -> getString(R.string.audiopass_kind_usb)
+                com.mochyy.mochymusic.playback.audio.AudioOutputs.Kind.BLUETOOTH -> getString(R.string.audiopass_status_bluetooth)
+                com.mochyy.mochymusic.playback.audio.AudioOutputs.Kind.HDMI -> "HDMI"
+            }
+            val switchedBanner = audioLab.onActiveAudioDeviceChanged(rawName, kind.name, fallbackName)
+            if (hasInitializedAudioDevice && switchedBanner != null) {
+                showBanner(switchedBanner)
+            }
+            hasInitializedAudioDevice = true
+        }
+        // Live cross-source normalization changes (Target LUFS, Cross-Source, Soft Limiter) apply immediately
+        audioLab.normalize.distinctUntilChanged().collect(scope) {
+            updateTrackLevel(player)
+            secondaryPlayer?.let(::updateTrackLevel)
+            fadingPlayer?.let(::updateTrackLevel)
         }
         // the room and the mixer render at 48 khz at most: at 192 khz they'd cost four to sixteen times the work for nothing anyone hears
         combine(audioLab.stage.map { it.enabled }, audioLab.mixer.state.map { it.enabled }) { stage, mixer -> stage || mixer }.distinctUntilChanged().collect(scope) { on ->
@@ -3610,31 +3639,53 @@ class MusicService :
                 }
                 audioFx.normalize = normalizeAudio
 
-                // youtube's loudness numbers are for youtube's stream, a module song is another master and uses its own replaygain
-                val fromModule = currentMediaId != null &&
-                    resolvedSourceIds[currentMediaId].let { it != null && it != com.mochyy.mochymusic.modules.SourceModules.YouTubeId }
+                val providerId = currentMediaId?.let { resolvedSourceIds[it] }
+                val fromModule = providerId != null && providerId != com.mochyy.mochymusic.modules.SourceModules.YouTubeId
+                val normParams = audioFx.replayGain
+                val hasReplayGain = playerReplayGain[target]?.present == true
                 // multichannel dolby tracks keep their own mastering gain
                 val multichannel = withContext(Dispatchers.Main) { (target.audioFormat?.channelCount ?: 2) > 2 }
-                if (normalizeAudio && currentMediaId != null && !fromModule && !multichannel) {
-                    val format = withContext(Dispatchers.IO) {
-                        database.format(currentMediaId).first()
-                    }
-                    val loudness = format?.loudnessDb ?: format?.perceptualLoudnessDb
+                if (normalizeAudio && currentMediaId != null && !multichannel) {
+                    if (!fromModule) {
+                        val format = withContext(Dispatchers.IO) {
+                            database.format(currentMediaId).first()
+                        }
+                        val loudness = format?.loudnessDb ?: format?.perceptualLoudnessDb
 
-                    withContext(Dispatchers.Main) {
-                        // Ignore stale lookup if track changed while querying DB
-                        if (target.currentMediaItem?.mediaId != currentMediaId) return@withContext
-                        if (loudness != null) {
-                            val clampedDb = (-loudness.toFloat()).coerceIn(MIN_GAIN_MB / 100f, MAX_GAIN_MB / 100f)
-                            level.set(clampedDb)
-                            Timber.tag(TAG).i("In-app track normalization applied: $clampedDb dB (from loudness: $loudness)")
+                        withContext(Dispatchers.Main) {
+                            // Ignore stale lookup if track changed while querying DB
+                            if (target.currentMediaItem?.mediaId != currentMediaId) return@withContext
+                            if (loudness != null) {
+                                val clampedDb = com.mochyy.mochymusic.eq.audio.CrossSourceLoudness
+                                    .computeYouTubeGainDb(loudness.toFloat(), normParams.targetLufs)
+                                    .coerceIn(MIN_GAIN_MB / 100f, MAX_GAIN_MB / 100f)
+                                level.set(clampedDb, hasStatic = true)
+                                Timber.tag(TAG).i("In-app track normalization applied: $clampedDb dB (from loudness: $loudness, target=${normParams.targetLufs})")
+                            } else {
+                                level.set(0f, hasStatic = hasReplayGain)
+                                Timber.tag(TAG).d("YouTube loudness metadata missing; relying on cross-source adaptive leveler")
+                            }
+                        }
+                    } else {
+                        // Cross-Source Loudness baseline for SoundCloud / Spotify / NCT Lossless / Monochrome / JioSaavn
+                        val baselineDb = if (normParams.crossSource) {
+                            com.mochyy.mochymusic.eq.audio.CrossSourceLoudness.providerBaselineDb(
+                                providerId = providerId,
+                                mediaId = currentMediaId,
+                                hasReplayGain = hasReplayGain,
+                                targetLufs = normParams.targetLufs,
+                            )
                         } else {
-                            level.set(0f)
-                            Timber.tag(TAG).w("Normalization enabled but no loudness data available - no normalization applied")
+                            0f
+                        }
+                        withContext(Dispatchers.Main) {
+                            if (target.currentMediaItem?.mediaId != currentMediaId) return@withContext
+                            level.set(baselineDb, hasStatic = hasReplayGain)
+                            Timber.tag(TAG).i("Cross-source normalization baseline: $baselineDb dB (provider=$providerId, rg=$hasReplayGain, target=${normParams.targetLufs})")
                         }
                     }
                 } else {
-                    withContext(Dispatchers.Main) { level.set(0f) }
+                    withContext(Dispatchers.Main) { level.set(0f, hasStatic = false) }
                 }
             } catch (e: Exception) {
                 reportException(e)
@@ -5063,6 +5114,7 @@ class MusicService :
                         Handler(Looper.getMainLooper()).post {
                             if (player.currentMediaItem?.mediaId == mediaId) {
                                 announceStreamSource(mediaId)
+                                updateTrackLevel(player)
                             }
                         }
                     }

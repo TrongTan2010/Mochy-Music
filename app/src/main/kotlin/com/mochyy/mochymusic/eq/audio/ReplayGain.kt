@@ -10,11 +10,17 @@ import kotlin.math.pow
 
 enum class ReplayGainMode { Track, Album }
 
-/** how replaygain is applied: which of the file's two gains, and a preamp on top */
+/** how replaygain and cross-source loudness normalization are applied */
 data class ReplayGainParams(
     val mode: ReplayGainMode = ReplayGainMode.Track,
     /** monochrome's default: replaygain's 89 db reference sits a little quiet for phones */
     val preampDb: Float = 3f,
+    /** balance loudness across SoundCloud, YouTube, Spotify, NCT Lossless, and Monochrome */
+    val crossSource: Boolean = true,
+    /** transparent soft-knee true-peak limiter (-0.5 dBFS ceiling) */
+    val softLimiter: Boolean = true,
+    /** target loudness in LUFS (-18..-10, default -14 LUFS) */
+    val targetLufs: Float = CrossSourceLoudness.DefaultTargetLufs,
 )
 
 /** one player's song replaygain from its file (monochrome flacs, many local files), read from vorbis comments on track change; it can only bring a song down and never takes a peak past full scale */

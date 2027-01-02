@@ -109,13 +109,25 @@ data class SpatialSettings(
     fun toParams() = SpatialParams(enabled, mode, cutoffHz, feedDb, speakerAngle, amount, surround, mono)
 }
 
-/** "even out songs" for files that carry replaygain (monochrome's flacs, many local files) */
+/** "even out songs" across ReplayGain files and streaming providers (SoundCloud / YouTube / NCT / Spotify) */
 @Serializable
 data class NormalizeSettings(
     val replayGainMode: ReplayGainMode = ReplayGainMode.Track,
     val preampDb: Float = 3f,
+    val crossSource: Boolean = true,
+    val softLimiter: Boolean = true,
+    val targetLufs: Float = com.mochyy.mochymusic.eq.audio.CrossSourceLoudness.DefaultTargetLufs,
 ) {
-    fun toParams() = ReplayGainParams(replayGainMode, preampDb)
+    fun toParams() = ReplayGainParams(
+        mode = replayGainMode,
+        preampDb = preampDb,
+        crossSource = crossSource,
+        softLimiter = softLimiter,
+        targetLufs = targetLufs.coerceIn(
+            com.mochyy.mochymusic.eq.audio.CrossSourceLoudness.MinTargetLufs,
+            com.mochyy.mochymusic.eq.audio.CrossSourceLoudness.MaxTargetLufs,
+        ),
+    )
 }
 
 @Serializable
@@ -226,6 +238,18 @@ class AudioLabStore @Inject constructor(
     private val _stageOutput = MutableStateFlow(StageOutput.PhoneSpeaker)
     val stageOutput: StateFlow<StageOutput> = _stageOutput.asStateFlow()
 
+    /** Per-Device AutoEQ profiles (Bluetooth / USB DAC / Wired / Speaker) + safe max volume cap */
+    private val _deviceAutoEq = MutableStateFlow(load("device_autoeq") ?: DeviceAutoEqSettings())
+    val deviceAutoEq: StateFlow<DeviceAutoEqSettings> = _deviceAutoEq.asStateFlow()
+
+    private val _activeDevice = MutableStateFlow<ActiveAudioDevice?>(null)
+    val activeDevice: StateFlow<ActiveAudioDevice?> = _activeDevice.asStateFlow()
+
+    @Volatile
+    private var appliedDeviceKey: String? = null
+    @Volatile
+    private var switchingDevice = false
+
     @Volatile
     private var hrtfRequested = false
 
@@ -284,6 +308,7 @@ class AudioLabStore @Inject constructor(
 
     fun updateStudioFx(transform: (StudioFxSettings) -> StudioFxSettings) {
         _studioFx.update { transform(it).normalized() }
+        syncActiveDeviceProfile(studioChanged = true)
         pushFx()
         saveIntoFxPreset()
         scheduleSave()
@@ -315,9 +340,228 @@ class AudioLabStore @Inject constructor(
     }
 
     fun updateEq(transform: (EqSettings) -> EqSettings) {
+        val before = _eq.value
         _eq.update(transform)
+        val after = _eq.value
+        if (before.correction != after.correction || before.correctionEnabled != after.correctionEnabled || before.enabled != after.enabled) {
+            syncActiveDeviceProfile(eqChanged = true)
+        }
         pushEq()
         scheduleSave()
+    }
+
+    // ---- per-device AutoEQ (Bluetooth / USB DAC / Wired / Speaker) -----------------------------
+
+    fun updateDeviceAutoEq(transform: (DeviceAutoEqSettings) -> DeviceAutoEqSettings) {
+        val prevEnabled = _deviceAutoEq.value.enabled
+        _deviceAutoEq.update(transform)
+        val now = _deviceAutoEq.value
+        if (!now.enabled) {
+            audioFx.deviceVolumeCap = 1f
+        } else if (!prevEnabled) {
+            appliedDeviceKey = null
+            _activeDevice.value?.let { dev ->
+                onActiveAudioDeviceChanged(dev.name, dev.kind, dev.name)
+            }
+        } else {
+            pushFx()
+        }
+        scheduleSave()
+    }
+
+    /**
+     * Called by MusicService whenever AudioOutputs detects a route change.
+     * Returns a short profile label for optional banner notification when a profile switch actually occurred.
+     */
+    fun onActiveAudioDeviceChanged(
+        rawName: String,
+        kind: String,
+        fallbackDisplayName: String,
+    ): String? {
+        val key = CuratedHeadphoneProfiles.deviceKeyOf(rawName, kind)
+        val displayName = rawName.trim().ifBlank { fallbackDisplayName }
+        _activeDevice.value = ActiveAudioDevice(key = key, name = displayName, kind = kind)
+
+        val settings = _deviceAutoEq.value
+        if (!settings.enabled) {
+            appliedDeviceKey = key
+            audioFx.deviceVolumeCap = 1f
+            return null
+        }
+        if (appliedDeviceKey == key) return null
+
+        val previousKey = appliedDeviceKey
+        val outgoingProfile = previousKey?.let { settings.profiles[it] }
+
+        // Resolve saved profile for incoming device, or auto-match offline Harman preset for BT/USB gear
+        val finalProfile: DeviceAudioProfile? = settings.profiles[key] ?: if (settings.autoMatchCurated) {
+            CuratedHeadphoneProfiles.match(rawName, kind)?.let { matched ->
+                val created = DeviceAudioProfile(
+                    deviceKey = key,
+                    deviceName = displayName,
+                    kind = kind,
+                    curatedId = matched.id,
+                    eqEnabled = true,
+                    correctionEnabled = true,
+                    correction = matched.toAutoEqCorrection(),
+                    studioFx = StudioFxSettings(),
+                    maxVolumeCap = matched.recommendedMaxCap,
+                    userEdited = false,
+                )
+                _deviceAutoEq.update { s -> s.copy(profiles = s.profiles + (key to created)) }
+                created
+            }
+        } else {
+            null
+        }
+
+        switchingDevice = true
+        try {
+            if (finalProfile != null) {
+                val p = finalProfile
+                _eq.update { eq ->
+                    eq.copy(
+                        enabled = if (p.correction != null && p.correctionEnabled) true else p.eqEnabled,
+                        correction = p.correction,
+                        correctionEnabled = p.correctionEnabled && p.correction != null,
+                    )
+                }
+                if (p.userEdited || p.studioFx.hasAnyEnabled() || outgoingProfile?.studioFx?.hasAnyEnabled() == true) {
+                    _studioFx.value = p.studioFx.normalized()
+                }
+                audioFx.deviceVolumeCap = p.maxVolumeCap.coerceIn(0.2f, 1f)
+            } else {
+                // Switching to an unbound device (e.g. Phone Speaker after unplugging earbuds):
+                // turn off the previous headset's AutoEQ correction and clear per-device volume cap cleanly.
+                if (outgoingProfile != null) {
+                    _eq.update { eq ->
+                        eq.copy(
+                            correctionEnabled = false,
+                            correction = if (eq.correction?.path == outgoingProfile.correction?.path) null else eq.correction,
+                        )
+                    }
+                    if (outgoingProfile.studioFx.hasAnyEnabled()) {
+                        _studioFx.value = StudioFxSettings()
+                    }
+                }
+                audioFx.deviceVolumeCap = 1f
+            }
+            appliedDeviceKey = key
+            pushEq()
+            pushFx()
+            scheduleSave()
+        } finally {
+            switchingDevice = false
+        }
+
+        if (!settings.announceSwitch) return null
+        val activeCorrection = finalProfile?.takeIf { it.correctionEnabled }?.correction
+        return when {
+            activeCorrection != null -> "AutoEQ · ${activeCorrection.model}"
+            outgoingProfile != null && finalProfile == null -> "AutoEQ · $displayName"
+            else -> null
+        }
+    }
+
+    /** One-tap offline Harman preset binding for the currently connected device. */
+    fun applyCuratedProfileToActiveDevice(curatedId: String?) {
+        val dev = _activeDevice.value ?: ActiveAudioDevice("phone:speaker", "Phone speaker", "PHONE")
+        val curated = CuratedHeadphoneProfiles.byId(curatedId)
+        val existing = _deviceAutoEq.value.profiles[dev.key]
+        switchingDevice = true
+        try {
+            if (curated == null) {
+                val updated = (existing ?: DeviceAudioProfile(dev.key, dev.name, dev.kind)).copy(
+                    curatedId = null,
+                    correction = null,
+                    correctionEnabled = false,
+                    userEdited = true,
+                )
+                _deviceAutoEq.update { s -> s.copy(profiles = s.profiles + (dev.key to updated)) }
+                _eq.update { it.copy(correction = null, correctionEnabled = false) }
+            } else {
+                val correction = curated.toAutoEqCorrection()
+                val cap = existing?.maxVolumeCap ?: curated.recommendedMaxCap
+                val updated = (existing ?: DeviceAudioProfile(dev.key, dev.name, dev.kind)).copy(
+                    deviceName = dev.name,
+                    kind = dev.kind,
+                    curatedId = curated.id,
+                    eqEnabled = true,
+                    correctionEnabled = true,
+                    correction = correction,
+                    studioFx = _studioFx.value,
+                    maxVolumeCap = cap,
+                    userEdited = true,
+                )
+                _deviceAutoEq.update { s -> s.copy(enabled = true, profiles = s.profiles + (dev.key to updated)) }
+                _eq.update { it.copy(enabled = true, correctionEnabled = true, correction = correction) }
+                audioFx.deviceVolumeCap = cap.coerceIn(0.2f, 1f)
+            }
+            appliedDeviceKey = dev.key
+            pushEq()
+            pushFx()
+            scheduleSave()
+        } finally {
+            switchingDevice = false
+        }
+    }
+
+    /** Sets the safe max volume ceiling (0.4..1.0) saved for the currently connected device. */
+    fun setActiveDeviceVolumeCap(cap: Float) {
+        val clamped = cap.coerceIn(0.2f, 1f)
+        val dev = _activeDevice.value ?: ActiveAudioDevice("phone:speaker", "Phone speaker", "PHONE")
+        val existing = _deviceAutoEq.value.profiles[dev.key]
+        val updated = (existing ?: DeviceAudioProfile(
+            deviceKey = dev.key,
+            deviceName = dev.name,
+            kind = dev.kind,
+            eqEnabled = _eq.value.enabled,
+            correctionEnabled = _eq.value.correctionEnabled,
+            correction = _eq.value.correction,
+            studioFx = _studioFx.value,
+        )).copy(
+            deviceName = dev.name,
+            kind = dev.kind,
+            maxVolumeCap = clamped,
+            userEdited = true,
+        )
+        _deviceAutoEq.update { s -> s.copy(profiles = s.profiles + (dev.key to updated)) }
+        pushFx()
+        scheduleSave()
+    }
+
+    fun deleteDeviceProfile(deviceKey: String) {
+        _deviceAutoEq.update { s -> s.copy(profiles = s.profiles - deviceKey) }
+        if (_activeDevice.value?.key == deviceKey) {
+            audioFx.deviceVolumeCap = 1f
+        }
+        scheduleSave()
+    }
+
+    private fun syncActiveDeviceProfile(eqChanged: Boolean = false, studioChanged: Boolean = false) {
+        if (switchingDevice) return
+        val settings = _deviceAutoEq.value
+        if (!settings.enabled) return
+        val dev = _activeDevice.value ?: return
+        val existing = settings.profiles[dev.key]
+        val eqNow = _eq.value
+        val sfxNow = _studioFx.value
+        // Only auto-create a saved device profile on explicit AutoEQ selection or if this device already has one
+        if (existing == null && !(eqChanged && eqNow.correction != null)) return
+        val curatedId = eqNow.correction?.path
+            ?.takeIf { it.startsWith(CuratedHeadphoneProfile.CuratedPathPrefix) }
+            ?.removePrefix(CuratedHeadphoneProfile.CuratedPathPrefix)
+        val updated = (existing ?: DeviceAudioProfile(dev.key, dev.name, dev.kind)).copy(
+            deviceName = dev.name,
+            kind = dev.kind,
+            curatedId = if (eqChanged) curatedId else existing?.curatedId,
+            eqEnabled = if (eqChanged) eqNow.enabled else existing?.eqEnabled ?: eqNow.enabled,
+            correctionEnabled = if (eqChanged) eqNow.correctionEnabled else existing?.correctionEnabled ?: eqNow.correctionEnabled,
+            correction = if (eqChanged) eqNow.correction else existing?.correction,
+            studioFx = if (studioChanged) sfxNow else existing?.studioFx ?: sfxNow,
+            userEdited = true,
+        )
+        _deviceAutoEq.update { s -> s.copy(profiles = s.profiles + (dev.key to updated)) }
     }
 
     // a hand change to the curve: it saves into the picked preset when that one is yours, and a built in one turns custom
@@ -481,6 +725,13 @@ class AudioLabStore @Inject constructor(
         audioFx.replayGain = _normalize.value.toParams()
         val curve = _volume.value.toCurve()
         if (curve != audioFx.volumeCurve) audioFx.volumeCurve = curve
+        val devSettings = _deviceAutoEq.value
+        val activeCap = if (devSettings.enabled) {
+            _activeDevice.value?.key?.let { key -> devSettings.profiles[key]?.maxVolumeCap } ?: 1f
+        } else {
+            1f
+        }
+        audioFx.deviceVolumeCap = activeCap.coerceIn(0.2f, 1f)
     }
 
     private fun scheduleSave() {
@@ -498,6 +749,7 @@ class AudioLabStore @Inject constructor(
                 putString("volume", json.encodeToString(VolumeSettings.serializer(), _volume.value))
                 putString("normalize", json.encodeToString(NormalizeSettings.serializer(), _normalize.value))
                 putString("stage", json.encodeToString(StageSettings.serializer(), _stage.value))
+                putString("device_autoeq", json.encodeToString(DeviceAutoEqSettings.serializer(), _deviceAutoEq.value))
                 putString(
                     "presets",
                     json.encodeToString(kotlinx.serialization.builtins.ListSerializer(EqPreset.serializer()), _presets.value),

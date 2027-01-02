@@ -8,14 +8,19 @@ class TrackLevel {
     @Volatile var linear: Float = 1f
         private set
 
-    /** how much LoudnessAudioProcessor lifts a quiet song (0 to 3 db) */
+    /** how much LoudnessAudioProcessor lifts a quiet song (0 to 6 db, soft-limited) */
     @Volatile var boostDb: Float = 0f
+        private set
+
+    /** true when YouTube loudnessDb or file ReplayGain already supplied a static gain for this track */
+    @Volatile var hasStaticLoudness: Boolean = false
         private set
 
     /** a quality swap's trim, so the better copy plays on at the level the old one was heard at; 1 again on the next song */
     @Volatile var match: Float = 1f
 
-    fun set(gainDb: Float) {
+    fun set(gainDb: Float, hasStatic: Boolean = false) {
+        hasStaticLoudness = hasStatic
         if (!gainDb.isFinite() || abs(gainDb) < 0.05f) {
             linear = 1f
             boostDb = 0f
@@ -24,7 +29,7 @@ class TrackLevel {
             boostDb = 0f
         } else {
             linear = 1f
-            boostDb = gainDb.coerceIn(0f, 3f)
+            boostDb = gainDb.coerceIn(0f, 6f)
         }
     }
 }

@@ -209,6 +209,43 @@ private fun LoudnessCard(viewModel: AudioLabViewModel) {
             LabCollapsible(normalize) {
                 Spacer(Modifier.height(4.dp))
                 LabPanel {
+                    LabToggleRow(
+                        title = stringResource(R.string.fx_cross_source_norm),
+                        checked = rg.crossSource,
+                        onCheckedChange = { on -> viewModel.updateNormalize { it.copy(crossSource = on) } },
+                    )
+                    LabToggleRow(
+                        title = stringResource(R.string.fx_soft_limiter),
+                        checked = rg.softLimiter,
+                        onCheckedChange = { on -> viewModel.updateNormalize { it.copy(softLimiter = on) } },
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        stringResource(R.string.fx_target_lufs).uppercase(),
+                        fontFamily = InterFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 11.sp, letterSpacing = 1.3.sp,
+                        color = LabColors.Secondary,
+                    )
+                    LabChips(
+                        chips = listOf(
+                            LabChip("-16", "-16 LUFS"),
+                            LabChip("-14", "-14 LUFS"),
+                            LabChip("-12", "-12 LUFS"),
+                        ),
+                        selectedKey = when {
+                            rg.targetLufs <= -15f -> "-16"
+                            rg.targetLufs >= -13f -> "-12"
+                            else -> "-14"
+                        },
+                        onSelect = { key ->
+                            val target = key.toFloatOrNull() ?: -14f
+                            viewModel.updateNormalize { it.copy(targetLufs = target) }
+                        },
+                    )
+                    Text(
+                        stringResource(R.string.fx_cross_source_note),
+                        fontFamily = InterFontFamily, fontSize = 12.sp, lineHeight = 16.sp, color = LabColors.Secondary,
+                        modifier = Modifier.padding(top = 4.dp, bottom = 10.dp),
+                    )
                     Text(
                         stringResource(R.string.fx_replaygain),
                         fontFamily = InterFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 11.sp, letterSpacing = 1.3.sp,

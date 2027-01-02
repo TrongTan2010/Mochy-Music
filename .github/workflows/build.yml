@@ -95,6 +95,8 @@ jobs:
             --tests "com.mochyy.mochymusic.ui.overlay.OverlaySkyTest" \
             --tests "com.mochyy.mochymusic.backup.GoogleDriveOAuthTest" \
             --tests "com.mochyy.mochymusic.eq.StudioFxAudioProcessorTest" \
+            --tests "com.mochyy.mochymusic.eq.CrossSourceLoudnessTest" \
+            --tests "com.mochyy.mochymusic.eq.DeviceAudioProfilesTest" \
             --tests "com.mochyy.mochymusic.playback.BestPartDetectorTest" \
             --tests "com.mochyy.mochymusic.playback.ProviderSwitchTest" \
             --tests "com.mochyy.mochymusic.playback.QualityAutoUpgradeTest" \

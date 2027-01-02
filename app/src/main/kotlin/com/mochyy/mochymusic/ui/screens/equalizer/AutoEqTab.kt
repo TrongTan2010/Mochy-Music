@@ -65,8 +65,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mochyy.mochymusic.R
+import com.mochyy.mochymusic.eq.ActiveAudioDevice
 import com.mochyy.mochymusic.eq.AutoEqCorrection
+import com.mochyy.mochymusic.eq.CuratedHeadphoneProfile
+import com.mochyy.mochymusic.eq.CuratedHeadphoneProfiles
+import com.mochyy.mochymusic.eq.DeviceAudioProfile
+import com.mochyy.mochymusic.eq.DeviceAutoEqSettings
 import com.mochyy.mochymusic.eq.EqSettings
+import java.util.Locale
+import kotlin.math.roundToInt
 import com.mochyy.mochymusic.eq.audio.ResponseCurve
 import com.mochyy.mochymusic.eq.autoeq.AutoEqEntry
 import com.mochyy.mochymusic.eq.autoeq.AutoEqFitter
@@ -103,7 +110,16 @@ fun AutoEqTab(viewModel: AudioLabViewModel, eq: EqSettings) {
     val measurement by viewModel.measurement.collectAsState()
     val busy by viewModel.busy.collectAsState()
     val error by viewModel.error.collectAsState()
+    val deviceAutoEq by viewModel.deviceAutoEq.collectAsState()
+    val activeDevice by viewModel.activeDevice.collectAsState()
     val correction = eq.correction
+
+    PerDeviceAutoEqCard(
+        settings = deviceAutoEq,
+        activeDevice = activeDevice,
+        viewModel = viewModel,
+    )
+    Spacer(Modifier.height(14.dp))
 
     LabSectionLabel(stringResource(R.string.eqx_hp_correction))
     LabCard(padding = 12.dp) {
@@ -141,6 +157,202 @@ fun AutoEqTab(viewModel: AudioLabViewModel, eq: EqSettings) {
 }
 
 @Composable
+private fun PerDeviceAutoEqCard(
+    settings: DeviceAutoEqSettings,
+    activeDevice: ActiveAudioDevice?,
+    viewModel: AudioLabViewModel,
+) {
+    val dev = activeDevice ?: ActiveAudioDevice("phone:speaker", stringResource(R.string.audiopass_kind_speaker), "PHONE")
+    val bound = settings.profiles[dev.key]
+    val kindBadge = when (dev.kind.uppercase(Locale.ROOT)) {
+        "BLUETOOTH" -> stringResource(R.string.audiopass_status_bluetooth)
+        "USB" -> stringResource(R.string.audiopass_kind_usb)
+        "WIRED" -> stringResource(R.string.audiopass_status_wired)
+        "HDMI" -> "HDMI"
+        else -> stringResource(R.string.audiopass_kind_speaker)
+    }
+    val boundModel = bound?.takeIf { it.correctionEnabled }?.correction?.model
+        ?: stringResource(R.string.autoeq_device_none_bound)
+    val volumeCap = bound?.maxVolumeCap ?: 1.0f
+
+    LabSectionLabel(stringResource(R.string.autoeq_per_device_section))
+    LabCard(padding = 14.dp) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
+        ) {
+            Box(
+                modifier = Modifier.size(40.dp).clip(CircleShape).background(Color(0xFF2C2C2E)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.headset_applemusic),
+                    contentDescription = null,
+                    tint = if (settings.enabled && bound?.correction != null && bound.correctionEnabled) Color(0xFF8BE07A) else Color.White,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = dev.name,
+                    fontFamily = InterFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = "$kindBadge · $boundModel",
+                    fontFamily = InterFontFamily,
+                    fontSize = 12.sp,
+                    color = LabColors.Secondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        LabToggleRow(
+            title = stringResource(R.string.autoeq_per_device_toggle),
+            checked = settings.enabled,
+            onCheckedChange = { on -> viewModel.updateDeviceAutoEq { it.copy(enabled = on) } },
+        )
+        AnimatedVisibility(
+            visible = settings.enabled,
+            enter = expandVertically(tween()) + fadeIn(tween()),
+            exit = shrinkVertically(tween()) + fadeOut(tween()),
+        ) {
+            Column(Modifier.fillMaxWidth()) {
+                LabToggleRow(
+                    title = stringResource(R.string.autoeq_auto_match_harman),
+                    checked = settings.autoMatchCurated,
+                    onCheckedChange = { on -> viewModel.updateDeviceAutoEq { it.copy(autoMatchCurated = on) } },
+                )
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = stringResource(R.string.autoeq_curated_harman_label).uppercase(),
+                    fontFamily = InterFontFamily,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 11.sp,
+                    letterSpacing = 1.2.sp,
+                    color = LabColors.Secondary,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+                )
+                LabChips(
+                    chips = CuratedHeadphoneProfiles.All.map { LabChip(it.id, it.shortName) },
+                    selectedKey = bound?.takeIf { it.correctionEnabled }?.curatedId,
+                    onSelect = { id ->
+                        val nextId = if (bound != null && bound.curatedId == id && bound.correctionEnabled) null else id
+                        viewModel.applyCuratedProfileToActiveDevice(nextId)
+                    },
+                )
+                Spacer(Modifier.height(10.dp))
+                val capPercent = (volumeCap * 100f).roundToInt()
+                LabSlider(
+                    label = stringResource(R.string.autoeq_device_volume_cap),
+                    valueText = if (capPercent >= 100) stringResource(R.string.autoeq_device_volume_uncapped) else "$capPercent%",
+                    value = volumeCap,
+                    onValueChange = { v ->
+                        val snapped = (v * 20f).roundToInt() / 20f
+                        viewModel.setActiveDeviceVolumeCap(snapped.coerceIn(0.4f, 1.0f))
+                    },
+                    valueRange = 0.4f..1.0f,
+                )
+
+                val savedList = remember(settings.profiles) {
+                    settings.profiles.values.sortedBy { it.deviceName.lowercase(Locale.ROOT) }
+                }
+                if (savedList.isNotEmpty()) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = stringResource(R.string.autoeq_saved_devices).uppercase(),
+                        fontFamily = InterFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 11.sp,
+                        letterSpacing = 1.2.sp,
+                        color = LabColors.Secondary,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        savedList.forEach { profile ->
+                            SavedDeviceRow(
+                                profile = profile,
+                                isActive = profile.deviceKey == dev.key,
+                                onDelete = { viewModel.deleteDeviceProfile(profile.deviceKey) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SavedDeviceRow(
+    profile: DeviceAudioProfile,
+    isActive: Boolean,
+    onDelete: () -> Unit,
+) {
+    val capPct = (profile.maxVolumeCap * 100f).roundToInt()
+    val detail = buildString {
+        append(profile.correction?.model ?: profile.kind)
+        if (capPct < 100) append(" · Max $capPct%")
+    }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (isActive) Color(0xFF28282C) else Color(0xFF1C1C1F))
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+    ) {
+        Box(
+            Modifier
+                .size(6.dp)
+                .clip(CircleShape)
+                .background(if (isActive) Color(0xFF8BE07A) else Color(0xFF5C5C63)),
+        )
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = profile.deviceName,
+                fontFamily = InterFontFamily,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 13.sp,
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = detail,
+                fontFamily = InterFontFamily,
+                fontSize = 11.sp,
+                color = LabColors.Secondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Box(
+            modifier = Modifier
+                .size(28.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onDelete),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.close),
+                contentDescription = null,
+                tint = LabColors.Faint,
+                modifier = Modifier.size(14.dp),
+            )
+        }
+    }
+}
+
+@Composable
 private fun Legend(color: Color, label: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(7.dp).clip(CircleShape).background(color))
@@ -153,7 +365,17 @@ private fun Legend(color: Color, label: String) {
 private fun ResponseGraph(measurement: AutoEqMeasurement?, correction: AutoEqCorrection?) {
     val measurer = rememberTextMeasurer(cacheSize = 32)
     val style = TextStyle(fontFamily = InterFontFamily, fontSize = 10.sp, color = LabColors.Faint)
-    val appear by animateFloatAsState(if (measurement != null) 1f else 0f, tween(600), label = "appear")
+    val isCurated = correction?.path?.startsWith(CuratedHeadphoneProfile.CuratedPathPrefix) == true
+    val appear by animateFloatAsState(if (measurement != null || isCurated) 1f else 0f, tween(600), label = "appear")
+
+    val curatedCurve = remember(correction, isCurated) {
+        if (!isCurated || correction == null) return@remember null
+        val f = ResponseCurve.logSpaced(140)
+        val resp = ResponseCurve(f).response(correction.filters)
+        val peak = resp.maxOfOrNull { kotlin.math.abs(it) } ?: 6.0
+        val range = maxOf(6.0, ceil(peak / 3.0) * 3.0 + 2.0)
+        Triple(f, resp, range)
+    }
 
     // the measurement's own grid; the correction's response on it, so corrected = raw + filters
     val curves = remember(measurement, correction) {
@@ -184,6 +406,23 @@ private fun ResponseGraph(measurement: AutoEqMeasurement?, correction: AutoEqCor
             .damageBoundary(),
     ) {
         val data = curves
+        val curated = curatedCurve
+        if (data == null && curated != null) {
+            val (f, resp, range) = curated
+            val plot = Plot(left = 30.dp.toPx(), top = 10.dp.toPx(), right = size.width - 10.dp.toPx(),
+                bottom = size.height - 24.dp.toPx(), rangeDb = range)
+            val step = if (range > 10.0) 5.0 else 3.0
+            val labels = generateSequence(-floor(range / step) * step) { it + step }.takeWhile { it <= range }
+                .map { it to (if (it > 0) "+${it.toInt()}" else it.toInt().toString()) }.toList()
+            drawGrid(plot, measurer, style, labels)
+            clipRect(plot.left, plot.top, plot.left + (plot.right - plot.left) * appear, plot.bottom) {
+                val zero = DoubleArray(f.size) { 0.0 }
+                drawPath(curvePath(plot, zero, f), TargetColor, style = Stroke(1.4.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx()))))
+                drawPath(curvePath(plot, resp, f), CorrectedColor, style = Stroke(2.2.dp.toPx(), cap = StrokeCap.Round))
+            }
+            return@Canvas
+        }
         val lo = data?.second ?: -15.0
         val hi = data?.third ?: 15.0
         val range = (hi - lo) / 2
@@ -206,10 +445,16 @@ private fun ResponseGraph(measurement: AutoEqMeasurement?, correction: AutoEqCor
             drawPath(curvePath(plot, shifted(cor), f), CorrectedColor, style = Stroke(2.2.dp.toPx(), cap = StrokeCap.Round))
         }
     }
-    if (measurement == null) {
+    if (measurement == null && !isCurated) {
         Text(
             if (correction == null) stringResource(R.string.eqx_pick_headphones) else stringResource(R.string.eqx_loading_model, correction.model),
             fontFamily = InterFontFamily, fontSize = 12.sp, color = LabColors.Faint,
+            modifier = Modifier.padding(top = 10.dp, start = 6.dp),
+        )
+    } else if (isCurated && correction != null) {
+        Text(
+            "${correction.model} · ${correction.filters.size} filters · ${String.format(Locale.US, "%.1f dB", correction.preamp)} preamp",
+            fontFamily = InterFontFamily, fontSize = 12.sp, color = LabColors.Secondary,
             modifier = Modifier.padding(top = 10.dp, start = 6.dp),
         )
     }

@@ -28,6 +28,7 @@ class CrossmixClockSink(
     // Audio FX's volume curve shapes every volume the player is given (the slider, ducking, fades)
     private var requestedVolume = 1f
     private var appliedCurve: VolumeCurve? = null
+    private var appliedDeviceCap = 1f
     private var appliedReplayGain = 1f
     private var appliedTrackNormalization = 1f
     private var appliedMatch = 1f
@@ -39,9 +40,10 @@ class CrossmixClockSink(
             processor.onInputTimestamp(presentationTimeUs)
             spectrum?.onBuffer(buffer, presentationTimeUs)
         }
-        // the curve or the song's normalization changed and the player won't send its unchanged volume again
+        // the curve, per-device cap, or the song's normalization changed and the player won't send its unchanged volume again
         if (audioFx != null && (
                 audioFx.volumeCurve !== appliedCurve ||
+                    deviceCapFactor() != appliedDeviceCap ||
                     replayGainFactor() != appliedReplayGain ||
                     trackNormalizationFactor() != appliedTrackNormalization ||
                     matchFactor() != appliedMatch
@@ -58,11 +60,20 @@ class CrossmixClockSink(
     private fun applyVolume() {
         val curve = audioFx?.volumeCurve
         appliedCurve = curve
+        appliedDeviceCap = deviceCapFactor()
         appliedReplayGain = replayGainFactor()
         appliedTrackNormalization = trackNormalizationFactor()
         appliedMatch = matchFactor()
-        super.setVolume((curve?.gain(requestedVolume) ?: requestedVolume) * appliedReplayGain * appliedTrackNormalization * appliedMatch)
+        super.setVolume(
+            (curve?.gain(requestedVolume) ?: requestedVolume) *
+                appliedDeviceCap *
+                appliedReplayGain *
+                appliedTrackNormalization *
+                appliedMatch,
+        )
     }
+
+    private fun deviceCapFactor(): Float = audioFx?.deviceVolumeCap?.coerceIn(0.2f, 1f) ?: 1f
 
     private fun replayGainFactor(): Float {
         val fx = audioFx ?: return 1f

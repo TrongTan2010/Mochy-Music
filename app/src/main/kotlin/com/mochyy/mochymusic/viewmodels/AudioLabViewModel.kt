@@ -77,6 +77,8 @@ class AudioLabViewModel @Inject constructor(
     val normalize = store.normalize
     val stage = store.stage
     val stageOutput = store.stageOutput
+    val deviceAutoEq = store.deviceAutoEq
+    val activeDevice = store.activeDevice
 
     // ---- the user's curve -------------------------------------------------------------------
 
@@ -164,7 +166,10 @@ class AudioLabViewModel @Inject constructor(
     fun openAutoEq() {
         if (_index.value !is AutoEqIndex.Ready && indexJob?.isActive != true) loadIndex(refresh = false)
         val current = eq.value.correction
-        if (current != null && _measurement.value?.entry?.path != current.path) {
+        if (current != null &&
+            !current.path.startsWith(com.mochyy.mochymusic.eq.CuratedHeadphoneProfile.CuratedPathPrefix) &&
+            _measurement.value?.entry?.path != current.path
+        ) {
             viewModelScope.launch {
                 runCatching { autoEq.measurement(current.toEntry()) }.onSuccess { _measurement.value = it }
             }
@@ -262,6 +267,18 @@ class AudioLabViewModel @Inject constructor(
 
     fun updateNormalize(transform: (com.mochyy.mochymusic.eq.NormalizeSettings) -> com.mochyy.mochymusic.eq.NormalizeSettings) =
         store.updateNormalize(transform)
+
+    fun updateDeviceAutoEq(transform: (com.mochyy.mochymusic.eq.DeviceAutoEqSettings) -> com.mochyy.mochymusic.eq.DeviceAutoEqSettings) =
+        store.updateDeviceAutoEq(transform)
+
+    fun applyCuratedProfileToActiveDevice(curatedId: String?) {
+        _measurement.value = null
+        store.applyCuratedProfileToActiveDevice(curatedId)
+    }
+
+    fun setActiveDeviceVolumeCap(cap: Float) = store.setActiveDeviceVolumeCap(cap)
+
+    fun deleteDeviceProfile(deviceKey: String) = store.deleteDeviceProfile(deviceKey)
 
     fun saveFxPreset(name: String) {
         if (name.isNotBlank()) store.saveFxPreset(name)

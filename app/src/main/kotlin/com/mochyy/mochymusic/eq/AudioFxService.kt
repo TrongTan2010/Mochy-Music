@@ -41,6 +41,10 @@ class AudioFxService @Inject constructor() {
     @Volatile
     var volumeCurve: VolumeCurve = VolumeCurve()
 
+    /** per-device safe volume ceiling (0.2..1.0) applied by Per-Device AutoEQ even when VolumeCurve is off */
+    @Volatile
+    var deviceVolumeCap: Float = 1f
+
     /** "even out songs": youtube's loudness numbers, or a file's own replaygain */
     @Volatile
     var normalize: Boolean = true
